@@ -1166,6 +1166,987 @@ def recortar_figuras_2013() -> dict[str, object]:
     return resultado
 
 
+def recortar_figuras_2012() -> dict[str, object]:
+    """Recorta alternativas graficas A-E (Q145, Q154, Q166, Q179) e limpa/adiciona figuras de enunciado (Q137, Q140, Q143, Q148, Q151, Q158, Q164, Q175) do ENEM 2012."""
+    pdf_2012 = ENEM_PDF_2019.parent / "2012-dia2_caderno5_amarelo.pdf"
+    dir_2012 = RAIZ / "public" / "enem" / "figuras" / "2012"
+    dir_2012.mkdir(parents=True, exist_ok=True)
+    resultado: dict[str, object] = {}
+
+    resultado["2012:145_alt"] = recortar_regioes_alt(
+        pdf_2012,
+        21,
+        {
+            "A": (325.0, 94.0, 537.0, 216.0),
+            "B": (325.0, 224.0, 539.0, 347.0),
+            "C": (325.0, 355.0, 537.0, 477.0),
+            "D": (325.0, 485.0, 537.0, 608.0),
+            "E": (325.0, 615.0, 538.0, 739.0),
+        },
+        dir_2012,
+        "q145",
+        "grafico",
+        "Gráfico Salário x Produtos vendidos na alternativa {letra} (ENEM 2012 Q145)",
+    )
+    resultado["2012:154_alt"] = recortar_regioes_alt(
+        pdf_2012,
+        24,
+        {
+            "A": (50.0, 344.0, 149.0, 444.0),
+            "B": (50.0, 482.5, 149.5, 583.0),
+            "C": (50.0, 621.0, 150.0, 723.0),
+            "D": (187.0, 344.0, 286.5, 444.0),
+            "E": (187.0, 482.5, 286.5, 583.0),
+        },
+        dir_2012,
+        "q154",
+        "geometria",
+        "Projeção ortogonal do deslocamento sobre a base ABCD na alternativa {letra} (ENEM 2012 Q154)",
+    )
+    resultado["2012:166_alt"] = recortar_regioes_alt(
+        pdf_2012,
+        27,
+        {
+            "A": (320.0, 86.5, 392.0, 158.0),
+            "B": (320.0, 159.0, 361.0, 229.5),
+            "C": (320.0, 232.0, 360.0, 303.5),
+            "D": (456.0, 105.0, 492.0, 139.0),
+            "E": (456.0, 159.0, 472.0, 230.0),
+        },
+        dir_2012,
+        "q166",
+        "geometria",
+        "Projeção no plano do chão na alternativa {letra} (ENEM 2012 Q166)",
+    )
+    resultado["2012:179_alt"] = recortar_regioes_alt(
+        pdf_2012,
+        30,
+        {
+            "A": (308.0, 213.5, 406.0, 313.5),
+            "B": (308.0, 315.0, 406.0, 415.0),
+            "C": (308.0, 416.5, 406.0, 516.5),
+            "D": (435.5, 213.5, 534.0, 313.5),
+            "E": (435.5, 315.0, 534.0, 415.0),
+        },
+        dir_2012,
+        "q179",
+        "grafico",
+        "Gráfico Energia elétrica (E) x Corrente (i) na alternativa {letra} (ENEM 2012 Q179)",
+    )
+
+    enunciados_especs: list[tuple[str, int, tuple[float, float, float, float], str, str, str]] = [
+        ("2012:137_enunciado", 19, (40.5, 426.0, 281.0, 529.0), "q137.webp", "Cinco árvores I a V desenhadas em malha quadriculada com escalas 1:100, 2:100, 2:300, 1:300 e 2:300 (ENEM 2012 Q137)", "geometria"),
+        ("2012:140_enunciado", 20, (35.0, 120.0, 285.0, 198.0), "q140.webp", "Gráfico completo da evolução mensal de vendas (R$) de Jan a Dez de 2011 (ENEM 2012 Q140)", "grafico"),
+        ("2012:143_enunciado", 20, (294.0, 452.0, 545.0, 610.0), "q143.webp", "Gráfico completo da extensão média de gelo marítimo de Junho a Setembro (1995 a 2007) (ENEM 2012 Q143)", "grafico"),
+        ("2012:148_enunciado", 22, (317.0, 51.5, 540.0, 246.0), "q148.webp", "Planta dos ambientes I, II, III e IV do salão de beleza com dimensões em metros (ENEM 2012 Q148)", "geometria"),
+        ("2012:151_enunciado", 23, (47.0, 539.5, 277.0, 640.8), "q151.webp", "Forro retangular de dimensões 5 por 3 com regiões de encolhimento x e y (ENEM 2012 Q151)", "geometria"),
+        ("2012:158_enunciado", 25, (34.0, 330.0, 275.0, 461.5), "q158.webp", "Gráfico Valor da Ação (em reais) x Tempo (em horas) das 10 h às 17 h (ENEM 2012 Q158)", "grafico"),
+        ("2012:164_enunciado", 26, (295.0, 419.0, 545.5, 589.0), "q164.webp", "Gráfico Contos de Halloween — opinião dos visitantes (Divertido 52%, Assustador 15%, Chato 12%, Não opinaram 21%) (ENEM 2012 Q164)", "grafico"),
+        ("2012:175_enunciado", 29, (292.0, 102.5, 545.0, 211.0), "q175.webp", "Gráfico BRASIL - Comportamento do Emprego Formal de jan. a out. de 2010 - CAGED (ENEM 2012 Q175)", "grafico"),
+    ]
+    for chave, p_idx, rect_t, fname, alt, tv in enunciados_especs:
+        resultado[chave] = recortar_enunciado_regiao(
+            pdf_2012, p_idx, rect_t, dir_2012 / fname, alt, tv
+        )
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_2012.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_2011() -> dict[str, object]:
+    """Recorta alternativas graficas A-E (Q151, Q180) e limpa/adiciona figuras de enunciado (Q153, Q158, Q159) do ENEM 2011."""
+    pdf_2011 = ENEM_PDF_2019.parent / "2011-dia2_caderno5_amarelo.pdf"
+    dir_2011 = RAIZ / "public" / "enem" / "figuras" / "2011"
+    dir_2011.mkdir(parents=True, exist_ok=True)
+    resultado: dict[str, object] = {}
+
+    resultado["2011:151_alt"] = recortar_regioes_alt(
+        pdf_2011,
+        23,
+        {
+            "A": (312.0, 187.5, 434.0, 283.0),
+            "B": (312.0, 297.5, 434.0, 392.0),
+            "C": (312.0, 406.5, 434.0, 501.0),
+            "D": (312.0, 515.5, 434.0, 610.0),
+            "E": (312.0, 624.5, 434.0, 720.0),
+        },
+        dir_2011,
+        "q151",
+        "grafico",
+        "Gráfico preço pago m x quantidade n na alternativa {letra} (ENEM 2011 Q151)",
+    )
+    resultado["2011:180_alt"] = recortar_regioes_alt(
+        pdf_2011,
+        30,
+        {
+            "A": (307.0, 413.0, 410.0, 507.0),
+            "B": (307.0, 513.5, 410.0, 608.0),
+            "C": (307.0, 613.0, 410.0, 707.0),
+            "D": (433.5, 418.0, 536.0, 512.5),
+            "E": (433.5, 514.5, 536.0, 607.5),
+        },
+        dir_2011,
+        "q180",
+        "grafico",
+        "Gráfico valor pago (R$) x minutos nos planos K e Z na alternativa {letra} (ENEM 2011 Q180)",
+    )
+
+    enunciados_especs: list[tuple[str, int, tuple[float, float, float, float], str, str, str]] = [
+        ("2011:153_enunciado", 24, (294.0, 86.0, 545.0, 257.5), "q153.webp", "Comparativo entre O velho IMC e O novo IAC com silhuetas e fórmulas de cálculo corporal (ENEM 2011 Q153)", "ilustracao"),
+        ("2011:158_enunciado", 25, (298.0, 423.0, 543.0, 502.0), "q158.webp", "Triângulo ABP com ângulos visuais α e 2α em A e B na trajetória do barco (ENEM 2011 Q158)", "geometria"),
+        ("2011:159_enunciado", 26, (36.5, 179.0, 286.0, 328.5), "q159.webp", "Gráfico PERFIL DA ILHA DE CALOR URBANA comparando temperaturas em graus Celsius e Fahrenheit (ENEM 2011 Q159)", "grafico"),
+    ]
+    for chave, p_idx, rect_t, fname, alt, tv in enunciados_especs:
+        resultado[chave] = recortar_enunciado_regiao(
+            pdf_2011, p_idx, rect_t, dir_2011 / fname, alt, tv
+        )
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_2011.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_2010() -> dict[str, object]:
+    """Recorta alternativas graficas A-E (Q136, Q137, Q142) e limpa/adiciona figuras de enunciado do ENEM 2010."""
+    pdf_2010 = ENEM_PDF_2019.parent / "2010-dia2_caderno5_amarelo.pdf"
+    dir_2010 = RAIZ / "public" / "enem" / "figuras" / "2010"
+    dir_2010.mkdir(parents=True, exist_ok=True)
+    resultado: dict[str, object] = {}
+
+    resultado["2010:136_alt"] = recortar_regioes_alt(
+        pdf_2010,
+        20,
+        {
+            "A": (83.0, 275.0, 256.0, 315.0),
+            "B": (83.0, 315.0, 256.0, 356.0),
+            "C": (83.0, 356.0, 256.0, 397.0),
+            "D": (83.0, 397.0, 256.0, 438.0),
+            "E": (83.0, 438.0, 256.0, 478.0),
+        },
+        dir_2010,
+        "q136",
+        "ilustracao",
+        "Lousa com preenchimento fracionário representada na alternativa {letra} (ENEM 2010 Q136)",
+    )
+    resultado["2010:137_alt"] = recortar_regioes_alt(
+        pdf_2010,
+        20,
+        {
+            "A": (340.0, 137.0, 440.0, 219.0),
+            "B": (340.0, 225.0, 452.0, 291.0),
+            "C": (338.0, 297.0, 458.0, 368.0),
+            "D": (478.0, 125.0, 542.0, 226.5),
+            "E": (478.0, 230.0, 567.0, 348.0),
+        },
+        dir_2010,
+        "q137",
+        "geometria",
+        "Planificação de bebedouro proposta na alternativa {letra} (ENEM 2010 Q137)",
+    )
+    resultado["2010:142_alt"] = recortar_regioes_alt(
+        pdf_2010,
+        21,
+        {
+            "A": (356.0, 217.5, 525.0, 337.5),
+            "B": (356.0, 337.5, 525.0, 449.8),
+            "C": (356.0, 449.8, 525.0, 562.7),
+            "D": (356.0, 562.7, 525.0, 670.8),
+            "E": (356.0, 670.8, 525.0, 773.0),
+        },
+        dir_2010,
+        "q142",
+        "grafico",
+        "Gráfico Altura (cm) x Idade (anos) na alternativa {letra} (ENEM 2010 Q142)",
+    )
+
+    enunciados_especs: list[tuple[str, int, tuple[float, float, float, float], str, str, str]] = [
+        ("2010:136_enunciado", 20, (82.0, 163.5, 258.0, 200.5), "q136.webp", "Lousa dividida em quatro partes iguais com 3 partes preenchidas (75%) (ENEM 2010 Q136)", "ilustracao"),
+        ("2010:137_enunciado", 20, (77.0, 608.0, 282.0, 761.0), "q137.webp", "Três bebedouros: troncos de cone (1 e 2) e semicilindro (3) com dimensões em cm (ENEM 2010 Q137)", "geometria"),
+        ("2010:140_enunciado", 21, (47.0, 137.0, 294.5, 306.5), "q140.webp", "Gráfico Ranking do Desmatamento em km² na Amazônia Legal por estado em 2004 (ENEM 2010 Q140)", "grafico"),
+        ("2010:141_enunciado", 21, (47.0, 488.0, 294.5, 652.0), "q141.webp", "Gráfico de barras de estudantes com telefone móvel celular por região brasileira (ENEM 2010 Q141)", "grafico"),
+        ("2010:144_enunciado", 22, (46.0, 658.5, 295.0, 767.0), "q144.webp", "Diagrama comparando fios condutores de comprimento l e 2l, secção A e 2A e resistências R, 2R e R/2 (ENEM 2010 Q144)", "ilustracao"),
+        ("2010:146_enunciado", 23, (100.0, 168.0, 270.0, 249.5), "q146.webp", "Paralelepípedo retangular Metal Nobre com medidas 2,5 m, 0,5 m e 1,3 m (ENEM 2010 Q146)", "geometria"),
+        ("2010:147_enunciado", 23, (45.0, 456.0, 294.0, 603.0), "q147.webp", "Mapa de curvas de nível em longitude (20,0 a 21,2) e latitude (60,0 a 70,0) com escala de altitudes em metros e rosa dos ventos (ENEM 2010 Q147)", "ilustracao"),
+        ("2010:148_enunciado", 23, (317.0, 124.5, 569.5, 250.2), "q148.webp", "Gráfico do gasto militar dos EUA de 1988 a 2006 em bilhões de dólares destacando 417,4 no início da guerra do Iraque (ENEM 2010 Q148)", "grafico"),
+        ("2010:149_enunciado", 23, (355.0, 433.5, 530.0, 468.0), "q149.webp", "Sequência de quadrados feitos com canudos: Figura I (1 quadrado), Figura II (2 quadrados) e Figura III (3 quadrados) (ENEM 2010 Q149)", "geometria"),
+        ("2010:151_enunciado", 24, (118.0, 157.0, 252.0, 238.0), "q151.webp", "Leiteira cilíndrica de 8 cm de diâmetro por 20 cm de altura e copinho cilíndrico de 4 cm por 4 cm (ENEM 2010 Q151)", "geometria"),
+        ("2010:153_enunciado", 24, (342.0, 136.0, 552.0, 398.0), "q153.webp", "Página de 260 mm por 400 mm com retângulo superior esquerdo de 26 mm por x mm indicando 4% e 96% (ENEM 2010 Q153)", "geometria"),
+        ("2010:156_enunciado", 25, (60.0, 476.0, 286.0, 594.0), "q156.webp", "Grafo de caminhos Figura I (E1 a E6 ligando A, C, D, B) e probabilidades de engarrafamento na Figura II (ENEM 2010 Q156)", "geometria"),
+        ("2010:158_enunciado", 25, (317.5, 412.0, 569.5, 532.0), "q158.webp", "Ilustração da medição do rodo da árvore a 1,30 m e quadro com a fórmula V = rodo² × altura × 0,06 (ENEM 2010 Q158)", "ilustracao"),
+        ("2010:160_enunciado", 26, (52.0, 523.5, 288.0, 622.0), "q160.webp", "Triângulo retângulo com o balão no vértice superior avistado de A sob 60° (a 1,8 km) e de B sob 30° (3,7 km além de A) (ENEM 2010 Q160)", "geometria"),
+        ("2010:162_enunciado", 26, (325.0, 468.0, 562.0, 518.0), "q162.webp", "Três tanques cilíndricos horizontais: I (4 m × 6 m), II (4 m × 8 m) e III (6 m × 8 m) (ENEM 2010 Q162)", "geometria"),
+        ("2010:164_enunciado", 27, (93.0, 561.0, 251.0, 685.0), "q164.webp", "Prisma reto triangular com base de lados 6 cm, 8 cm e 10 cm e cilindro circular inscrito tangente às faces (ENEM 2010 Q164)", "geometria"),
+        ("2010:166_enunciado", 27, (352.0, 461.0, 538.0, 613.0), "q166.webp", "Gráfico de número de favelas no Rio de Janeiro: 372 (1980), 573 (1992) e 750 (2004) (ENEM 2010 Q166)", "grafico"),
+        ("2010:167_enunciado", 28, (45.0, 140.0, 296.5, 311.5), "q167.webp", "Gráfico de dispersão Quantidades de Gols dos Artilheiros das Copas do Mundo de 1930 a 2006 (ENEM 2010 Q167)", "grafico"),
+        ("2010:174_enunciado", 29, (388.0, 211.0, 526.0, 340.0), "q174.webp", "Grafo completo ponderado entre as cidades A, B, C, D, E e F com os custos das rotas (ENEM 2010 Q174)", "geometria"),
+        ("2010:179_enunciado", 30, (406.0, 154.0, 490.0, 227.5), "q179.webp", "Cubo externo oco contendo um cubo interno concêntrico representando o porta-lápis (ENEM 2010 Q179)", "geometria"),
+        ("2010:180_enunciado", 30, (362.0, 420.0, 526.0, 663.6), "q180.webp", "Gráfico PRODUÇÃO RECORDE de ovos de Páscoa de 2005 a 2009: 90, 94, 99, 107 e 113 milhões (ENEM 2010 Q180)", "grafico"),
+    ]
+    for chave, p_idx, rect_t, fname, alt, tv in enunciados_especs:
+        resultado[chave] = recortar_enunciado_regiao(
+            pdf_2010, p_idx, rect_t, dir_2010 / fname, alt, tv
+        )
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_2010.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_2009() -> dict[str, object]:
+    """Recorta alternativas graficas A-E (Q149) e limpa/adiciona figuras de enunciado do ENEM 2009."""
+    pdf_2009 = ENEM_PDF_2019.parent / "2009-dia2_caderno5_amarelo.pdf"
+    dir_2009 = RAIZ / "public" / "enem" / "figuras" / "2009"
+    dir_2009.mkdir(parents=True, exist_ok=True)
+    resultado: dict[str, object] = {}
+
+    resultado["2009:149_alt"] = recortar_regioes_alt(
+        pdf_2009,
+        23,
+        {
+            "A": (43.0, 335.0, 100.5, 392.0),
+            "B": (43.0, 396.5, 96.0, 449.5),
+            "C": (43.0, 454.0, 95.0, 508.5),
+            "D": (178.5, 338.0, 234.0, 389.0),
+            "E": (178.5, 394.5, 237.5, 451.5),
+        },
+        dir_2009,
+        "q149",
+        "ilustracao",
+        "Esboço dos anéis entrelaçados proposto na alternativa {letra} (ENEM 2009 Q149)",
+    )
+
+    enunciados_especs: list[tuple[str, int, tuple[float, float, float, float], str, str, str]] = [
+        ("2009:136_enunciado", 19, (165.0, 84.5, 272.5, 195.0), "q136.webp", "Mapa quadriculado 4x4 com setas de mão única e pontos X e Y nas esquinas (ENEM 2009 Q136)", "geometria"),
+        ("2009:137_enunciado", 19, (66.0, 410.0, 227.5, 548.0), "q137.webp", "Gráfico da ONU de população com 60 anos ou mais (milhões e faixa percentual) entre países desenvolvidos e em desenvolvimento de 1950 a 2050 (ENEM 2009 Q137 e Q138)", "grafico"),
+        ("2009:142_enunciado", 20, (293.0, 145.5, 549.0, 251.5), "q142.webp", "Gráfico Casos de câncer pulmonar dado o número de cigarros consumidos diariamente (0 a 25) (ENEM 2009 Q142)", "grafico"),
+        ("2009:144_enunciado", 21, (72.0, 90.0, 222.0, 317.5), "q144.webp", "Quadro de duração das figuras musicais: Semibreve (1) até Semifusa (1/64) (ENEM 2009 Q144)", "ilustracao"),
+        ("2009:145_enunciado", 21, (294.0, 140.0, 526.0, 608.0), "q145.webp", "Quebra-cabeças com Figura A (posição alvo indicada pela seta) e Figura B destacando Peça 1 e Peça 2 (ENEM 2009 Q145)", "ilustracao"),
+        ("2009:148_enunciado", 22, (314.0, 184.0, 527.0, 301.5), "q148.webp", "Gráfico valor da diária em função do tempo (dias 1 a 8) iniciando em R$ 150 (ENEM 2009 Q148)", "grafico"),
+        ("2009:149_enunciado", 23, (66.5, 131.0, 227.0, 286.0), "q149.webp", "Fotografia dos anéis de Borromeo no portão da Igreja de Santa Croce em Florença (ENEM 2009 Q149)", "ilustracao"),
+        ("2009:155_enunciado", 24, (311.0, 110.0, 530.0, 257.5), "q155.webp", "Planta de aeronave com cotas reais de 28,5 metros de envergadura por 36 metros de comprimento (ENEM 2009 Q155)", "geometria"),
+        ("2009:165_enunciado", 26, (321.0, 132.0, 520.0, 319.5), "q165.webp", "Mapa do Brasil e algumas Capitais numeradas de 1 a 18 com rota traçada entre DF e 4 (Belém) (ENEM 2009 Q165)", "ilustracao"),
+        ("2009:169_enunciado", 27, (308.0, 211.0, 533.0, 391.5), "q169.webp", "Cortes verticais em trapézio isósceles da canaleta antes (Figura I: 30 m, 20 m, 2,5 m) e depois da reforma (Figura II: 49 m, 41 m, 2,0 m) (ENEM 2009 Q169)", "geometria"),
+        ("2009:170_enunciado", 27, (472.5, 501.5, 550.5, 602.0), "q170.webp", "Vela piramidal quadrangular regular dividida em 4 blocos espaçados com base 6 cm por 6 cm (ENEM 2009 Q170)", "geometria"),
+        ("2009:174_enunciado", 28, (369.8, 528.0, 473.0, 621.5), "q174.webp", "Circunferência de raio r no plano cartesiano com ponto P e sua projeção ortogonal Q sobre o eixo x (ENEM 2009 Q174)", "geometria"),
+    ]
+    for chave, p_idx, rect_t, fname, alt, tv in enunciados_especs:
+        resultado[chave] = recortar_enunciado_regiao(
+            pdf_2009, p_idx, rect_t, dir_2009 / fname, alt, tv
+        )
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_2009.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_senai_3a() -> dict[str, list[dict[str, object]]]:
+    inv_path = RAIZ / "scripts" / "questoes" / ".staging" / "inventario.json"
+    inv = json.loads(inv_path.read_text(encoding="utf-8"))
+    por_codigo = {str(e["provaCodigo"]): e for e in inv.get("senai", [])}
+    pdf_2016 = Path(str(por_codigo["2016-2125"]["pdfProva"]))
+    dir_2016 = RAIZ / "public" / "senai" / "figuras" / "2016-2125"
+    resultado: dict[str, list[dict[str, object]]] = {}
+
+    specs = [
+        (
+            "senai:2016:2125:22",
+            pdf_2016,
+            12,
+            (170.0, 158.0, 397.0, 290.5),
+            dir_2016 / "q22.webp",
+            "Fotografia de tomada de três pinos e diagrama do hexágono regular de lado 20 mm com três orifícios circulares (SENAI 2016 CGE 2125 Q22)",
+            "geometria",
+        ),
+        (
+            "senai:2016:2125:25",
+            pdf_2016,
+            13,
+            (160.0, 144.0, 409.0, 283.5),
+            dir_2016 / "q25.webp",
+            "Diagrama retangular de campo de futebol com faixa externa rotulada Avanço nos quatro lados (SENAI 2016 CGE 2125 Q25)",
+            "geometria",
+        ),
+    ]
+    for chave, pdf_p, p_idx, rect_t, dest, alt, tv in specs:
+        resultado[chave] = recortar_enunciado_regiao(pdf_p, p_idx, rect_t, dest, alt, tv)
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_senai_3a.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_senai_3b() -> dict[str, list[dict[str, object]]]:
+    inv_path = RAIZ / "scripts" / "questoes" / ".staging" / "inventario.json"
+    inv = json.loads(inv_path.read_text(encoding="utf-8"))
+    por_codigo = {str(e["provaCodigo"]): e for e in inv.get("senai", [])}
+    resultado: dict[str, list[dict[str, object]]] = {}
+
+    specs = [
+        (
+            "senai:2015:2094:33",
+            Path(str(por_codigo["2015-2094"]["pdfProva"])),
+            15,
+            (180.0, 219.0, 390.0, 310.0),
+            RAIZ / "public" / "senai" / "figuras" / "2015-2094" / "q33.webp",
+            "Retângulo com área indicada por 24x^2 - 12x - 12 e comprimento indicado por 3x - 3 (SENAI 2015 CGE 2094 Q33)",
+            "geometria",
+        ),
+        (
+            "senai:2015:2096:37",
+            Path(str(por_codigo["2015-2096"]["pdfProva"])),
+            15,
+            (164.0, 534.0, 389.0, 675.0),
+            RAIZ / "public" / "senai" / "figuras" / "2015-2096" / "q37.webp",
+            "Planta de parte de um andar comercial com duas salas quadradas idênticas e corredor de 1 m de largura (SENAI 2015 CGE 2096 Q37)",
+            "geometria",
+        ),
+        (
+            "senai:2015:2097:32",
+            Path(str(por_codigo["2015-2097"]["pdfProva"])),
+            14,
+            (242.0, 332.5, 395.0, 415.0),
+            RAIZ / "public" / "senai" / "figuras" / "2015-2097" / "q32.webp",
+            "Desenvolvimento na chave da divisão entre os polinômios x^3 + 3x^2 - 4x + 1 e x^2 - x + 1 (SENAI 2015 CGE 2097 Q32)",
+            "ilustracao",
+        ),
+        (
+            "senai:2015:2097:37",
+            Path(str(por_codigo["2015-2097"]["pdfProva"])),
+            15,
+            (166.0, 424.0, 310.0, 530.0),
+            RAIZ / "public" / "senai" / "figuras" / "2015-2097" / "q37.webp",
+            "Disquete quadrado fora de escala com medida lateral de 3 1/2 pol (SENAI 2015 CGE 2097 Q37)",
+            "geometria",
+        ),
+    ]
+    for chave, pdf_p, p_idx, rect_t, dest, alt, tv in specs:
+        resultado[chave] = recortar_enunciado_regiao(pdf_p, p_idx, rect_t, dest, alt, tv)
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_senai_3b.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_senai_3c() -> dict[str, list[dict[str, object]]]:
+    inv_path = RAIZ / "scripts" / "questoes" / ".staging" / "inventario.json"
+    inv = json.loads(inv_path.read_text(encoding="utf-8"))
+    por_codigo = {str(e["provaCodigo"]): e for e in inv.get("senai", [])}
+    resultado: dict[str, list[dict[str, object]]] = {}
+
+    specs = [
+        (
+            "senai:2014:2079:23",
+            Path(str(por_codigo["2014-2079"]["pdfProva"])),
+            12,
+            (212.0, 330.0, 443.0, 435.0),
+            RAIZ / "public" / "senai" / "figuras" / "2014-2079" / "q23.webp",
+            "Caixa retangular com comprimento 0,4 m, largura 0,3 m e altura 50 mm (SENAI 2014 CGE 2079 Q23)",
+            "geometria",
+        ),
+        (
+            "senai:2014:2080:22",
+            Path(str(por_codigo["2014-2080"]["pdfProva"])),
+            11,
+            (170.0, 390.0, 400.0, 507.0),
+            RAIZ / "public" / "senai" / "figuras" / "2014-2080" / "q22.webp",
+            "Planta retangular de prédio com dimensões 80 m por 54 m (SENAI 2014 CGE 2080 Q22)",
+            "geometria",
+        ),
+    ]
+    for chave, pdf_p, p_idx, rect_t, dest, alt, tv in specs:
+        resultado[chave] = recortar_enunciado_regiao(pdf_p, p_idx, rect_t, dest, alt, tv)
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_senai_3c.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_senai_3d() -> dict[str, list[dict[str, object]]]:
+    inv_path = RAIZ / "scripts" / "questoes" / ".staging" / "inventario.json"
+    inv = json.loads(inv_path.read_text(encoding="utf-8"))
+    por_codigo = {str(e["provaCodigo"]): e for e in inv.get("senai", [])}
+    resultado: dict[str, list[dict[str, object]]] = {}
+
+    specs = [
+        (
+            "senai:2014:2086:28",
+            Path(str(por_codigo["2014-2086"]["pdfProva"])),
+            13,
+            (226.0, 282.5, 344.0, 400.0),
+            RAIZ / "public" / "senai" / "figuras" / "2014-2086" / "q28.webp",
+            "Relógio analógico marcando 3 horas com diâmetro de 8 cm (SENAI 2014 CGE 2086 Q28)",
+            "geometria",
+        ),
+        (
+            "senai:2014:2089:26",
+            Path(str(por_codigo["2014-2089"]["pdfProva"])),
+            13,
+            (195.5, 101.0, 357.0, 214.0),
+            RAIZ / "public" / "senai" / "figuras" / "2014-2089" / "q26.webp",
+            "Triângulo apoiado sobre a reta s cortado pela reta paralela r com segmentos x, 4, 12, 6 e bases 16 e y (SENAI 2014 CGE 2089 Q26)",
+            "geometria",
+        ),
+        (
+            "senai:2014:2089:34",
+            Path(str(por_codigo["2014-2089"]["pdfProva"])),
+            15,
+            (177.0, 87.5, 376.0, 280.5),
+            RAIZ / "public" / "senai" / "figuras" / "2014-2089" / "q34.webp",
+            "Retas paralelas r e s cortadas pela transversal t indicando os ângulos 2x, y e z (SENAI 2014 CGE 2089 Q34)",
+            "geometria",
+        ),
+    ]
+    for chave, pdf_p, p_idx, rect_t, dest, alt, tv in specs:
+        resultado[chave] = recortar_enunciado_regiao(pdf_p, p_idx, rect_t, dest, alt, tv)
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_senai_3d.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_senai_3e() -> dict[str, list[dict[str, object]]]:
+    inv_path = RAIZ / "scripts" / "questoes" / ".staging" / "inventario.json"
+    inv = json.loads(inv_path.read_text(encoding="utf-8"))
+    por_codigo = {str(e["provaCodigo"]): e for e in inv.get("senai", [])}
+    resultado: dict[str, list[dict[str, object]]] = {}
+
+    specs = [
+        (
+            "senai:2013:2059:34",
+            Path(str(por_codigo["2013-2059"]["pdfProva"])),
+            14,
+            (202.0, 84.5, 451.0, 219.5),
+            RAIZ / "public" / "senai" / "figuras" / "2013-2059" / "q34.webp",
+            "Dois triângulos semelhantes em tamanhos diferentes com razão de semelhança k (SENAI 2013 CGE 2059 Q34)",
+            "geometria",
+        ),
+        (
+            "senai:2013:2061:26",
+            Path(str(por_codigo["2013-2061"]["pdfProva"])),
+            11,
+            (158.0, 437.2, 412.0, 598.0),
+            RAIZ / "public" / "senai" / "figuras" / "2013-2061" / "q26.webp",
+            "Estrela observada pelas astrônomas Galiléia e Képlia sob ângulos de 80° e 78° com a horizontal (SENAI 2013 CGE 2061 Q26)",
+            "geometria",
+        ),
+        (
+            "senai:2013:2062:22",
+            Path(str(por_codigo["2013-2062"]["pdfProva"])),
+            12,
+            (117.0, 88.5, 527.0, 293.0),
+            RAIZ / "public" / "senai" / "figuras" / "2013-2062" / "q22.webp",
+            "Diagrama de conjuntos dos quadriláteros: Paralelogramos, Retângulos, Losangos, Quadrados e Trapézios (SENAI 2013 CGE 2062 Q22)",
+            "ilustracao",
+        ),
+        (
+            "senai:2013:2062:35",
+            Path(str(por_codigo["2013-2062"]["pdfProva"])),
+            16,
+            (190.0, 71.2, 463.0, 260.0),
+            RAIZ / "public" / "senai" / "figuras" / "2013-2062" / "q35.webp",
+            "Duas pistas paralelas cruzadas por transversais com segmentos 6, 2, 4x+1 e 3 entre os pontos A e D (SENAI 2013 CGE 2062 Q35)",
+            "geometria",
+        ),
+    ]
+    for chave, pdf_p, p_idx, rect_t, dest, alt, tv in specs:
+        resultado[chave] = recortar_enunciado_regiao(pdf_p, p_idx, rect_t, dest, alt, tv)
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_senai_3e.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_senai_3g() -> dict[str, list[dict[str, object]]]:
+    inv_path = RAIZ / "scripts" / "questoes" / ".staging" / "inventario.json"
+    inv = json.loads(inv_path.read_text(encoding="utf-8"))
+    por_codigo = {str(e["provaCodigo"]): e for e in inv.get("senai", [])}
+    resultado: dict[str, list[dict[str, object]]] = {}
+
+    resultado["senai:2012:2055:27"] = recortar_enunciado_regiao(
+        Path(str(por_codigo["2012-2055"]["pdfProva"])),
+        12,
+        (174.0, 318.0, 480.0, 574.0),
+        RAIZ / "public" / "senai" / "figuras" / "2012-2055" / "q27.webp",
+        "Retas paralelas r, s, t e u cortadas pelas transversais a, b e c com medidas 2, y, 5, x, 6, 12,5, z, 10 e 7,5 (SENAI 2012 CGE 2055 Q27)",
+        "geometria",
+    )
+
+    pdf_2055 = Path(str(por_codigo["2012-2055"]["pdfProva"]))
+    fig_q38_1 = recortar_enunciado_regiao(
+        pdf_2055,
+        15,
+        (188.0, 87.0, 382.0, 185.0),
+        RAIZ / "public" / "senai" / "figuras" / "2012-2055" / "q38_1.webp",
+        "Exemplo de peça retangular do Algeplan com lados X e Y identificada como Peça xy (SENAI 2012 CGE 2055 Q38)",
+        "geometria",
+    )
+    fig_q38_2 = recortar_enunciado_regiao(
+        pdf_2055,
+        15,
+        (70.0, 204.0, 517.0, 295.0),
+        RAIZ / "public" / "senai" / "figuras" / "2012-2055" / "q38_2.webp",
+        "Conjunto de peças do Algeplan: dois quadrados x por x, um quadrado y por y, dois retângulos y por x, uma barra 1 por x e três quadradinhos 1 por 1 (SENAI 2012 CGE 2055 Q38)",
+        "geometria",
+    )
+    resultado["senai:2012:2055:38"] = [*fig_q38_1, *fig_q38_2]
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_senai_3g.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_senai_3h() -> dict[str, list[dict[str, object]]]:
+    inv_path = RAIZ / "scripts" / "questoes" / ".staging" / "inventario.json"
+    inv = json.loads(inv_path.read_text(encoding="utf-8"))
+    por_codigo = {str(e["provaCodigo"]): e for e in inv.get("senai", [])}
+    resultado: dict[str, list[dict[str, object]]] = {}
+
+    pdf_2131 = Path(str(por_codigo["2017-2131"]["pdfProva"]))
+    resultado["senai:2017:2131:24"] = recortar_enunciado_regiao(
+        pdf_2131,
+        11,
+        (92.0, 103.0, 461.0, 163.0),
+        RAIZ / "public" / "senai" / "figuras" / "2017-2131" / "q24.webp",
+        "Rampa retilínea de acessibilidade vencendo desnível vertical de 1,20 m com inclinação de 9 graus (SENAI 2017 CGE 2131 Q24)",
+        "geometria",
+    )
+    resultado["senai:2017:2131:39"] = recortar_enunciado_regiao(
+        pdf_2131,
+        14,
+        (165.0, 529.5, 472.0, 668.0),
+        RAIZ / "public" / "senai" / "figuras" / "2017-2131" / "q39.webp",
+        "Planificação I de uma pirâmide hexagonal regular e planificação II de um prisma pentagonal (SENAI 2017 CGE 2131 Q39)",
+        "geometria",
+    )
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_senai_3h.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_senai_3i() -> dict[str, list[dict[str, object]]]:
+    inv_path = RAIZ / "scripts" / "questoes" / ".staging" / "inventario.json"
+    inv = json.loads(inv_path.read_text(encoding="utf-8"))
+    por_codigo = {str(e["provaCodigo"]): e for e in inv.get("senai", [])}
+    resultado: dict[str, list[dict[str, object]]] = {}
+
+    pdf_2136 = Path(str(por_codigo["2017-2136"]["pdfProva"]))
+    pdf_2137 = Path(str(por_codigo["2017-2137"]["pdfProva"]))
+
+    resultado["senai:2017:2136:32"] = recortar_enunciado_regiao(
+        pdf_2136,
+        16,
+        (116.0, 315.5, 337.0, 416.5),
+        RAIZ / "public" / "senai" / "figuras" / "2017-2136" / "q32.webp",
+        "Solado de calçado com marcação de tamanho 43 (SENAI 2017 CGE 2136 Q32)",
+        "ilustracao",
+    )
+    resultado["senai:2017:2136:37"] = recortar_enunciado_regiao(
+        pdf_2136,
+        18,
+        (207.0, 102.5, 336.0, 242.5),
+        RAIZ / "public" / "senai" / "figuras" / "2017-2136" / "q37.webp",
+        "Roda dianteira de veículo 4x4 formando ângulo de ataque A entre o solo AD e a rampa AC de altura CD (SENAI 2017 CGE 2136 Q37)",
+        "geometria",
+    )
+    resultado["senai:2017:2137:23"] = recortar_enunciado_regiao(
+        pdf_2137,
+        13,
+        (113.0, 90.0, 440.0, 288.5),
+        RAIZ / "public" / "senai" / "figuras" / "2017-2137" / "q23.webp",
+        "Cinco cartões dos Alunos 1 a 5 apresentando expressões com (-5ab)² · (2ab³) e diferentes resultados (SENAI 2017 CGE 2137 Q23)",
+        "ilustracao",
+    )
+    fig_39_1 = recortar_enunciado_regiao(
+        pdf_2137,
+        17,
+        (174.0, 74.0, 396.0, 167.5),
+        RAIZ / "public" / "senai" / "figuras" / "2017-2137" / "q39_1.webp",
+        "Quadro decorativo geométrico formado por retângulo subdividido em triângulos (SENAI 2017 CGE 2137 Q39)",
+        "ilustracao",
+    )
+    fig_39_2 = recortar_enunciado_regiao(
+        pdf_2137,
+        17,
+        (155.0, 202.5, 415.0, 319.5),
+        RAIZ / "public" / "senai" / "figuras" / "2017-2137" / "q39_2.webp",
+        "Retângulo ABCD com lados BC = 24 cm e CD = 10 cm, diagonal AC e alturas BE e DF formando triângulos retângulos (SENAI 2017 CGE 2137 Q39)",
+        "geometria",
+    )
+    resultado["senai:2017:2137:39"] = [*fig_39_1, *fig_39_2]
+    resultado["senai:2017:2137:40"] = recortar_enunciado_regiao(
+        pdf_2137,
+        17,
+        (151.0, 511.5, 418.5, 667.5),
+        RAIZ / "public" / "senai" / "figuras" / "2017-2137" / "q40.webp",
+        "Triângulo retângulo ABC com ângulo reto em A e segmento AD perpendicular à hipotenusa BC (SENAI 2017 CGE 2137 Q40)",
+        "geometria",
+    )
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_senai_3i.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_senai_3k() -> dict[str, list[dict[str, object]]]:
+    inv_path = RAIZ / "scripts" / "questoes" / ".staging" / "inventario.json"
+    inv = json.loads(inv_path.read_text(encoding="utf-8"))
+    por_codigo = {str(e["provaCodigo"]): e for e in inv.get("senai", [])}
+
+    pdf_2143 = Path(str(por_codigo["2018-2143"]["pdfProva"]))
+    resultado: dict[str, list[dict[str, object]]] = {}
+    resultado["senai:2018:2143:36"] = recortar_enunciado_regiao(
+        pdf_2143,
+        15,
+        (71.0, 541.0, 358.0, 678.5),
+        RAIZ / "public" / "senai" / "figuras" / "2018-2143" / "q36.webp",
+        "Esquema de uma árvore sustentada pelos cabos de aço A e B inclinados a 30° e 60°, distantes 2 m entre si, e distância horizontal y até o tronco (SENAI 2018 CGE 2143 Q36)",
+        "geometria",
+    )
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_senai_3k.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_senai_3l() -> dict[str, list[dict[str, object]]]:
+    inv_path = RAIZ / "scripts" / "questoes" / ".staging" / "inventario.json"
+    inv = json.loads(inv_path.read_text(encoding="utf-8"))
+    por_codigo = {str(e["provaCodigo"]): e for e in inv.get("senai", [])}
+
+    pdf_2155 = Path(str(por_codigo["2018-2155"]["pdfProva"]))
+    pdf_2144 = Path(str(por_codigo["2018-2144"]["pdfProva"]))
+    resultado: dict[str, list[dict[str, object]]] = {}
+    resultado["senai:2018:2155:21"] = recortar_enunciado_regiao(
+        pdf_2155,
+        14,
+        (185.0, 157.0, 470.0, 274.0),
+        RAIZ / "public" / "senai" / "figuras" / "2018-2155" / "q21.webp",
+        "Terreno dividido em três canteiros retangulares de flores: tulipas com 9,0 m², girassóis e roseiras de largura x (SENAI 2018 CGE 2155 Q21)",
+        "geometria",
+    )
+    resultado["senai:2018:2155:26"] = recortar_enunciado_regiao(
+        pdf_2155,
+        15,
+        (180.0, 401.0, 389.0, 541.0),
+        RAIZ / "public" / "senai" / "figuras" / "2018-2155" / "q26.webp",
+        "Três retas paralelas r, s e t cortadas por transversais formando os ângulos x e y (SENAI 2018 CGE 2155 Q26)",
+        "geometria",
+    )
+    resultado["senai:2018:2155:28"] = recortar_enunciado_regiao(
+        pdf_2155,
+        16,
+        (202.0, 106.0, 453.0, 212.0),
+        RAIZ / "public" / "senai" / "figuras" / "2018-2155" / "q28.webp",
+        "Caminhão-tanque com compartimento dividido em duas seções iguais (SENAI 2018 CGE 2155 Q28)",
+        "ilustracao",
+    )
+    resultado["senai:2018:2144:31"] = recortar_enunciado_regiao(
+        pdf_2144,
+        17,
+        (216.0, 86.0, 485.0, 177.0),
+        RAIZ / "public" / "senai" / "figuras" / "2018-2144" / "q31_castelos.webp",
+        "Sequência de três castelos formados por cartões de papelão (Figuras I, II e III) (SENAI 2018 CGE 2144 Q31)",
+        "ilustracao",
+    )
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_senai_3l.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_etec_4a() -> dict[str, list[dict[str, object]]]:
+    inv_path = RAIZ / "scripts" / "questoes" / ".staging" / "inventario.json"
+    inv = json.loads(inv_path.read_text(encoding="utf-8"))
+    por_codigo = {str(e["provaCodigo"]): e for e in inv.get("etec", [])}
+
+    pdf_2016_1 = Path(str(por_codigo["2016-1"]["pdfProva"]))
+    pdf_2016_2 = Path(str(por_codigo["2016-2"]["pdfProva"]))
+    pdf_2017_1 = Path(str(por_codigo["2017-1"]["pdfProva"]))
+    resultado: dict[str, list[dict[str, object]]] = {}
+
+    resultado["etec:2016:1:11"] = recortar_enunciado_regiao(
+        pdf_2016_1,
+        4,
+        (77.0, 103.5, 512.0, 377.0),
+        RAIZ / "public" / "etec" / "figuras" / "2016-1" / "q11.webp",
+        "Gráfico do valor médio da terra agrícola em Andradina (SP) de 2004 a 2014 em reais por hectare (ETEC 2016 1º Sem Q11)",
+        "grafico",
+    )
+    resultado["etec:2016:1:31"] = recortar_enunciado_regiao(
+        pdf_2016_1,
+        11,
+        (327.0, 341.0, 539.0, 448.0),
+        RAIZ / "public" / "etec" / "figuras" / "2016-1" / "q31.webp",
+        "Esquema geométrico da fenda de erosão com triângulos semelhantes AFC e EFD e pontos B, D, E (ETEC 2016 1º Sem Q31)",
+        "geometria",
+    )
+    resultado["etec:2016:1:41"] = recortar_enunciado_regiao(
+        pdf_2016_1,
+        17,
+        (72.0, 187.5, 270.0, 292.0),
+        RAIZ / "public" / "etec" / "figuras" / "2016-1" / "q41.webp",
+        "Esquema da inclinação do terreno formando ângulo alfa com o plano horizontal (ETEC 2016 1º Sem Q41)",
+        "geometria",
+    )
+    resultado["etec:2016:2:12"] = recortar_enunciado_regiao(
+        pdf_2016_2,
+        5,
+        (98.0, 277.0, 502.0, 557.0),
+        RAIZ / "public" / "etec" / "figuras" / "2016-2" / "q12.webp",
+        "Gráfico de evolução da capacidade de atendimento e demanda máxima instantânea em MW entre 2005 e 2015 (ETEC 2016 2º Sem Q12)",
+        "grafico",
+    )
+    resultado["etec:2016:2:47"] = recortar_enunciado_regiao(
+        pdf_2016_2,
+        20,
+        (43.0, 199.5, 285.0, 375.0),
+        RAIZ / "public" / "etec" / "figuras" / "2016-2" / "q47.webp",
+        "Esquema geométrico entre o parque eólico marítimo A, estação elétrica B e pontos auxiliares C, D e E (ETEC 2016 2º Sem Q47)",
+        "geometria",
+    )
+    resultado["etec:2017:1:37"] = recortar_enunciado_regiao(
+        pdf_2017_1,
+        16,
+        (109.5, 143.0, 483.8, 257.2),
+        RAIZ / "public" / "etec" / "figuras" / "2017-1" / "q37.webp",
+        "Ilustração de rampa de acessibilidade ao lado de escada em local público (ETEC 2017 1º Sem Q37)",
+        "ilustracao",
+    )
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_etec_4a.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_etec_4b() -> dict[str, list[dict[str, object]]]:
+    inv_path = RAIZ / "scripts" / "questoes" / ".staging" / "inventario.json"
+    inv = json.loads(inv_path.read_text(encoding="utf-8"))
+    por_codigo = {str(e["provaCodigo"]): e for e in inv.get("etec", [])}
+
+    pdf_2017_2 = Path(str(por_codigo["2017-2"]["pdfProva"]))
+    pdf_2018_1 = Path(str(por_codigo["2018-1"]["pdfProva"]))
+    pdf_2018_2 = Path(str(por_codigo["2018-2"]["pdfProva"]))
+    resultado: dict[str, list[dict[str, object]]] = {}
+
+    resultado["etec:2017:2:9"] = recortar_enunciado_regiao(
+        pdf_2017_2,
+        4,
+        (41.0, 435.5, 306.5, 704.5),
+        RAIZ / "public" / "etec" / "figuras" / "2017-2" / "q09.webp",
+        "Tabela com nome da figura rítmica, símbolo musical e tempo de duração relativo (ETEC 2017 2º Sem Q09)",
+        "ilustracao",
+    )
+    resultado["etec:2017:2:20"] = recortar_enunciado_regiao(
+        pdf_2017_2,
+        8,
+        (304.0, 151.0, 543.5, 240.0),
+        RAIZ / "public" / "etec" / "figuras" / "2017-2" / "q20.webp",
+        "Quadrado mágico 3 por 3 preenchido com números de 1 a 9 somando 15 em linhas, colunas e diagonais (ETEC 2017 2º Sem Q20)",
+        "ilustracao",
+    )
+    resultado["etec:2017:2:27"] = recortar_enunciado_regiao(
+        pdf_2017_2,
+        12,
+        (71.5, 238.5, 259.0, 425.5),
+        RAIZ / "public" / "etec" / "figuras" / "2017-2" / "q27.webp",
+        "Tabuleiro de xadrez 8 por 8 com 64 casas alternadamente escuras e claras (ETEC 2017 2º Sem Q27)",
+        "ilustracao",
+    )
+    fig44_1 = recortar_enunciado_regiao(
+        pdf_2017_2,
+        19,
+        (52.5, 205.5, 288.5, 334.5),
+        RAIZ / "public" / "etec" / "figuras" / "2017-2" / "q44_1.webp",
+        "Desenho 1 — Prisma triangular equilátero de 60 graus do caleidoscópio (ETEC 2017 2º Sem Q44)",
+        "geometria",
+    )
+    fig44_2 = recortar_enunciado_regiao(
+        pdf_2017_2,
+        19,
+        (52.5, 400.5, 288.5, 595.5),
+        RAIZ / "public" / "etec" / "figuras" / "2017-2" / "q44_2.webp",
+        "Desenho 2 — Planificação do caleidoscópio com espelhos retangulares e abas de colagem (ETEC 2017 2º Sem Q44)",
+        "geometria",
+    )
+    resultado["etec:2017:2:44"] = [*fig44_1, *fig44_2]
+
+    resultado["etec:2018:1:8"] = recortar_enunciado_regiao(
+        pdf_2018_1,
+        3,
+        (335.0, 469.0, 525.0, 535.5),
+        RAIZ / "public" / "etec" / "figuras" / "2018-1" / "q08.webp",
+        "Equação KCl mais HNO3 produzindo KNO3 mais HCl com massas 745 g, 630 g, x g e 365 g (ETEC 2018 1º Sem Q08)",
+        "ilustracao",
+    )
+    fig36_shared = recortar_enunciado_regiao(
+        pdf_2018_1,
+        15,
+        (167.0, 86.0, 285.0, 157.0),
+        RAIZ / "public" / "etec" / "figuras" / "2018-1" / "q36.webp",
+        "Trapézio retângulo ABCD com ângulo reto em A representando a superfície do reservatório de água (ETEC 2018 1º Sem Q36/Q37)",
+        "geometria",
+    )
+    resultado["etec:2018:1:36"] = fig36_shared
+    resultado["etec:2018:1:37"] = fig36_shared
+    resultado["etec:2018:1:41"] = recortar_enunciado_regiao(
+        pdf_2018_1,
+        16,
+        (319.0, 353.0, 530.5, 527.0),
+        RAIZ / "public" / "etec" / "figuras" / "2018-1" / "q41.webp",
+        "Triângulo ABC no plano cartesiano representando as três ilhas do levantamento hidrográfico (ETEC 2018 1º Sem Q41)",
+        "geometria",
+    )
+    resultado["etec:2018:1:42"] = recortar_enunciado_regiao(
+        pdf_2018_1,
+        17,
+        (152.5, 360.5, 434.5, 594.5),
+        RAIZ / "public" / "etec" / "figuras" / "2018-1" / "q42.webp",
+        "Esquema do objeto diante do espelho plano deslocado de 0,5 m mais 0,4 m indicando a distância y até a imagem (ETEC 2018 1º Sem Q42)",
+        "ilustracao",
+    )
+    resultado["etec:2018:1:46"] = recortar_enunciado_regiao(
+        pdf_2018_1,
+        19,
+        (156.5, 463.0, 451.5, 567.0),
+        RAIZ / "public" / "etec" / "figuras" / "2018-1" / "q46.webp",
+        "Esquema com Caio empurrando a caixa para a direita com força F1 e João para a esquerda com força F2 (ETEC 2018 1º Sem Q46)",
+        "ilustracao",
+    )
+    resultado["etec:2018:2:27"] = recortar_enunciado_regiao(
+        pdf_2018_2,
+        12,
+        (175.0, 442.0, 412.5, 566.0),
+        RAIZ / "public" / "etec" / "figuras" / "2018-2" / "q27.webp",
+        "Gráfico de velocidade em km/h versus tempo em minutos da bicicleta elétrica mantendo 20 km/h até 45 min (ETEC 2018 2º Sem Q27)",
+        "grafico",
+    )
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_etec_4b.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_etec_4c() -> dict[str, list[dict[str, object]]]:
+    inv_path = RAIZ / "scripts" / "questoes" / ".staging" / "inventario.json"
+    inv = json.loads(inv_path.read_text(encoding="utf-8"))
+    por_codigo = {str(e["provaCodigo"]): e for e in inv.get("etec", [])}
+
+    pdf_2019_1 = Path(str(por_codigo["2019-1"]["pdfProva"]))
+    pdf_2019_2 = Path(str(por_codigo["2019-2"]["pdfProva"]))
+    pdf_2020_1 = Path(str(por_codigo["2020-1"]["pdfProva"]))
+    resultado: dict[str, list[dict[str, object]]] = {}
+
+    resultado["etec:2019:1:5"] = recortar_enunciado_regiao(
+        pdf_2019_1,
+        2,
+        (302.0, 477.0, 546.0, 697.0),
+        RAIZ / "public" / "etec" / "figuras" / "2019-1" / "q05.webp",
+        "Cartum humorístico com parábolas matemáticas nos balões de pensamento e diálogo sobre falar por parábolas (ETEC 2019 1º Sem Q05)",
+        "ilustracao",
+    )
+    resultado["etec:2019:1:12"] = recortar_enunciado_regiao(
+        pdf_2019_1,
+        5,
+        (399.0, 408.0, 553.0, 590.0),
+        RAIZ / "public" / "etec" / "figuras" / "2019-1" / "q12.webp",
+        "Triângulo retângulo ABC com ângulo reto em B, hipotenusa AC de 1,7 × 10^10 km e cateto BC de 8,0 × 10^9 km (ETEC 2019 1º Sem Q12)",
+        "geometria",
+    )
+    resultado["etec:2019:1:27"] = recortar_enunciado_regiao(
+        pdf_2019_1,
+        12,
+        (304.0, 187.0, 545.0, 381.0),
+        RAIZ / "public" / "etec" / "figuras" / "2019-1" / "q27.webp",
+        "Gráfico em degraus da Força em newtons versus Deslocamento em metros de 0 a 8 m (ETEC 2019 1º Sem Q27)",
+        "grafico",
+    )
+    resultado["etec:2019:1:44"] = recortar_enunciado_regiao(
+        pdf_2019_1,
+        20,
+        (79.0, 160.0, 273.0, 338.0),
+        RAIZ / "public" / "etec" / "figuras" / "2019-1" / "q44.webp",
+        "Esquema de raios de sol paralelos projetando sombra de 0,4 m do muro vertical e sombra de 1,6 m do desnível d do terreno (ETEC 2019 1º Sem Q44)",
+        "geometria",
+    )
+    resultado["etec:2019:2:20"] = recortar_enunciado_regiao(
+        pdf_2019_2,
+        10,
+        (127.0, 217.0, 504.0, 259.0),
+        RAIZ / "public" / "etec" / "figuras" / "2019-2" / "q20.webp",
+        "Reta numérica graduada de 0 a 20 com pontos P, Q, T, X e Y marcados respectivamente antes de 1, em 4,5, em 10, em 12,5 e perto de 18 (ETEC 2019 2º Sem Q20)",
+        "grafico",
+    )
+    resultado["etec:2019:2:40"] = recortar_enunciado_regiao(
+        pdf_2019_2,
+        18,
+        (392.0, 128.0, 547.0, 287.0),
+        RAIZ / "public" / "etec" / "figuras" / "2019-2" / "q40.webp",
+        "Triângulos retângulos semelhantes ABC e DEF sobrepostos mostrando ampliação da área de propagação (ETEC 2019 2º Sem Q40)",
+        "geometria",
+    )
+    resultado["etec:2020:1:1"] = recortar_enunciado_regiao(
+        pdf_2020_1,
+        1,
+        (124.0, 228.0, 463.0, 592.0),
+        RAIZ / "public" / "etec" / "figuras" / "2020-1" / "q01.webp",
+        "Tirinha Encontro Anual de Primos apresentando números primos como 2, 23, 37, 73, 61, 137 e 6056529316217 (ETEC 2020 1º Sem Q01)",
+        "ilustracao",
+    )
+    resultado["etec:2020:1:43"] = recortar_enunciado_regiao(
+        pdf_2020_1,
+        19,
+        (281.0, 495.0, 559.0, 670.0),
+        RAIZ / "public" / "etec" / "figuras" / "2020-1" / "q43.webp",
+        "Diagrama esquemático com rosa dos ventos mostrando o trajeto da Casa da avó até o Prédio indo para Leste e depois para o Norte (ETEC 2020 1º Sem Q43)",
+        "geometria",
+    )
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_etec_4c.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
+def recortar_figuras_etec_4d() -> dict[str, list[dict[str, object]]]:
+    inv_path = RAIZ / "scripts" / "questoes" / ".staging" / "inventario.json"
+    inv = json.loads(inv_path.read_text(encoding="utf-8"))
+    por_codigo = {str(e["provaCodigo"]): e for e in inv.get("etec", [])}
+
+    pdf_2022_2 = Path(str(por_codigo["2022-2"]["pdfProva"]))
+    pdf_2023_2 = Path(str(por_codigo["2023-2"]["pdfProva"]))
+    resultado: dict[str, list[dict[str, object]]] = {}
+
+    resultado["etec:2022:2:30"] = recortar_enunciado_regiao(
+        pdf_2022_2,
+        13,
+        (352.0, 408.0, 563.0, 561.0),
+        RAIZ / "public" / "etec" / "figuras" / "2022-2" / "q30.webp",
+        "Painel retangular decorativo de largura 3x e altura y composto por espelhos retangulares em fileiras horizontais de 4 espelhos na base (ETEC 2022 2º Sem Q30)",
+        "geometria",
+    )
+    resultado["etec:2022:2:44"] = recortar_enunciado_regiao(
+        pdf_2022_2,
+        19,
+        (42.0, 565.8, 486.0, 712.0),
+        RAIZ / "public" / "etec" / "figuras" / "2022-2" / "q44.webp",
+        "Cinco gráficos de setores rotulados de (A) a (E) comparando N.I.E.M.S cursados e não cursados em diferentes frações do círculo (ETEC 2022 2º Sem Q44)",
+        "grafico",
+    )
+    resultado["etec:2023:2:38"] = recortar_enunciado_regiao(
+        pdf_2023_2,
+        16,
+        (198.0, 138.0, 539.0, 451.0),
+        RAIZ / "public" / "etec" / "figuras" / "2023-2" / "q38.webp",
+        "Mapa do Triângulo Histórico de São Paulo com polígono demarcado por linhas pretas destacando Largo São Francisco, Largo São Bento e Pateo do Collegio (ETEC 2023 2º Sem Q38)",
+        "diagrama",
+    )
+
+    out_json = RAIZ / "scripts" / "questoes" / ".staging" / "alt_figuras_etec_4d.json"
+    out_json.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+    return resultado
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Otimizador e conversor WebP de figuras de provas")
     parser.add_argument("--converter-existentes", action="store_true", help="Converte PNGs existentes para WebP")
@@ -1182,6 +2163,24 @@ def main() -> None:
     parser.add_argument("--recortar-alt-2015", action="store_true", help="Recorta alternativas graficas e limpa figuras de enunciado do ENEM 2015")
     parser.add_argument("--recortar-alt-2014", action="store_true", help="Recorta alternativas graficas e limpa figuras de enunciado do ENEM 2014")
     parser.add_argument("--recortar-alt-2013", action="store_true", help="Recorta alternativas graficas e limpa figuras de enunciado do ENEM 2013")
+    parser.add_argument("--recortar-alt-2012", action="store_true", help="Recorta alternativas graficas e limpa/adiciona figuras de enunciado do ENEM 2012")
+    parser.add_argument("--recortar-alt-2011", action="store_true", help="Recorta alternativas graficas e limpa/adiciona figuras de enunciado do ENEM 2011")
+    parser.add_argument("--recortar-alt-2010", action="store_true", help="Recorta alternativas graficas e limpa/adiciona figuras de enunciado do ENEM 2010")
+    parser.add_argument("--recortar-alt-2009", action="store_true", help="Recorta alternativas graficas e limpa/adiciona figuras de enunciado do ENEM 2009")
+    parser.add_argument("--recortar-alt-senai-3a", action="store_true", help="Recorta figuras faltantes do SENAI 2016-2125 (Onda 3A)")
+    parser.add_argument("--recortar-alt-senai-3b", action="store_true", help="Recorta figuras faltantes/corrigidas do SENAI 2015 (Onda 3B)")
+    parser.add_argument("--recortar-alt-senai-3c", action="store_true", help="Recorta figuras faltantes do SENAI 2014 Parte 1 (Onda 3C)")
+    parser.add_argument("--recortar-alt-senai-3d", action="store_true", help="Recorta figuras faltantes/corrigidas do SENAI 2014 Parte 2 (Onda 3D)")
+    parser.add_argument("--recortar-alt-senai-3e", action="store_true", help="Recorta figuras faltantes/corrigidas do SENAI 2013 Parte 1 (Onda 3E)")
+    parser.add_argument("--recortar-alt-senai-3g", action="store_true", help="Recorta figuras corrigidas do SENAI 2012 (Onda 3G)")
+    parser.add_argument("--recortar-alt-senai-3h", action="store_true", help="Recorta figuras faltantes do SENAI 2017 Parte 1 (Onda 3H)")
+    parser.add_argument("--recortar-alt-senai-3i", action="store_true", help="Recorta/re-recorta figuras do SENAI 2017 Parte 2 (Onda 3I)")
+    parser.add_argument("--recortar-alt-senai-3k", action="store_true", help="Recorta figuras faltantes do SENAI 2018 Parte 2 (Onda 3K)")
+    parser.add_argument("--recortar-alt-senai-3l", action="store_true", help="Recorta figuras faltantes/corrigidas do SENAI 2018 Parte 3 (Onda 3L)")
+    parser.add_argument("--recortar-alt-etec-4a", action="store_true", help="Recorta figuras de ETEC 2016-1, 2016-2 e 2017-1 (Onda 4A)")
+    parser.add_argument("--recortar-alt-etec-4b", action="store_true", help="Recorta figuras de ETEC 2017-2, 2018-1 e 2018-2 (Onda 4B)")
+    parser.add_argument("--recortar-alt-etec-4c", action="store_true", help="Recorta figuras de ETEC 2019-1, 2019-2 e 2020-1 (Onda 4C)")
+    parser.add_argument("--recortar-alt-etec-4d", action="store_true", help="Recorta figuras de ETEC 2022-2 e 2023-2 (Onda 4D)")
     parser.add_argument("--qualidade", type=int, default=88, help="Qualidade WebP lossy (padrao 88)")
     args = parser.parse_args()
 
@@ -1247,6 +2246,96 @@ def main() -> None:
 
     if args.recortar_alt_2013:
         res = recortar_figuras_2013()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_2012:
+        res = recortar_figuras_2012()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_2011:
+        res = recortar_figuras_2011()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_2010:
+        res = recortar_figuras_2010()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_2009:
+        res = recortar_figuras_2009()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_senai_3a:
+        res = recortar_figuras_senai_3a()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_senai_3b:
+        res = recortar_figuras_senai_3b()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_senai_3c:
+        res = recortar_figuras_senai_3c()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_senai_3d:
+        res = recortar_figuras_senai_3d()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_senai_3e:
+        res = recortar_figuras_senai_3e()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_senai_3g:
+        res = recortar_figuras_senai_3g()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_senai_3h:
+        res = recortar_figuras_senai_3h()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_senai_3i:
+        res = recortar_figuras_senai_3i()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_senai_3k:
+        res = recortar_figuras_senai_3k()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_senai_3l:
+        res = recortar_figuras_senai_3l()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_etec_4a:
+        res = recortar_figuras_etec_4a()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_etec_4b:
+        res = recortar_figuras_etec_4b()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_etec_4c:
+        res = recortar_figuras_etec_4c()
+        print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
+        return
+
+    if args.recortar_alt_etec_4d:
+        res = recortar_figuras_etec_4d()
         print(json.dumps({k: len(v) for k, v in res.items()}, ensure_ascii=False, indent=2))
         return
 

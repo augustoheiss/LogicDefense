@@ -83,6 +83,21 @@ def questoes_etec(pagina: fitz.Page) -> list[tuple[int, float, float]]:
                     break
                 if not "QUESTAO".startswith(acumulado):
                     break
+    presentes = {item[0] for item in achados}
+    palavras = pagina.get_text("words")
+    for w in palavras:
+        if w[4].startswith("Q") and sem_acento(w[4]) == "QUESTAO":
+            wy = (w[1] + w[3]) / 2.0
+            for d in palavras:
+                if d[4].isdigit():
+                    valor = int(d[4])
+                    if 1 <= valor <= 60 and valor not in presentes:
+                        dy = abs((d[1] + d[3]) / 2.0 - wy)
+                        dx = d[0] - w[2]
+                        if 0 <= dx <= 24 and dy <= 10:
+                            achados.append((valor, w[0], w[1]))
+                            presentes.add(valor)
+                            break
     return sorted(set(achados), key=lambda item: (item[2], item[1]))
 
 

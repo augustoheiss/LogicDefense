@@ -88,9 +88,11 @@ const server = await createServer({
 })
 
 try {
-  const [validadorMod, gabaritosMod, contratosMod] = await Promise.all([
+  const [validadorMod, gabaritosMod, gabaritosSenaiMod, gabaritosEtecMod, contratosMod] = await Promise.all([
     server.ssrLoadModule('/src/games/LogicBattle/ilha/estudo/validadorDicas.ts'),
     server.ssrLoadModule('/src/games/LogicBattle/ilha/estudo/bancos/gabaritosMatematicaEnem.ts'),
+    server.ssrLoadModule('/src/games/LogicBattle/ilha/estudo/bancos/gabaritosMatematicaSenai.ts'),
+    server.ssrLoadModule('/src/games/LogicBattle/ilha/estudo/bancos/gabaritosMatematicaEtec.ts'),
     server.ssrLoadModule('/src/games/LogicBattle/ilha/estudo/contratosEstudo.ts'),
   ])
 
@@ -155,8 +157,22 @@ try {
           const ref = q.referenciaOficial
           assert(ref && ref.ano && ref.questao, `${q.id}: sem referenciaOficial completa`)
           const gab = gabaritosMod.letraDoGabarito(ref.ano, ref.questao)
-          assert(gab !== null, `${q.id}: sem gabarito oficial em gabaritosMatematicaEnem.ts (${ref.ano}:${ref.questao})`)
+          assert(gab != null, `${q.id}: sem gabarito oficial em gabaritosMatematicaEnem.ts (${ref.ano}:${ref.questao})`)
           assert(gab !== 'anulada', `${q.id}: questão oficialmente anulada (${ref.ano}:${ref.questao})`)
+          assert(gab === correta.letra, `${q.id}: gabarito oficial é ${gab}, marcada ${correta.letra}`)
+        } else if (q.origem === 'senai_oficial') {
+          const ref = q.referenciaOficial
+          assert(ref && ref.ano && ref.questao, `${q.id}: sem referenciaOficial completa`)
+          const gab = gabaritosSenaiMod.letraDoGabaritoSenai(ent.provaCodigo, ref.questao)
+          assert(gab != null, `${q.id}: sem gabarito oficial em gabaritosMatematicaSenai.ts (${ent.provaCodigo}:${ref.questao})`)
+          assert(gab !== 'anulada', `${q.id}: questão oficialmente anulada (${ent.provaCodigo}:${ref.questao})`)
+          assert(gab === correta.letra, `${q.id}: gabarito oficial é ${gab}, marcada ${correta.letra}`)
+        } else if (q.origem === 'etec_oficial') {
+          const ref = q.referenciaOficial
+          assert(ref && ref.ano && ref.questao, `${q.id}: sem referenciaOficial completa`)
+          const gab = gabaritosEtecMod.letraDoGabaritoEtec(ent.provaCodigo, ref.questao)
+          assert(gab != null, `${q.id}: sem gabarito oficial em gabaritosMatematicaEtec.ts (${ent.provaCodigo}:${ref.questao})`)
+          assert(gab !== 'anulada', `${q.id}: questão oficialmente anulada (${ent.provaCodigo}:${ref.questao})`)
           assert(gab === correta.letra, `${q.id}: gabarito oficial é ${gab}, marcada ${correta.letra}`)
         }
 
