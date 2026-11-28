@@ -132,6 +132,116 @@ def parsear_ocorrencias_enem(ocorrencias: list[dict[str, object]], num: int) -> 
     return enunciado, alts
 
 
+def parsear_ocorrencias_senai(ocorrencias: list[dict[str, object]], num: int) -> tuple[str, dict[str, str]]:
+    textos = [limpar_ruido_rodape(str(o.get("texto", ""))) for o in ocorrencias]
+    bruto = "\n".join(textos).strip()
+    linhas = bruto.splitlines()
+    if linhas:
+        linhas[0] = re.sub(rf"^{num}\.\s*", "", linhas[0].strip())
+
+    indices_letras: dict[str, list[int]] = {l: [] for l in LETRAS}
+    for idx, raw in enumerate(linhas):
+        m = re.match(r"^([a-e])\.\s*(.*)$", raw.strip())
+        if m:
+            indices_letras[m.group(1).upper()].append(idx)
+
+    pos_a_e: list[int] | None = None
+    for idx_e in reversed(indices_letras["E"]):
+        cand = [idx_e]
+        ok = True
+        cursor = idx_e
+        for letra in ("D", "C", "B", "A"):
+            anteriores = [i for i in indices_letras[letra] if i < cursor]
+            if not anteriores:
+                ok = False
+                break
+            cursor = anteriores[-1]
+            cand.append(cursor)
+        if ok:
+            pos_a_e = list(reversed(cand))
+            break
+
+    if not pos_a_e:
+        return juntar_prosa(linhas), {l: "" for l in LETRAS}
+
+    enunciado = juntar_prosa(linhas[: pos_a_e[0]])
+    alts: dict[str, str] = {}
+    for i, letra in enumerate(LETRAS):
+        ini = pos_a_e[i]
+        fim = pos_a_e[i + 1] if i + 1 < 5 else len(linhas)
+        pedaco: list[str] = []
+        for j in range(ini, fim):
+            t = linhas[j].strip()
+            if j == ini:
+                t = re.sub(rf"^{letra.lower()}\.\s*", "", t)
+            if t:
+                pedaco.append(t)
+        alts[letra] = " ".join(pedaco).strip()
+    return enunciado, alts
+
+
+def limpar_ruido_rodape_etec(texto: str) -> str:
+    linhas_limpas: list[str] = []
+    for linha in texto.splitlines():
+        l = linha.strip()
+        if l and not re.sub(r"[\x00-\x1f\s]+", "", l):
+            continue
+        if re.match(r"^VESTIBULINHO\s+.*[·•]\s*Etec\b", l, re.I):
+            continue
+        if re.fullmatch(r"\d{1,2}", l):
+            continue
+        linhas_limpas.append(linha)
+    return "\n".join(linhas_limpas)
+
+
+def parsear_ocorrencias_etec(ocorrencias: list[dict[str, object]], num: int) -> tuple[str, dict[str, str]]:
+    textos = [limpar_ruido_rodape_etec(str(o.get("texto", ""))) for o in ocorrencias]
+    bruto = "\n".join(textos).strip()
+    linhas = bruto.splitlines()
+    if linhas:
+        linhas[0] = re.sub(rf"^Quest[ãa]o\s+0?{num}\b\s*", "", linhas[0].strip(), flags=re.I)
+
+    indices_letras: dict[str, list[int]] = {l: [] for l in LETRAS}
+    for idx, raw in enumerate(linhas):
+        m = re.match(r"^\(([A-E])\)\s*(.*)$", raw.strip())
+        if m:
+            indices_letras[m.group(1)].append(idx)
+
+    pos_a_e: list[int] | None = None
+    for idx_e in reversed(indices_letras["E"]):
+        cand = [idx_e]
+        ok = True
+        cursor = idx_e
+        for letra in ("D", "C", "B", "A"):
+            anteriores = [i for i in indices_letras[letra] if i < cursor]
+            if not anteriores:
+                ok = False
+                break
+            cursor = anteriores[-1]
+            cand.append(cursor)
+        if ok:
+            pos_a_e = list(reversed(cand))
+            break
+
+    if not pos_a_e:
+        return juntar_prosa(linhas), {l: "" for l in LETRAS}
+
+    enunciado = juntar_prosa(linhas[: pos_a_e[0]])
+    alts: dict[str, str] = {}
+    for i, letra in enumerate(LETRAS):
+        ini = pos_a_e[i]
+        fim = pos_a_e[i + 1] if i + 1 < 5 else len(linhas)
+        pedaco: list[str] = []
+        for j in range(ini, fim):
+            t = linhas[j].strip()
+            if j == ini:
+                t = re.sub(rf"^\({letra}\)\s*", "", t)
+            if t:
+                pedaco.append(t)
+        alts[letra] = " ".join(pedaco).strip()
+    return enunciado, alts
+
+
 def tentar_numero(rotulo: str) -> float | None:
     s = rotulo.strip().rstrip(".").replace(" ", "")
     if re.fullmatch(r"-?\d+(,\d+)?", s):
@@ -148,7 +258,16 @@ def main() -> None:
 
     bruto_doc = json.loads(Path(args.bruto).read_text(encoding="utf-8"))
     ped_list = json.loads(Path(args.pedagogia).read_text(encoding="utf-8"))
+    origem = str(bruto_doc.get("origem") or "enem_oficial")
     ano = int(bruto_doc["ano"])
+    cge = int(bruto_doc["cge"]) if origem == "senai_oficial" else 0
+    semestre = int(bruto_doc["semestre"]) if origem == "etec_oficial" else 0
+    if origem == "senai_oficial":
+        tag_log = f"SENAI {ano}-{cge}"
+    elif origem == "etec_oficial":
+        tag_log = f"ETEC {ano}-{semestre}"
+    else:
+        tag_log = f"ENEM {ano}"
     por_num = {int(q["questao"]): q for q in bruto_doc["questoes"]}
 
     saida_itens = []
@@ -159,9 +278,14 @@ def main() -> None:
         raw = por_num[num]
         correta = str(raw["gabaritoOficial"]).strip().upper()
         if correta not in LETRAS:
-            raise ValueError(f"Gabarito invalido em ENEM {ano} Q{num}: {correta}")
+            raise ValueError(f"Gabarito invalido em {tag_log} Q{num}: {correta}")
 
-        enunc_parseado, alts_parseadas = parsear_ocorrencias_enem(raw.get("ocorrencias", []), num)
+        if origem == "senai_oficial":
+            enunc_parseado, alts_parseadas = parsear_ocorrencias_senai(raw.get("ocorrencias", []), num)
+        elif origem == "etec_oficial":
+            enunc_parseado, alts_parseadas = parsear_ocorrencias_etec(raw.get("ocorrencias", []), num)
+        else:
+            enunc_parseado, alts_parseadas = parsear_ocorrencias_enem(raw.get("ocorrencias", []), num)
         if p.get("enunciadoOverride"):
             enunciado = str(p["enunciadoOverride"]).strip()
         else:
@@ -171,21 +295,21 @@ def main() -> None:
             if isinstance(limpar_incluindo, str) and limpar_incluindo and not limpar_apos:
                 idx_inc = enunciado.find(limpar_incluindo)
                 if idx_inc == -1:
-                    raise ValueError(f"enunciadoLimparIncluindo nao encontrado em ENEM {ano} Q{num}: {limpar_incluindo!r}")
+                    raise ValueError(f"enunciadoLimparIncluindo nao encontrado em {tag_log} Q{num}: {limpar_incluindo!r}")
                 enunciado = enunciado[:idx_inc].strip()
             elif limpar_apos:
                 anchor = str(limpar_apos)
                 idx_anchor = enunciado.find(anchor)
                 if idx_anchor == -1:
-                    raise ValueError(f"enunciadoLimparApos nao encontrado em ENEM {ano} Q{num}: {anchor!r}")
+                    raise ValueError(f"enunciadoLimparApos nao encontrado em {tag_log} Q{num}: {anchor!r}")
                 corte = idx_anchor if limpar_incluindo else idx_anchor + len(anchor)
                 enunciado = enunciado[:corte].strip()
             for par in p.get("enunciadoPatches") or []:
                 if not isinstance(par, (list, tuple)) or len(par) != 2:
-                    raise ValueError(f"Patch invalido em ENEM {ano} Q{num}: {par!r}")
+                    raise ValueError(f"Patch invalido em {tag_log} Q{num}: {par!r}")
                 old_txt, new_txt = str(par[0]), str(par[1])
                 if old_txt not in enunciado:
-                    raise ValueError(f"Patch nao encontrado em ENEM {ano} Q{num}: {old_txt!r}")
+                    raise ValueError(f"Patch nao encontrado em {tag_log} Q{num}: {old_txt!r}")
                 enunciado = enunciado.replace(old_txt, new_txt, 1).strip()
             prefixo = str(p.get("enunciadoPrefixo") or "").strip()
             sufixo = str(p.get("enunciadoSufixo") or "").strip()
@@ -194,17 +318,28 @@ def main() -> None:
             if sufixo:
                 enunciado = f"{enunciado}\n\n{sufixo}".strip()
         alts_override = p.get("alternativasOverride") or {}
+        alts_figs_override = p.get("alternativasFigurasOverride") or {}
         vals_override = p.get("valorNumericoPorLetra") or {}
         diags = p["diagnosticosPorLetra"]
         tags = p.get("tagsErroPorLetra") or {}
+
+        if origem == "senai_oficial":
+            qid = f"senai_{ano}_{cge}_q{num}"
+            alt_prefix = qid
+        elif origem == "etec_oficial":
+            qid = f"etec_{ano}_{semestre}_q{num:02d}"
+            alt_prefix = qid
+        else:
+            qid = f"enem_{ano}_d2_c5_q{num}"
+            alt_prefix = f"enem_{ano}_q{num}"
 
         alternativas = []
         for letra in LETRAS:
             rotulo = str(alts_override.get(letra) if letra in alts_override else alts_parseadas.get(letra, "")).strip()
             if not rotulo:
-                raise ValueError(f"Alternativa {letra} vazia em ENEM {ano} Q{num}")
+                raise ValueError(f"Alternativa {letra} vazia em {tag_log} Q{num}")
             alt_obj: dict[str, object] = {
-                "id": f"enem_{ano}_q{num}_{letra}",
+                "id": f"{alt_prefix}_{letra}",
                 "letra": letra,
                 "rotulo": rotulo,
                 "correta": letra == correta,
@@ -219,30 +354,51 @@ def main() -> None:
 
         tema_id = str(p["temaId"])
         if tema_id not in TITULOS_TEMA:
-            raise ValueError(f"temaId invalido em ENEM {ano} Q{num}: {tema_id}")
+            raise ValueError(f"temaId invalido em {tag_log} Q{num}: {tema_id}")
 
         dicas_txt = p["dicas"]
         if len(dicas_txt) != 3:
-            raise ValueError(f"Esperava 3 dicas em ENEM {ano} Q{num}")
+            raise ValueError(f"Esperava 3 dicas em {tag_log} Q{num}")
         dicas = [
             {"nivel": 1, "titulo": "Foco & Leitura", "textoPt": str(dicas_txt[0]).strip()},
             {"nivel": 2, "titulo": "Resumo de Boteco", "textoPt": str(dicas_txt[1]).strip()},
             {"nivel": 3, "titulo": "Primeiro Passo & Armadilha", "textoPt": str(dicas_txt[2]).strip()},
         ]
 
-        figuras = p["figurasOverride"] if "figurasOverride" in p else raw.get("figurasExistentes", [])
-        qid = f"enem_{ano}_d2_c5_q{num}"
-        item: dict[str, object] = {
-            "id": qid,
-            "assinatura": qid,
-            "origem": "enem_oficial",
-            "grau": int(p["grau"]),
-            "temaId": tema_id,
-            "temaTituloPt": TITULOS_TEMA[tema_id],
-            "arquetipoOuItemId": qid,
-            "nivelCuradoria": "completa",
-            "disciplinaVerificada": "matematica",
-            "referenciaOficial": {
+        figuras = list(p["figurasOverride"] if "figurasOverride" in p else raw.get("figurasExistentes", []))
+        if alts_figs_override:
+            exist_letras = {f.get("letra") for f in figuras if f.get("papel") == "alternativa"}
+            for letra in LETRAS:
+                fcfg = alts_figs_override.get(letra)
+                if fcfg and letra not in exist_letras:
+                    figuras.append({
+                        "src": fcfg["src"],
+                        "alt": fcfg.get("alt") or f"Alternativa {letra} da questao {num} ({tag_log})",
+                        "largura": int(fcfg["largura"]),
+                        "altura": int(fcfg["altura"]),
+                        "papel": "alternativa",
+                        "letra": letra,
+                        "tipoVisual": fcfg.get("tipoVisual") or "ilustracao",
+                    })
+
+        if origem == "senai_oficial":
+            ref_oficial = {
+                "exame": "SENAI",
+                "ano": ano,
+                "questao": num,
+                "licenca": "Acervo oficial Processo Seletivo SENAI-SP",
+                "citacaoCurta": f"SENAI {ano} · CGE {cge} · Q.{num}",
+            }
+        elif origem == "etec_oficial":
+            ref_oficial = {
+                "exame": "ETEC",
+                "ano": ano,
+                "questao": num,
+                "licenca": "Acervo oficial Vestibulinho ETEC (CPS)",
+                "citacaoCurta": f"ETEC {ano} · {semestre}º Sem · Q.{num}",
+            }
+        else:
+            ref_oficial = {
                 "exame": "ENEM",
                 "ano": ano,
                 "aplicacao": "regular",
@@ -251,7 +407,19 @@ def main() -> None:
                 "questao": num,
                 "licenca": "CC-BY-ND-3.0",
                 "citacaoCurta": f"ENEM {ano} · 2º Dia · Caderno 5 Amarelo · Q.{num} (INEP)",
-            },
+            }
+
+        item: dict[str, object] = {
+            "id": qid,
+            "assinatura": qid,
+            "origem": origem,
+            "grau": int(p["grau"]),
+            "temaId": tema_id,
+            "temaTituloPt": TITULOS_TEMA[tema_id],
+            "arquetipoOuItemId": qid,
+            "nivelCuradoria": "completa",
+            "disciplinaVerificada": "matematica",
+            "referenciaOficial": ref_oficial,
             "enunciadoMarkdown": enunciado,
             "alternativas": alternativas,
             "altarFisicoCompativel": False,
