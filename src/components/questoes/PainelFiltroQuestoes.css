@@ -1,0 +1,339 @@
+/* ==========================================================================
+   Filtro Vertical Reutilizável (.pfq-*) para Portal (/repositorio/{exame})
+   e ModalConta do LogicBattle (`variante="jogo"`).
+   ========================================================================== */
+
+.pfq {
+  --pfq-bg: #12132a;
+  --pfq-surface: #191b35;
+  --pfq-border: rgba(255, 255, 255, 0.12);
+  --pfq-text: #e2e4f0;
+  --pfq-muted: #94a3b8;
+  --pfq-accent: #38bdf8;
+  --pfq-chip-bg: rgba(255, 255, 255, 0.06);
+  --pfq-chip-active-bg: rgba(56, 189, 248, 0.2);
+  --pfq-chip-active-border: #38bdf8;
+  --pfq-chip-active-text: #f8fafc;
+  --pfq-mark-bg: rgba(250, 204, 21, 0.35);
+  --pfq-mark-text: #fef08a;
+
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  background: var(--pfq-bg);
+  color: var(--pfq-text);
+  border: 1px solid var(--pfq-border);
+  border-radius: 14px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.pfq--jogo {
+  --pfq-bg: #f8fafc;
+  --pfq-surface: #ffffff;
+  --pfq-border: #cbd5e1;
+  --pfq-text: #0f172a;
+  --pfq-muted: #475569;
+  --pfq-accent: #0284c7;
+  --pfq-chip-bg: #e2e8f0;
+  --pfq-chip-active-bg: #fde047;
+  --pfq-chip-active-border: #ca8a04;
+  --pfq-chip-active-text: #1e293b;
+  --pfq-mark-bg: #fef08a;
+  --pfq-mark-text: #713f12;
+
+  padding: 10px;
+  gap: 8px;
+}
+
+.pfq-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--pfq-border);
+}
+
+.pfq-titulo-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pfq-titulo {
+  font-size: 13.5px;
+  font-weight: 800;
+}
+
+.pfq-contagem {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--pfq-muted);
+}
+
+.pfq-topo-acoes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pfq-btn-limpar,
+.pfq-btn-fechar-mobile {
+  border: 1px solid var(--pfq-border);
+  border-radius: 8px;
+  padding: 4px 8px;
+  background: var(--pfq-chip-bg);
+  color: var(--pfq-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pfq-btn-fechar-mobile {
+  display: none;
+}
+
+.pfq-grupo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pfq-rotulo {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--pfq-muted);
+}
+
+.pfq-grade-2col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pfq-busca-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pfq-input,
+.pfq-select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--pfq-border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: var(--pfq-surface);
+  color: var(--pfq-text);
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.pfq-busca-box .pfq-input {
+  padding-right: 28px;
+}
+
+.pfq-busca-limpar {
+  position: absolute;
+  right: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--pfq-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.pfq-aviso-offline {
+  margin: 2px 0 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.pfq-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pfq-chip {
+  border: 1px solid var(--pfq-border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: var(--pfq-chip-bg);
+  color: var(--pfq-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 30px;
+}
+
+.pfq-chip[aria-pressed="true"] {
+  background: var(--pfq-chip-active-bg);
+  border-color: var(--pfq-chip-active-border);
+  color: var(--pfq-chip-active-text);
+}
+
+.pfq-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pfq-mark {
+  background: var(--pfq-mark-bg);
+  color: var(--pfq-mark-text);
+  border-radius: 3px;
+  padding: 0 2px;
+  font-weight: 700;
+}
+
+.pfq-lista-compacta-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  min-height: 0;
+}
+
+.pfq-lista-compacta {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.pfq-item-btn {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--pfq-border);
+  border-radius: 10px;
+  padding: 7px 9px;
+  background: var(--pfq-surface);
+  color: var(--pfq-text);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+}
+
+.pfq-item-btn:hover {
+  border-color: var(--pfq-accent);
+}
+
+.pfq-item-btn.ativo {
+  border-color: var(--pfq-chip-active-border);
+  box-shadow: inset 0 0 0 1px var(--pfq-chip-active-border);
+  background: var(--pfq-chip-active-bg);
+  color: var(--pfq-chip-active-text);
+}
+
+.pfq-item-cabeca {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pfq-item-ref {
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.pfq-item-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pfq-badge-ok {
+  font-size: 11px;
+  font-weight: 800;
+  color: #16a34a;
+}
+
+.pfq-item-snip {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--pfq-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pfq-vazio {
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--pfq-muted);
+}
+
+.pfq-btn-ver-mais {
+  border: 1px solid var(--pfq-border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--pfq-chip-bg);
+  color: var(--pfq-text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (max-width: 1023px) {
+  .pfq-drawer-wrap {
+    position: fixed;
+    inset: 0;
+    z-index: 1150;
+    display: flex;
+    justify-content: flex-start;
+  }
+
+  .pfq-drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.72);
+  }
+
+  .pfq--aberto-mobile {
+    position: relative;
+    z-index: 1;
+    width: min(360px, 92vw);
+    max-width: min(360px, 92vw);
+    height: 100dvh;
+    border-radius: 0 16px 16px 0;
+    overflow-y: auto;
+    padding-bottom: 24px;
+  }
+
+  .pfq--aberto-mobile .pfq-btn-fechar-mobile {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 30px;
+    min-height: 30px;
+  }
+}

@@ -74,6 +74,7 @@ import {
   type TipoUpgradeEra,
   type UpgradesEra,
   type GrauConta,
+  type SpecRecompensaConta,
   type SpecTropaAliada,
   type TipoTropaAliada,
 } from './partidaPolicies'
@@ -2780,17 +2781,31 @@ export function clampVidaPartida(vida: number): number {
   return Math.min(PARTIDA.vidaCap, Math.floor(vida))
 }
 
-export function aplicarConta(state: PartidaState, tier: GrauConta): PartidaState {
+export function aplicarConta(state: PartidaState, tier: GrauConta, specOverride?: SpecRecompensaConta): PartidaState {
   if (state.derrota) return state
   const spec = GRAU_PARTIDA[tier]
   const inimigos = vivosInimigos(state)
   // E3: cada erro nesta conta divide o buff por 2 (`buffPorErro`, módulo puro). Sem erro (ou sem altar aberto, como nos testes antigos) o fator é 1 e o resultado
   // é IDÊNTICO ao de antes: vida cheia, recursos cheios e o mesmo abate. O erro vem do `altar` (estado da simulação), não de um argumento: o piso físico chama
   // esta função dentro do `stepPartida` e não tem como receber um contador da camada de interface.
-  const buff = aplicarFatorAoBuff(
-    { vida: spec.bonus, credito: spec.credito, madeira: tier * 2, ouro: tier, wipe: spec.wipe, inimigosVivos: inimigos.length },
-    fatorDoBuff(state.altar?.erros ?? 0),
-  )
+  const buffCheio = specOverride
+    ? {
+        vida: specOverride.bonus,
+        credito: specOverride.credito,
+        madeira: specOverride.madeira,
+        ouro: specOverride.ouro,
+        wipe: specOverride.wipe,
+        inimigosVivos: inimigos.length,
+      }
+    : {
+        vida: spec.bonus,
+        credito: spec.credito,
+        madeira: tier * 2,
+        ouro: tier,
+        wipe: spec.wipe,
+        inimigosVivos: inimigos.length,
+      }
+  const buff = aplicarFatorAoBuff(buffCheio, fatorDoBuff(state.altar?.erros ?? 0))
   const perto = [...inimigos].sort((a, b) => {
     const da = (a.x - state.heroi.x) ** 2 + (a.z - state.heroi.z) ** 2
     const db = (b.x - state.heroi.x) ** 2 + (b.z - state.heroi.z) ** 2

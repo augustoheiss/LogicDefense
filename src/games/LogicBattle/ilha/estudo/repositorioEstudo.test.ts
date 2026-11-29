@@ -7,7 +7,12 @@ import {
   estadoEstudoVazio,
   migrarCadernoV1ParaEstado,
 } from './repositorioEstudo'
-import { criarRepositorioIndexedDb } from './repositorioIndexedDb'
+import {
+  assinarMudancasProgresso,
+  criarRepositorioIndexedDb,
+  obterRepositorioEstudoCompartilhado,
+  resetarRepositorioEstudoCompartilhadoParaTeste,
+} from './repositorioIndexedDb'
 
 function assert(condicao: unknown, mensagem: string): asserts condicao {
   if (!condicao) throw new Error(mensagem)
@@ -169,4 +174,72 @@ export async function run(): Promise<void> {
   const repoMemDireto = criarRepositorioMemoria({ storageV1 })
   await repoMemDireto.inicializar()
   assert((await repoMemDireto.lerEstado()).perfis.assimetria_porcentagem?.errosTotais === 2, 'repositorioMemoria falhou na migração v1')
+
+  // T11 — Progresso compartilhado multi-superfície & retrocompatibilidade sem `superficie`
+  resetarRepositorioEstudoCompartilhadoParaTeste()
+  let desassinar: (() => void) | null = null
+  try {
+    let notificacoes = 0
+    let ultimoEstadoNotificado = estadoEstudoVazio()
+    desassinar = assinarMudancasProgresso((novo) => {
+      notificacoes++
+      ultimoEstadoNotificado = novo
+    })
+    const repoCompartilhado = obterRepositorioEstudoCompartilhado()
+    await repoCompartilhado.apagarTudo()
+    const antesNotifs = notificacoes
+
+    // Grava como se o aluno tivesse resolvido no Portal (/repositorio/enem)
+    await repoCompartilhado.registrarEvento({
+      tipo: 'acerto',
+      quando: 80_000,
+      itemId: 'enem_2023_d2_c5_q137',
+      assinatura: 'enem_2023_d2_c5_q137',
+      origem: 'enem_oficial',
+      temaId: 'enem_geometria_medidas',
+      grau: 6,
+      errosNaConta: 0,
+      maiorDicaUsada: 0,
+      tempoTotalMs: 14_000,
+      fatorBuff: 1,
+      superficie: 'repositorio_enem',
+    })
+    assert(notificacoes > antesNotifs, 'assinarMudancasProgresso deveria notificar ao registrar no repositório compartilhado')
+    assert(
+      ultimoEstadoNotificado.historicoItens.enem_2023_d2_c5_q137?.dominada === true,
+      'acesso via assinante deve enxergar questão dominada no portal',
+    )
+
+    // Lê pelo mesmo banco em outra superfície (ex.: LogicBattle / LogicDefense)
+    const lidoOutraSuperficie = await repoCompartilhado.lerEstado()
+    assert(
+      lidoOutraSuperficie.historicoItens.enem_2023_d2_c5_q137?.vezesResolvida === 1 &&
+        lidoOutraSuperficie.eventos[0]?.superficie === 'repositorio_enem',
+      'progresso compartilhado não preservou superficie/historicoItens',
+    )
+
+    // Evento legado sem `superficie` segue compatível no mesmo fluxo
+    await repoCompartilhado.registrarEvento({
+      tipo: 'acerto',
+      quando: 90_000,
+      itemId: 'etec_2022_2_q04',
+      assinatura: 'etec_2022_2_q04',
+      origem: 'etec_oficial',
+      temaId: 'enem_razoes_escalas',
+      grau: 6,
+      errosNaConta: 1,
+      maiorDicaUsada: 1,
+      tempoTotalMs: 25_000,
+      fatorBuff: 0.5,
+    })
+    const depoisLegado = await repoCompartilhado.lerEstado()
+    assert(
+      depoisLegado.historicoItens.etec_2022_2_q04?.vezesResolvida === 1 &&
+        depoisLegado.historicoItens.enem_2023_d2_c5_q137?.vezesResolvida === 1,
+      'evento legado sem superficie quebrou redução multi-superfície',
+    )
+  } finally {
+    desassinar?.()
+    resetarRepositorioEstudoCompartilhadoParaTeste()
+  }
 }

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { gzipSync } from 'node:zlib'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ReactMarkdown from 'react-markdown'
@@ -16,6 +17,12 @@ const indicePath = path.join(questoesDir, 'indice.json')
 const MAX_INDICE_BYTES = 512 * 1024
 const MAX_CHUNK_BYTES = 256 * 1024
 const MAX_FIGURAS_BYTES = 35 * 1024 * 1024
+
+const SHARDS_BUSCA_SPEC = [
+  { exame: 'enem', origem: 'enem_oficial', maxGzBytes: 280 * 1024 },
+  { exame: 'senai', origem: 'senai_oficial', maxGzBytes: 120 * 1024 },
+  { exame: 'etec', origem: 'etec_oficial', maxGzBytes: 45 * 1024 },
+]
 
 function assert(cond, msg) {
   if (!cond) throw new Error(`validar-banco-questoes: ${msg}`)
@@ -216,12 +223,108 @@ try {
     )
   }
 
+  // Validação dos 3 shards estáticos de busca (`public/questoes/busca-{enem,senai,etec}.json`)
+  const idsBuscaVistos = new Set()
+  const shardsGzResumo = []
+  const RE_SNIPPET_SUJO = /\$\$|\\(?:frac|dfrac|text|mathrm|sqrt)\b|\{,\}|<\/?(?:script|div|span|p|img)\b/i
+
+  for (const spec of SHARDS_BUSCA_SPEC) {
+    const shardPath = path.join(questoesDir, `busca-${spec.exame}.json`)
+    assert(
+      existsSync(shardPath),
+      `public/questoes/busca-${spec.exame}.json não existe; rode node scripts/questoes/06_compilar_busca.mjs`,
+    )
+    const shardText = readFileSync(shardPath, 'utf8')
+    const shardGzBytes = gzipSync(shardText).byteLength
+    assert(
+      shardGzBytes <= spec.maxGzBytes,
+      `busca-${spec.exame}.json excedeu ${(spec.maxGzBytes / 1024).toFixed(0)} KB gz (${(shardGzBytes / 1024).toFixed(1)} KB gz)`,
+    )
+    shardsGzResumo.push(`${spec.exame}=${(shardGzBytes / 1024).toFixed(1)}KBgz`)
+
+    const shard = JSON.parse(shardText)
+    assert(
+      shard &&
+        shard.versao === 1 &&
+        shard.exame === spec.exame &&
+        shard.origem === spec.origem &&
+        Array.isArray(shard.registros),
+      `busca-${spec.exame}.json com cabeçalho inválido`,
+    )
+    assert(
+      shard.totalQuestoes === shard.registros.length,
+      `busca-${spec.exame}.json: totalQuestoes (${shard.totalQuestoes}) != registros.length (${shard.registros.length})`,
+    )
+    assert(
+      shard.totalQuestoes === contagemOrigem[spec.origem],
+      `busca-${spec.exame}.json: contagem (${shard.totalQuestoes}) != banco (${contagemOrigem[spec.origem]})`,
+    )
+
+    const ordensPorProva = new Map()
+    for (const reg of shard.registros) {
+      try {
+        assert(!idsBuscaVistos.has(reg.id), `${reg.id}: duplicado entre shards de busca`)
+        idsBuscaVistos.add(reg.id)
+        const ent = entradasPorId.get(reg.id)
+        assert(ent !== undefined, `${reg.id}: ausente em indice.json`)
+        assert(
+          reg.origem === ent.origem &&
+            reg.exame === spec.exame &&
+            reg.provaCodigo === ent.provaCodigo &&
+            reg.ano === ent.ano &&
+            reg.questao === ent.questao &&
+            reg.grau === ent.grau &&
+            reg.temaId === ent.temaId &&
+            reg.temFigura === ent.temFigura &&
+            reg.chunkUrl === ent.chunkUrl,
+          `${reg.id}: metadados de busca divergem de indice.json`,
+        )
+        assert(
+          typeof reg.snippet === 'string' && reg.snippet.length > 0 && reg.snippet.length <= 220,
+          `${reg.id}: snippet inválido (${reg.snippet?.length ?? 0} chars)`,
+        )
+        assert(!RE_SNIPPET_SUJO.test(reg.snippet), `${reg.id}: snippet contém resíduo proibido: ${reg.snippet}`)
+        assert(
+          typeof reg.textoEnunciadoNorm === 'string' && reg.textoEnunciadoNorm.length > 0,
+          `${reg.id}: textoEnunciadoNorm vazio`,
+        )
+        assert(
+          reg.textoEnunciadoNorm === reg.textoEnunciadoNorm.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(),
+          `${reg.id}: textoEnunciadoNorm fora do padrão NFD minúsculo`,
+        )
+
+        const grp = ordensPorProva.get(reg.provaCodigo) ?? []
+        grp.push(reg)
+        ordensPorProva.set(reg.provaCodigo, grp)
+      } catch (e) {
+        erros.push(e instanceof Error ? e.message : String(e))
+      }
+    }
+
+    for (const [provaCodigo, grupo] of ordensPorProva.entries()) {
+      const ordenado = [...grupo].sort((a, b) => a.questao - b.questao || a.id.localeCompare(b.id))
+      for (let idx = 0; idx < ordenado.length; idx++) {
+        const reg = ordenado[idx]
+        if (reg.ordemNaProva !== idx + 1 || reg.totalNaProva !== ordenado.length) {
+          erros.push(
+            `${reg.id} (${provaCodigo}): ordemNaProva/totalNaProva inconsistente (${reg.ordemNaProva}/${reg.totalNaProva}, esperado ${idx + 1}/${ordenado.length})`,
+          )
+        }
+      }
+    }
+  }
+
+  assert(
+    idsBuscaVistos.size === idsVistos.size,
+    `shards de busca cobrem ${idsBuscaVistos.size} IDs vs ${idsVistos.size} no acervo`,
+  )
+
   if (erros.length > 0) {
     throw new Error(`${erros.length} erro(s) no acervo:\n  - ${erros.slice(0, 20).join('\n  - ')}`)
   }
 
   console.log(
-    `validar-banco-questoes: OK (${idsVistos.size} questoes, ${chunksEmDisco.length} chunks, indice=${(indiceBytes / 1024).toFixed(1)} KB, figuras=${(figurasBytes / (1024 * 1024)).toFixed(2)} MB)`,
+    `validar-banco-questoes: OK (${idsVistos.size} questoes, ${chunksEmDisco.length} chunks, indice=${(indiceBytes / 1024).toFixed(1)} KB, busca=[${shardsGzResumo.join(', ')}], figuras=${(figurasBytes / (1024 * 1024)).toFixed(2)} MB)`,
   )
 } finally {
   await server.close()

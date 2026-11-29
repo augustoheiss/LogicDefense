@@ -145,6 +145,8 @@ try {
   })
   const orquestradorQuestoesTest = await server.ssrLoadModule('/src/games/LogicBattle/ilha/estudo/orquestradorQuestoes.test.ts')
   await orquestradorQuestoesTest.run()
+  const buscaQuestoesTest = await server.ssrLoadModule('/src/study/questoes/buscaQuestoes.test.ts')
+  await buscaQuestoesTest.run()
   const contratoDoHud = await server.ssrLoadModule('/src/games/LogicBattle/ilha/contratoDoHud.test.ts')
   const cssDaIlha = readFileSync(path.join(root, 'src/games/LogicBattle/ilha/ilha.css'), 'utf8')
   contratoDoHud.run(scene, cssDaIlha)
@@ -197,6 +199,8 @@ try {
   await biomaVisual.run()
   const fundacaoEInimigos = await server.ssrLoadModule('/src/games/LogicBattle/ilha/visual/fundacaoEInimigos.test.ts')
   fundacaoEInimigos.run()
+  const recompensaCustomizada = await server.ssrLoadModule('/src/games/LogicBattle/ilha/recompensaCustomizada.test.ts')
+  recompensaCustomizada.run()
   console.log('ilha-rua: ok')
 } finally {
   await server.close()

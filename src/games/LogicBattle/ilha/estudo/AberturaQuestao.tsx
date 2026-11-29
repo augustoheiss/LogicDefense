@@ -101,6 +101,7 @@ export interface AberturaQuestaoProps {
   readonly figurasClassificadas: FigurasClassificadas
   readonly erradasSet: ReadonlySet<string>
   readonly resolvida: boolean
+  readonly modo?: 'jogo' | 'repositorio'
   readonly onResponder: (altId: string) => void
 }
 
@@ -112,6 +113,7 @@ export const AberturaQuestao: React.FC<AberturaQuestaoProps> = ({
   figurasClassificadas,
   erradasSet,
   resolvida,
+  modo = 'jogo',
   onResponder,
 }) => {
   const [rascunhoAberto, setRascunhoAberto] = useState(false)
@@ -229,7 +231,7 @@ export const AberturaQuestao: React.FC<AberturaQuestaoProps> = ({
         </button>
       </div>
 
-      {!desafio.altarFisicoCompativel && (
+      {modo === 'jogo' && !desafio.altarFisicoCompativel && (
         <p className="ilha-slow">
           Questão oficial com 5 alternativas (A–E) · o mundo segue em tempo real.
         </p>
@@ -238,7 +240,9 @@ export const AberturaQuestao: React.FC<AberturaQuestaoProps> = ({
       {rascunhoAberto && (
         <div className="ilha-rascunho-painel">
           <label className="ilha-rascunho-rotulo" htmlFor={`rascunho-${desafio.id}`}>
-            Bloco de rascunho livre (não afeta sua pontuação)
+            {modo === 'repositorio'
+              ? 'Bloco de rascunho livre'
+              : 'Bloco de rascunho livre (não afeta sua pontuação)'}
           </label>
           <textarea
             id={`rascunho-${desafio.id}`}

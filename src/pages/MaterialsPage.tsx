@@ -71,15 +71,105 @@ export function MaterialsPage() {
             <span className="repo-stat__label">Páginas</span>
           </div>
           <div className="repo-stat">
+            <span className="repo-stat__value">1.452</span>
+            <span className="repo-stat__label">Questões Oficiais</span>
+          </div>
+          <div className="repo-stat">
             <span className="repo-stat__value">LaTeX</span>
             <span className="repo-stat__label">Equações</span>
           </div>
         </div>
       </div>
 
-      {/* ── MASTER VIEW: Topics grid + Direct Lesson Links Index ── */}
+      {/* ── MASTER VIEW: Provas Oficiais + Topics grid + Direct Lesson Links Index ── */}
       {!selectedTopic && (
         <div className="repo-topics">
+          <section
+            aria-label="Acervo de Provas Oficiais"
+            data-testid="repo-provas-oficiais"
+            style={{ marginBottom: 36 }}
+          >
+            <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: 6, color: 'var(--text, #f8fafc)' }}>
+              🏛️ Acervo de Provas Oficiais · 1.452 Questões Comentadas
+            </h2>
+            <p style={{ fontSize: '0.9rem', color: 'var(--text-muted, #94a3b8)', marginBottom: 18 }}>
+              Pesquise por palavras ou frases do enunciado, ano/edição ou número da questão, monte listas personalizadas ou treine direto no Logic Battle:
+            </p>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                gap: 16,
+              }}
+            >
+              <Link
+                to="/repositorio/enem"
+                data-testid="repo-card-enem"
+                className="topic-card topic-card--cyan"
+                style={{ textDecoration: 'none', color: 'inherit' }}
+              >
+                <div className="topic-card__top">
+                  <span className="topic-card__icon" aria-hidden="true">🎓</span>
+                  <span className="topic-card__badge">803 questões</span>
+                </div>
+                <div className="topic-card__body">
+                  <h3 className="topic-card__title">Provas ENEM</h3>
+                  <p className="topic-card__desc">
+                    18 edições (2009–2026) · Q136–Q180 · 403 figuras WebP · Busca por texto e 3 dicas Zero-Spoiler.
+                  </p>
+                </div>
+                <div className="topic-card__footer">
+                  <span className="topic-card__count">INEP / Matemática</span>
+                  <span className="topic-card__arrow">Abrir ENEM →</span>
+                </div>
+              </Link>
+
+              <Link
+                to="/repositorio/senai"
+                data-testid="repo-card-senai"
+                className="topic-card topic-card--gold"
+                style={{ textDecoration: 'none', color: 'inherit' }}
+              >
+                <div className="topic-card__top">
+                  <span className="topic-card__icon" aria-hidden="true">⚙️</span>
+                  <span className="topic-card__badge">534 questões</span>
+                </div>
+                <div className="topic-card__body">
+                  <h3 className="topic-card__title">Provas SENAI</h3>
+                  <p className="topic-card__desc">
+                    28 cadernos CGE (2012–2023) · Q21–Q40 · 152 figuras WebP · Razões, geometria e cálculo técnico.
+                  </p>
+                </div>
+                <div className="topic-card__footer">
+                  <span className="topic-card__count">Processos Seletivos CGE</span>
+                  <span className="topic-card__arrow">Abrir SENAI →</span>
+                </div>
+              </Link>
+
+              <Link
+                to="/repositorio/etec"
+                data-testid="repo-card-etec"
+                className="topic-card topic-card--green"
+                style={{ textDecoration: 'none', color: 'inherit' }}
+              >
+                <div className="topic-card__top">
+                  <span className="topic-card__icon" aria-hidden="true">🏫</span>
+                  <span className="topic-card__badge">115 questões</span>
+                </div>
+                <div className="topic-card__body">
+                  <h3 className="topic-card__title">Provas ETEC</h3>
+                  <p className="topic-card__desc">
+                    11 vestibulinhos (2016–2023) · Q1–Q49 · 38 figuras WebP · Problemas contextualizados do CPS.
+                  </p>
+                </div>
+                <div className="topic-card__footer">
+                  <span className="topic-card__count">Vestibulinho CPS</span>
+                  <span className="topic-card__arrow">Abrir ETEC →</span>
+                </div>
+              </Link>
+            </div>
+          </section>
+
           <div className="repo-topics__grid">
             {TOPICS.map((topic) => (
               <button

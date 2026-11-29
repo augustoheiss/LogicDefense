@@ -9,9 +9,13 @@ export interface PainelDicasProps {
   readonly dicasAbertas: 0 | 1 | 2 | 3
   readonly resolvida: boolean
   readonly ultimoGanhoPt?: string
+  readonly modo?: 'jogo' | 'repositorio'
+  readonly rotuloProximaPt?: string
+  readonly temProximaQuestao?: boolean
   readonly onPedirDica: (nivel: 1 | 2 | 3) => void
   readonly onProximaQuestao: () => void
-  readonly onVoltarJogo: () => void
+  readonly onQuestaoAnterior?: () => void
+  readonly onVoltarJogo?: () => void
 }
 
 const ROTULOS_DICAS: Record<1 | 2 | 3, string> = {
@@ -45,8 +49,12 @@ export const PainelDicas: React.FC<PainelDicasProps> = ({
   dicasAbertas,
   resolvida,
   ultimoGanhoPt,
+  modo = 'jogo',
+  rotuloProximaPt = 'Próxima questão',
+  temProximaQuestao = true,
   onPedirDica,
   onProximaQuestao,
+  onQuestaoAnterior,
   onVoltarJogo,
 }) => {
   const dicasVisiveis = desafio.dicas.filter((d) => d.nivel <= dicasAbertas)
@@ -113,22 +121,36 @@ export const PainelDicas: React.FC<PainelDicasProps> = ({
             <strong>Na vida real:</strong> <MarkdownDicaInline texto={desafio.posAcerto.dicaVidaRealPt} />
           </p>
           <div className="ilha-pos-acerto-acoes">
-            <button
-              type="button"
-              className="ilha-pos-acerto-proxima"
-              data-testid="ilha-conta-proxima"
-              onClick={onProximaQuestao}
-            >
-              Próxima questão
-            </button>
-            <button
-              type="button"
-              className="ilha-pos-acerto-voltar"
-              data-testid="ilha-conta-voltar-pos-acerto"
-              onClick={onVoltarJogo}
-            >
-              Voltar ao jogo<span className="ilha-atalho-tecla"> (Q)</span>
-            </button>
+            {onQuestaoAnterior && (
+              <button
+                type="button"
+                className="ilha-pos-acerto-anterior"
+                data-testid="ilha-conta-anterior"
+                onClick={onQuestaoAnterior}
+              >
+                ◀ Anterior
+              </button>
+            )}
+            {temProximaQuestao && (
+              <button
+                type="button"
+                className="ilha-pos-acerto-proxima"
+                data-testid="ilha-conta-proxima"
+                onClick={onProximaQuestao}
+              >
+                {rotuloProximaPt}
+              </button>
+            )}
+            {modo === 'jogo' && onVoltarJogo && (
+              <button
+                type="button"
+                className="ilha-pos-acerto-voltar"
+                data-testid="ilha-conta-voltar-pos-acerto"
+                onClick={onVoltarJogo}
+              >
+                Voltar ao jogo<span className="ilha-atalho-tecla"> (Q)</span>
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -138,7 +160,9 @@ export const PainelDicas: React.FC<PainelDicasProps> = ({
           <div className="ilha-dicas-cabecalho">
             <span className="ilha-dicas-titulo">Dicas progressivas</span>
             <span className="ilha-dicas-sem-pena">
-              Dicas não reduzem seu buff (só erro de alternativa divide por 2)
+              {modo === 'repositorio'
+                ? 'Dicas graduais sem revelar o gabarito'
+                : 'Dicas não reduzem seu buff (só erro de alternativa divide por 2)'}
             </span>
           </div>
 

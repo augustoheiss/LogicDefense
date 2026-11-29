@@ -183,7 +183,7 @@ export function escolherNucleoRessurreicao<T extends AtlasRessurreicaoMin>(
  */
 export function ressuscitarHeroiNoNucleo<TFicha extends FichaRessurreicaoMin, T extends AtlasRessurreicaoMin<TFicha>>(
   atlas: T,
-  opcoes: { viaConta?: { grau: GrauConta; erros?: number } } = {},
+  opcoes: { viaConta?: { grau: GrauConta; erros?: number; bonusOverride?: number } } = {},
 ): T {
   const destino = nucleoPadraoParaRessuscitar(atlas, atlas.ressurreicao?.nucleoDestino)
   if (!destino) return atlas
@@ -198,7 +198,9 @@ export function ressuscitarHeroiNoNucleo<TFicha extends FichaRessurreicaoMin, T 
   if (!nucleoObra) return atlas
 
   const spawn = pontoSeguroAoRedorDoNucleo(fichaDestino.state, nucleoObra)
-  const bonusBruto = opcoes.viaConta ? bonusVidaPorGrauConta(opcoes.viaConta.grau) : 0
+  const bonusBruto = opcoes.viaConta
+    ? (opcoes.viaConta.bonusOverride ?? bonusVidaPorGrauConta(opcoes.viaConta.grau))
+    : 0
   const fator = opcoes.viaConta ? fatorDoBuff(opcoes.viaConta.erros ?? 0) : 1
   const bonusEfetivo = opcoes.viaConta ? Math.max(1, Math.floor(bonusBruto * fator)) : 0
   const vidaFinal = clampVidaPartida(PARTIDA.ressurreicaoVidaBase + bonusEfetivo)
