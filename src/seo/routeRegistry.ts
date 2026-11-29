@@ -535,6 +535,81 @@ export const STATIC_ROUTES_META: RouteSeoMeta[] = [
       'Licença aberta Creative Commons para uso livre por professores e alunos',
     ],
   },
+  {
+    path: '/repositorio/enem',
+    title: 'Repositório ENEM de Matemática (803 Questões 2009–2026) · Busca e Dicas | Heiss-Lab',
+    description:
+      'Explore 803 questões oficiais de Matemática do ENEM (2009–2026) com busca por palavras ou frases, filtro por edição/tema, 3 dicas progressivas e resolução em LaTeX.',
+    keywords:
+      'questões ENEM matemática, banco de questões ENEM 2009 2026, busca questões ENEM, provas anteriores ENEM matemática comentadas, Heiss Lab',
+    badge: 'ACERVO OFICIAL INEP · 803 QUESTÕES',
+    cardSubtitle: '18 edições do ENEM (2009–2026) com busca full-text, dicas e figuras WebP',
+    emoji: '🎓',
+    accentColor: '#38bdf8',
+    secondaryColor: '#6366f1',
+    iconPath: '/icons/icon-repositorio-enem.png',
+    ogImagePath: '/og/repositorio-enem.png',
+    ogType: 'website',
+    schemaType: 'CollectionPage',
+    sitemapPriority: 0.9,
+    changefreq: 'weekly',
+    includeInSitemap: true,
+    highlights: [
+      '803 questões oficiais (Q136–Q180) de 2009 a 2026 com gabarito verificado',
+      'Busca por palavras/frases no enunciado ou referência ("pergunta 2 do enem 2023")',
+      '3 dicas progressivas sem spoiler, resolução em LaTeX e envio direto ao Logic Battle',
+    ],
+  },
+  {
+    path: '/repositorio/senai',
+    title: 'Repositório SENAI de Matemática (534 Questões CGE) · Busca e Dicas | Heiss-Lab',
+    description:
+      'Explore 534 questões oficiais de Matemática do SENAI (28 cadernos CGE de 2012 a 2023) com busca por frases, filtro vertical, 3 dicas e resolução comentada em LaTeX.',
+    keywords:
+      'questões SENAI matemática, prova SENAI CGE, banco de questões SENAI comentadas, processo seletivo SENAI matemática, Heiss Lab',
+    badge: 'ACERVO OFICIAL SENAI · 534 QUESTÕES',
+    cardSubtitle: '28 provas CGE do SENAI com filtro inteligente, figuras e resolução passo a passo',
+    emoji: '⚙️',
+    accentColor: '#f59e0b',
+    secondaryColor: '#ef4444',
+    iconPath: '/icons/icon-repositorio-senai.png',
+    ogImagePath: '/og/repositorio-senai.png',
+    ogType: 'website',
+    schemaType: 'CollectionPage',
+    sitemapPriority: 0.9,
+    changefreq: 'weekly',
+    includeInSitemap: true,
+    highlights: [
+      '534 questões oficiais (Q21–Q40) de 28 processos seletivos CGE (2012–2023)',
+      'Filtro instantâneo por número CGE, tema, dificuldade e palavras-chave do texto',
+      'Resolução detalhada com rascunho livre, dicas progressivas e progresso local-first',
+    ],
+  },
+  {
+    path: '/repositorio/etec',
+    title: 'Repositório ETEC de Matemática (115 Questões Vestibulinho) · Busca e Dicas | Heiss-Lab',
+    description:
+      'Explore 115 questões oficiais de Matemática do Vestibulinho ETEC (2016–2023) com busca por palavras do enunciado, filtro por edição, dicas e resolução comentada.',
+    keywords:
+      'questões ETEC matemática, vestibulinho ETEC provas anteriores, banco questões ETEC Centro Paula Souza, simulado ETEC, Heiss Lab',
+    badge: 'ACERVO OFICIAL ETEC · 115 QUESTÕES',
+    cardSubtitle: '11 edições do Vestibulinho ETEC com busca por texto, figuras WebP e dicas',
+    emoji: '🏫',
+    accentColor: '#10b981',
+    secondaryColor: '#06b6d4',
+    iconPath: '/icons/icon-repositorio-etec.png',
+    ogImagePath: '/og/repositorio-etec.png',
+    ogType: 'website',
+    schemaType: 'CollectionPage',
+    sitemapPriority: 0.9,
+    changefreq: 'weekly',
+    includeInSitemap: true,
+    highlights: [
+      '115 questões oficiais de Matemática do Vestibulinho ETEC / Centro Paula Souza',
+      'Busca por edição (ex.: ETEC 2022-2), tema ou palavras lembradas do enunciado',
+      'Montagem de lista personalizada compartilhável e treino integrado no Logic Battle',
+    ],
+  },
 
   // ── 7. PÁGINAS INSTITUCIONAIS ──────────────────────────────────────────────
   {

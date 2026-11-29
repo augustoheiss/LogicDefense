@@ -17,7 +17,17 @@ const NAV_LINKS = [
       { to: '/laboratorio/sekundo',        label: 'Sekundo Event Scheduler', icon: '📅', desc: 'Planejador de Eventos Local-First',   isExternal: true },
     ]
   },
-  { to: '/repositorio',label: 'Repositório',  icon: '📚'  },
+  {
+    to: '/repositorio',
+    label: 'Repositório',
+    icon: '📚',
+    children: [
+      { to: '/repositorio',       label: 'Aulas & Apostilas',  icon: '📚', desc: '18 apostilas em LaTeX/PDF e 40 vídeos',    isExternal: false },
+      { to: '/repositorio/enem',  label: 'Provas ENEM (803)',  icon: '🎓', desc: '2009–2026 com busca por frase e dicas',   isExternal: false },
+      { to: '/repositorio/senai', label: 'Provas SENAI (534)', icon: '⚙️', desc: '28 cadernos CGE comentados em LaTeX',     isExternal: false },
+      { to: '/repositorio/etec',  label: 'Provas ETEC (115)',  icon: '🏫', desc: 'Vestibulinhos CPS com figuras e dicas',   isExternal: false },
+    ],
+  },
   { to: '/diario',     label: 'Diário',       icon: '📓'  },
   { to: '/sobre',      label: 'Sobre',        icon: '✦'   },
 ]

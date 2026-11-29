@@ -40,6 +40,7 @@ import { meiaLarguraNv5 } from './blocosNv5Blueprints'
 import { validarAdicionarBlocoObraLivre } from './obraBlocosLivres'
 import { IndiceBlocoMundo, IndiceVoxelNv5, ObraArquiteturaMesh } from './ObrasArquiteturaCena'
 import {
+  calcularRecompensaCustomizada,
   type ClasseHeroi,
   GrauConta,
   limiteHeroisPorNivelNucleo,
@@ -47,6 +48,7 @@ import {
   Olhar,
   PARTIDA,
   PecaId,
+  type RecompensaCustomizadaPartida,
   SPEC_HEROI,
   SPEC_TROPA_ALIADA,
   SPEC_UPGRADE_ERA,
@@ -158,6 +160,7 @@ import { armazenamentoDoNavegador, carregarAssinaturas, salvarAssinaturas } from
 import { fatorDoBuff, textoDaContaComErros } from './buffPorErro'
 import { carregarCaderno, chaveCurta, registrarTentativa, salvarCaderno, type Caderno } from './cadernoDeEstudo'
 import { CadernoEstudoOverlay } from './estudo/CadernoEstudoOverlay'
+import { carregarQuestaoPorEntrada } from './estudo/carregadorAcervo'
 import type { DesafioUnificado } from './estudo/contratosEstudo'
 import { gerarDiagnosticoEstudo } from './estudo/diagnosticoEstudo'
 import { ModalConta } from './estudo/ModalConta'
@@ -168,7 +171,23 @@ import {
   type EventoEstudo,
   type RepositorioEstudo,
 } from './estudo/repositorioEstudo'
-import { criarRepositorioIndexedDb } from './estudo/repositorioIndexedDb'
+import {
+  assinarMudancasProgresso,
+  obterRepositorioEstudoCompartilhado,
+} from './estudo/repositorioIndexedDb'
+import { carregarShardsBusca } from '../../../study/questoes/carregadorBusca'
+import {
+  filtroQuestoesPadrao,
+  type FiltroQuestoes,
+  type FiltroStatusEstudo,
+  type OrdenacaoBusca,
+  type RegistroBuscaQuestao,
+  type SlugExame,
+} from '../../../study/questoes/contratosBusca'
+import {
+  calcularFacetasDisponiveis,
+  filtrarERanquearQuestoes,
+} from '../../../study/questoes/motorBuscaQuestoes'
 import {
   acaoDeAtalhoEstudo,
   alvoDoTeclado,
@@ -194,6 +213,82 @@ interface ContaAtiva {
   readonly erros: number
   readonly resolvida: boolean
   readonly gravada: boolean
+  readonly emModoPersonalizado?: boolean
+  readonly recompensaCustom?: RecompensaCustomizadaPartida
+}
+
+const SLUGS_VALIDOS_URL = new Set<SlugExame>(['enem', 'senai', 'etec'])
+const STATUS_VALIDOS_URL = new Set<FiltroStatusEstudo>([
+  'todas',
+  'nao_resolvidas',
+  'resolvidas',
+  'dominadas',
+  'revisao_pendente',
+])
+const ORDENS_VALIDAS_URL = new Set<OrdenacaoBusca>([
+  'relevancia',
+  'ano_desc',
+  'ano_asc',
+  'grau_asc',
+  'grau_desc',
+  'numero_asc',
+])
+
+function lerParametrosCustomDaUrl(): {
+  readonly modoPersonalizado: boolean
+  readonly filtro: FiltroQuestoes
+  readonly selecaoIds: readonly string[]
+} {
+  if (typeof window === 'undefined') {
+    return { modoPersonalizado: false, filtro: filtroQuestoesPadrao([]), selecaoIds: [] }
+  }
+  try {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('modo') !== 'personalizado') {
+      return { modoPersonalizado: false, filtro: filtroQuestoesPadrao([]), selecaoIds: [] }
+    }
+    const examesBruto = params.get('exame') ?? ''
+    const exames = examesBruto
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s): s is SlugExame => SLUGS_VALIDOS_URL.has(s as SlugExame))
+    const anoStr = params.get('ano')
+    const numStr = params.get('num')
+    const grausStr = params.get('graus')
+    const statusStr = params.get('status') as FiltroStatusEstudo | null
+    const ordemStr = params.get('ordem') as OrdenacaoBusca | null
+    const selStr = params.get('selecao')
+
+    const base = filtroQuestoesPadrao(exames)
+    const filtro: FiltroQuestoes = {
+      ...base,
+      consulta: params.get('q') ?? '',
+      provaCodigo: params.get('prova') || null,
+      ano: anoStr && /^\d{4}$/.test(anoStr) ? Number(anoStr) : null,
+      numeroQuestao:
+        numStr && /^\d{1,3}$/.test(numStr) && Number(numStr) >= 1 && Number(numStr) <= 180
+          ? Number(numStr)
+          : null,
+      temaId: params.get('tema') || null,
+      graus: grausStr
+        ? grausStr
+            .split(',')
+            .map((v) => Number(v.trim()))
+            .filter((n): n is 5 | 6 | 7 => n === 5 || n === 6 || n === 7)
+        : [],
+      apenasComFigura: params.get('fig') === '1',
+      statusEstudo:
+        statusStr && STATUS_VALIDOS_URL.has(statusStr) ? statusStr : 'todas',
+      ordenacao:
+        ordemStr && ORDENS_VALIDAS_URL.has(ordemStr) ? ordemStr : 'relevancia',
+    }
+    const selecaoIds = selStr
+      ? [...new Set(selStr.split(',').map((s) => s.trim()).filter(Boolean))].slice(0, 40)
+      : []
+    return { modoPersonalizado: true, filtro, selecaoIds }
+  } catch {
+    return { modoPersonalizado: false, filtro: filtroQuestoesPadrao([]), selecaoIds: [] }
+  }
 }
 
 // O preço de evoluir uma obra do nível `nivel` para o seguinte, lido da MESMA tabela que `evoluir` cobra (`custoDeEvoluir`, 1,5× por nível). Nenhum texto da tela reescreve esse número. No nível máximo não há preço: texto vazio.
@@ -1763,6 +1858,32 @@ export const IlhaRua: React.FC = () => {
   const [temaTreinoAtivo, setTemaTreinoAtivo] = useState<string | null>(null)
   const temaTreinoRef = useRef<string | null>(null)
   temaTreinoRef.current = temaTreinoAtivo
+  const paramCustomInicialRef = useRef(lerParametrosCustomDaUrl())
+  const [modoPersonalizado, setModoPersonalizado] = useState<boolean>(
+    () => paramCustomInicialRef.current.modoPersonalizado,
+  )
+  const modoPersonalizadoRef = useRef(modoPersonalizado)
+  modoPersonalizadoRef.current = modoPersonalizado
+  const [filtroCustom, setFiltroCustom] = useState<FiltroQuestoes>(
+    () => paramCustomInicialRef.current.filtro,
+  )
+  const [selecaoUrlCustom, setSelecaoUrlCustom] = useState<readonly string[]>(
+    () => paramCustomInicialRef.current.selecaoIds,
+  )
+  const [registrosCustom, setRegistrosCustom] = useState<readonly RegistroBuscaQuestao[]>([])
+  const registrosCustomRef = useRef(registrosCustom)
+  registrosCustomRef.current = registrosCustom
+  const [carregandoBuscaCustom, setCarregandoBuscaCustom] = useState(false)
+  const carregandoBuscaCustomRef = useRef(carregandoBuscaCustom)
+  carregandoBuscaCustomRef.current = carregandoBuscaCustom
+  const [buscaTextualIndisponivelCustom, setBuscaTextualIndisponivelCustom] = useState(false)
+  const reqBuscaCustomIdRef = useRef(0)
+  const aguardandoAutoSelecaoCustomRef = useRef(false)
+  const autoAbriuUrlRef = useRef(false)
+  const contagemResolucoesNaPartidaRef = useRef<Map<string, number>>(new Map())
+  const [contagemResolucoesSnapshot, setContagemResolucoesSnapshot] = useState<ReadonlyMap<string, number>>(
+    () => new Map(),
+  )
   const [estadoEstudo, setEstadoEstudo] = useState<EstadoEstudoLocal>(() => estadoEstudoVazio())
   const estadoEstudoRef = useRef(estadoEstudo)
   estadoEstudoRef.current = estadoEstudo
@@ -1770,7 +1891,12 @@ export const IlhaRua: React.FC = () => {
   const openContaRef = useRef<
     (
       nextTier: GrauConta,
-      opcoes?: { readonly temaPreferido?: string | null; readonly forcarNova?: boolean; readonly registrarAbandono?: boolean },
+      opcoes?: {
+        readonly temaPreferido?: string | null
+        readonly forcarNova?: boolean
+        readonly registrarAbandono?: boolean
+        readonly desativarPersonalizado?: boolean
+      },
     ) => void
   >(() => { })
   const ativarTelaEstudoRef = useRef<(proxima: TelaEstudo) => void>(() => { })
@@ -2708,7 +2834,7 @@ export const IlhaRua: React.FC = () => {
 
   useEffect(() => {
     let ativo = true
-    const repo = criarRepositorioIndexedDb()
+    const repo = obterRepositorioEstudoCompartilhado()
     repoEstudoRef.current = repo
     void repo
       .inicializar()
@@ -2717,17 +2843,72 @@ export const IlhaRua: React.FC = () => {
         if (ativo) setEstadoEstudo(st)
       })
       .catch(() => { })
+    const desassinar = assinarMudancasProgresso((st) => {
+      if (ativo) setEstadoEstudo(st)
+    })
     return () => {
       ativo = false
+      desassinar()
     }
   }, [])
+
+  useEffect(() => {
+    if (!modoPersonalizado || !PARTIDA.filtroCustomizadoHabilitado || !PARTIDA.enemHabilitado) {
+      return
+    }
+    const reqId = ++reqBuscaCustomIdRef.current
+    setCarregandoBuscaCustom(true)
+    void carregarShardsBusca(filtroCustom.exames)
+      .then((res) => {
+        if (reqId !== reqBuscaCustomIdRef.current) return
+        setRegistrosCustom(res.registros)
+        setBuscaTextualIndisponivelCustom(res.buscaTextualIndisponivel)
+        setCarregandoBuscaCustom(false)
+      })
+      .catch(() => {
+        if (reqId !== reqBuscaCustomIdRef.current) return
+        setCarregandoBuscaCustom(false)
+        setBuscaTextualIndisponivelCustom(true)
+      })
+  }, [modoPersonalizado, filtroCustom.exames])
+
+  const registrosCustomBase = useMemo(() => {
+    if (selecaoUrlCustom.length === 0) return registrosCustom
+    const porId = new Map(registrosCustom.map((r) => [r.id, r]))
+    const ordenados: RegistroBuscaQuestao[] = []
+    for (const id of selecaoUrlCustom) {
+      const reg = porId.get(id)
+      if (reg) ordenados.push(reg)
+    }
+    return ordenados
+  }, [registrosCustom, selecaoUrlCustom])
+
+  const facetasCustom = useMemo(
+    () => calcularFacetasDisponiveis(registrosCustomBase),
+    [registrosCustomBase],
+  )
+
+  const resultadosCustom = useMemo(
+    () => filtrarERanquearQuestoes(registrosCustomBase, filtroCustom, { estadoEstudo }),
+    [registrosCustomBase, filtroCustom, estadoEstudo],
+  )
+  const resultadosCustomRef = useRef(resultadosCustom)
+  resultadosCustomRef.current = resultadosCustom
+
+  const limparFiltroCustom = () => {
+    setFiltroCustom(filtroQuestoesPadrao([]))
+    setSelecaoUrlCustom([])
+  }
 
   const registrarEventoEstudo = (evento: EventoEstudo) => {
     const repo = repoEstudoRef.current
     if (!repo) return
+    const comSuperficie: EventoEstudo = evento.superficie
+      ? evento
+      : { ...evento, superficie: 'logic_battle' }
     eventoQueueRef.current = eventoQueueRef.current
       .then(async () => {
-        await repo.registrarEvento(evento)
+        await repo.registrarEvento(comSuperficie)
         const atualizado = await repo.lerEstado()
         setEstadoEstudo(atualizado)
       })
@@ -2802,23 +2983,38 @@ export const IlhaRua: React.FC = () => {
     }
   }
 
-  const openConta = (
-    nextTier: GrauConta,
-    opcoes?: { readonly temaPreferido?: string | null; readonly forcarNova?: boolean; readonly registrarAbandono?: boolean },
-  ) => {
+  const escolherProximaCustom = (atualId: string | null): RegistroBuscaQuestao | null => {
+    const lista = resultadosCustomRef.current
+    if (lista.length === 0) return null
+    const contagem = contagemResolucoesNaPartidaRef.current
+    const naoFeitaNaPartida = lista.find(
+      (item) => (contagem.get(item.registro.id) ?? 0) === 0 && item.registro.id !== atualId,
+    )
+    if (naoFeitaNaPartida) return naoFeitaNaPartida.registro
+    if (atualId) {
+      const idxAtual = lista.findIndex((item) => item.registro.id === atualId)
+      if (idxAtual >= 0) {
+        return lista[(idxAtual + 1) % lista.length].registro
+      }
+    }
+    return lista[0].registro
+  }
+
+  const prepararAberturaConta = (
+    grauReal: GrauConta,
+    proximoTema: string | null,
+    registrarAbandonoFlag: boolean,
+  ): number | null => {
     const emRessurreicao = Boolean(atlasRef.current.ressurreicao?.aguardando)
-    if ((!emRessurreicao && sim.current.semCorpo) || estadoCorpo(atlasRef.current).derrota) return
+    if ((!emRessurreicao && sim.current.semCorpo) || estadoCorpo(atlasRef.current).derrota) return null
     setModoRessurreicaoConta(emRessurreicao)
     modoRessurreicaoContaRef.current = emRessurreicao
-    const grauReal: GrauConta = !PARTIDA.enemHabilitado && nextTier > 4 ? 4 : nextTier
     const ativa = contaAtivaRef.current
-    if (ativa && !ativa.resolvida && opcoes?.registrarAbandono !== false) {
+    if (ativa && !ativa.resolvida && registrarAbandonoFlag) {
       registrarAbandonoSePendente()
     } else if (ativa && !ativa.resolvida && sim.current.altar && !sim.current.altar.resolvido) {
       publicar(fecharAltar(sim.current))
     }
-    const proximoTema =
-      opcoes && 'temaPreferido' in opcoes ? (opcoes.temaPreferido ?? null) : temaTreinoRef.current
     setTemaTreinoAtivo(proximoTema)
     temaTreinoRef.current = proximoTema
     setTier(grauReal)
@@ -2835,8 +3031,125 @@ export const IlhaRua: React.FC = () => {
       hydrateSeenMathSignatures(antigas)
       for (const s of antigas) assinaturasVistasRef.current.add(s)
     }
+    return ++reqContaIdRef.current
+  }
 
-    const reqId = ++reqContaIdRef.current
+  const aplicarDesafioCarregado = (
+    reqId: number,
+    proxima: DesafioUnificado,
+    grauReal: GrauConta,
+    opcoes?: { readonly emModoPersonalizado?: boolean; readonly recompensaCustom?: RecompensaCustomizadaPartida },
+  ) => {
+    if (reqId !== reqContaIdRef.current) return
+    const emRessAgora = Boolean(atlasRef.current.ressurreicao?.aguardando)
+    if ((!emRessAgora && sim.current.semCorpo) || estadoCorpo(atlasRef.current).derrota) {
+      setCarregandoConta(false)
+      ativarTelaEstudo('jogo')
+      return
+    }
+    arquetiposRecentesRef.current = [...arquetiposRecentesRef.current, proxima.arquetipoOuItemId].slice(-8)
+    assinaturasVistasRef.current.add(proxima.assinatura)
+    const combinadas = [...new Set([...getRecentMathSignaturesSnapshot(), ...assinaturasVistasRef.current])].slice(-120)
+    salvarAssinaturas(armazenamentoDoNavegador(), combinadas)
+
+    const novaConta: ContaAtiva = {
+      desafio: proxima,
+      dicasAbertas: 0,
+      erradasClicadas: [],
+      diagnosticoAtual: '',
+      abertaEmMs: performance.now(),
+      erros: 0,
+      resolvida: false,
+      gravada: false,
+      ...(opcoes?.emModoPersonalizado ? { emModoPersonalizado: true, recompensaCustom: opcoes.recompensaCustom } : {}),
+    }
+    contaAtivaRef.current = novaConta
+    setContaAtiva(novaConta)
+    setCarregandoConta(false)
+
+    const correta = proxima.alternativas.findIndex((item) => item.correta)
+    const indice = ((correta < 0 ? 0 : correta) % 4) as 0 | 1 | 2 | 3
+    if (!sim.current.semCorpo) {
+      publicar(abrirAltar(sim.current, grauReal, indice, proxima.altarFisicoCompativel))
+    }
+  }
+
+  const abrirQuestaoPersonalizada = (
+    reg: RegistroBuscaQuestao,
+    opcoes?: { readonly registrarAbandono?: boolean },
+  ) => {
+    const grauReal: GrauConta = !PARTIDA.enemHabilitado && reg.grau > 4 ? 4 : reg.grau
+    const reqId = prepararAberturaConta(grauReal, null, opcoes?.registrarAbandono !== false)
+    if (reqId === null) return
+
+    aguardandoAutoSelecaoCustomRef.current = false
+    setModoPersonalizado(true)
+    modoPersonalizadoRef.current = true
+
+    void carregarQuestaoPorEntrada({ id: reg.id, chunkUrl: reg.chunkUrl })
+      .then((proxima) => {
+        const recompensaCustom = calcularRecompensaCustomizada(
+          proxima.id,
+          contagemResolucoesNaPartidaRef.current,
+        )
+        aplicarDesafioCarregado(reqId, proxima, grauReal, {
+          emModoPersonalizado: true,
+          recompensaCustom,
+        })
+      })
+      .catch(() => {
+        if (reqId === reqContaIdRef.current) {
+          setCarregandoConta(false)
+          setErroCarregamentoConta(true)
+        }
+      })
+  }
+
+  const openConta = (
+    nextTier: GrauConta,
+    opcoes?: {
+      readonly temaPreferido?: string | null
+      readonly forcarNova?: boolean
+      readonly registrarAbandono?: boolean
+      readonly desativarPersonalizado?: boolean
+    },
+  ) => {
+    if (opcoes?.desativarPersonalizado) {
+      aguardandoAutoSelecaoCustomRef.current = false
+      setModoPersonalizado(false)
+      modoPersonalizadoRef.current = false
+    }
+
+    const usarPersonalizado =
+      !opcoes?.desativarPersonalizado &&
+      modoPersonalizadoRef.current &&
+      PARTIDA.filtroCustomizadoHabilitado &&
+      PARTIDA.enemHabilitado
+
+    if (usarPersonalizado) {
+      const atualId = contaAtivaRef.current?.desafio.id ?? null
+      const abandono = opcoes?.registrarAbandono !== false
+      if (!carregandoBuscaCustomRef.current && registrosCustomRef.current.length > 0) {
+        const prox = escolherProximaCustom(atualId)
+        if (prox) {
+          abrirQuestaoPersonalizada(prox, { registrarAbandono: abandono })
+        } else {
+          const reqId = prepararAberturaConta(tierRef.current, null, abandono)
+          if (reqId !== null) setCarregandoConta(false)
+        }
+      } else {
+        const reqId = prepararAberturaConta(tierRef.current, null, abandono)
+        if (reqId !== null) aguardandoAutoSelecaoCustomRef.current = true
+      }
+      return
+    }
+
+    const grauReal: GrauConta = !PARTIDA.enemHabilitado && nextTier > 4 ? 4 : nextTier
+    const proximoTema =
+      opcoes && 'temaPreferido' in opcoes ? (opcoes.temaPreferido ?? null) : temaTreinoRef.current
+    const reqId = prepararAberturaConta(grauReal, proximoTema, opcoes?.registrarAbandono !== false)
+    if (reqId === null) return
+
     const seed = Math.max(1, Math.round(42 + grauReal * 17 + sim.current.tempo * 100 + reqId * 31))
     void selecionarProximoDesafio({
       grau: grauReal,
@@ -2847,37 +3160,7 @@ export const IlhaRua: React.FC = () => {
       seed,
     })
       .then((proxima) => {
-        if (reqId !== reqContaIdRef.current) return
-        const emRessAgora = Boolean(atlasRef.current.ressurreicao?.aguardando)
-        if ((!emRessAgora && sim.current.semCorpo) || estadoCorpo(atlasRef.current).derrota) {
-          setCarregandoConta(false)
-          ativarTelaEstudo('jogo')
-          return
-        }
-        arquetiposRecentesRef.current = [...arquetiposRecentesRef.current, proxima.arquetipoOuItemId].slice(-8)
-        assinaturasVistasRef.current.add(proxima.assinatura)
-        const combinadas = [...new Set([...getRecentMathSignaturesSnapshot(), ...assinaturasVistasRef.current])].slice(-120)
-        salvarAssinaturas(armazenamentoDoNavegador(), combinadas)
-
-        const novaConta: ContaAtiva = {
-          desafio: proxima,
-          dicasAbertas: 0,
-          erradasClicadas: [],
-          diagnosticoAtual: '',
-          abertaEmMs: performance.now(),
-          erros: 0,
-          resolvida: false,
-          gravada: false,
-        }
-        contaAtivaRef.current = novaConta
-        setContaAtiva(novaConta)
-        setCarregandoConta(false)
-
-        const correta = proxima.alternativas.findIndex((item) => item.correta)
-        const indice = ((correta < 0 ? 0 : correta) % 4) as 0 | 1 | 2 | 3
-        if (!sim.current.semCorpo) {
-          publicar(abrirAltar(sim.current, grauReal, indice, proxima.altarFisicoCompativel))
-        }
+        aplicarDesafioCarregado(reqId, proxima, grauReal)
       })
       .catch(() => {
         if (reqId === reqContaIdRef.current) {
@@ -2887,6 +3170,87 @@ export const IlhaRua: React.FC = () => {
       })
   }
   openContaRef.current = openConta
+
+  const ativarPersonalizado = () => {
+    if (!PARTIDA.filtroCustomizadoHabilitado || !PARTIDA.enemHabilitado) return
+    const houveInteracaoNaoResolvida = Boolean(
+      contaAtivaRef.current &&
+        !contaAtivaRef.current.resolvida &&
+        (contaAtivaRef.current.erros > 0 || contaAtivaRef.current.dicasAbertas > 0),
+    )
+    setModoPersonalizado(true)
+    modoPersonalizadoRef.current = true
+    if (!carregandoBuscaCustomRef.current && registrosCustomRef.current.length > 0) {
+      const prox = escolherProximaCustom(null)
+      if (prox) {
+        abrirQuestaoPersonalizada(prox, { registrarAbandono: houveInteracaoNaoResolvida })
+      } else {
+        const reqId = prepararAberturaConta(tierRef.current, null, houveInteracaoNaoResolvida)
+        if (reqId !== null) setCarregandoConta(false)
+      }
+    } else {
+      const reqId = prepararAberturaConta(tierRef.current, null, houveInteracaoNaoResolvida)
+      if (reqId !== null) aguardandoAutoSelecaoCustomRef.current = true
+    }
+  }
+
+  useEffect(() => {
+    if (
+      !autoAbriuUrlRef.current &&
+      paramCustomInicialRef.current.modoPersonalizado &&
+      PARTIDA.filtroCustomizadoHabilitado &&
+      PARTIDA.enemHabilitado
+    ) {
+      autoAbriuUrlRef.current = true
+      openContaRef.current(tierRef.current, { forcarNova: true, registrarAbandono: false })
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!modoPersonalizado || !PARTIDA.filtroCustomizadoHabilitado || !PARTIDA.enemHabilitado) return
+    if (carregandoBuscaCustom) return
+
+    if (buscaTextualIndisponivelCustom && registrosCustom.length === 0) {
+      if (aguardandoAutoSelecaoCustomRef.current) {
+        aguardandoAutoSelecaoCustomRef.current = false
+        setCarregandoConta(false)
+        setErroCarregamentoConta(true)
+      }
+      return
+    }
+
+    if (registrosCustom.length === 0) return
+
+    const deveAutoSelecionar =
+      aguardandoAutoSelecaoCustomRef.current ||
+      (telaEstudo === 'conta' &&
+        !contaAtivaRef.current &&
+        !carregandoConta &&
+        !erroCarregamentoConta &&
+        resultadosCustom.length > 0)
+
+    if (!deveAutoSelecionar || telaEstudo !== 'conta') return
+
+    aguardandoAutoSelecaoCustomRef.current = false
+    const prox = escolherProximaCustom(null)
+    if (prox) {
+      abrirQuestaoPersonalizada(prox, { registrarAbandono: false })
+    } else {
+      contaAtivaRef.current = null
+      setContaAtiva(null)
+      setErroCarregamentoConta(false)
+      setCarregandoConta(false)
+    }
+  }, [
+    modoPersonalizado,
+    carregandoBuscaCustom,
+    buscaTextualIndisponivelCustom,
+    registrosCustom,
+    resultadosCustom,
+    telaEstudo,
+    carregandoConta,
+    erroCarregamentoConta,
+  ])
 
   alternarCadernoRef.current = () => {
     setStatusCaderno('')
@@ -2953,10 +3317,17 @@ export const IlhaRua: React.FC = () => {
     const antes = sim.current
     const totalErros = Math.max(ativa.erros, antes.altar?.erros ?? 0)
     const emRessurreicao = modoRessurreicaoContaRef.current && Boolean(atlasRef.current.ressurreicao?.aguardando)
+    const recCustom = ativa.emModoPersonalizado
+      ? calcularRecompensaCustomizada(ativa.desafio.id, contagemResolucoesNaPartidaRef.current)
+      : null
     let depois = antes
     if (emRessurreicao) {
       atlasRef.current = ressuscitarHeroiNoNucleo(atlasRef.current, {
-        viaConta: { grau: ativa.desafio.grau, erros: totalErros },
+        viaConta: {
+          grau: ativa.desafio.grau,
+          erros: totalErros,
+          ...(recCustom ? { bonusOverride: recCustom.bonus } : {}),
+        },
       })
       const cenaNova = estadoCena(atlasRef.current)
       depois = cenaNova.altar ? { ...cenaNova, altar: { ...cenaNova.altar, resolvido: true, aviso: '' } } : cenaNova
@@ -2969,7 +3340,7 @@ export const IlhaRua: React.FC = () => {
       publicar(depois)
       setMapaTick((valor) => valor + 1)
     } else {
-      depois = aplicarConta(antes, ativa.desafio.grau)
+      depois = aplicarConta(antes, ativa.desafio.grau, recCustom ?? undefined)
       publicar(depois)
     }
 
@@ -2993,9 +3364,14 @@ export const IlhaRua: React.FC = () => {
       gravada: true,
       diagnosticoAtual: alt.diagnosticoPt,
       ultimoGanhoPt: ganhoModal,
+      ...(recCustom ? { recompensaCustom: recCustom } : {}),
     }
     contaAtivaRef.current = atualizada
     setContaAtiva(atualizada)
+    if (recCustom) {
+      contagemResolucoesNaPartidaRef.current.set(ativa.desafio.id, recCustom.repeticoesAnteriores + 1)
+      setContagemResolucoesSnapshot(new Map(contagemResolucoesNaPartidaRef.current))
+    }
     registrarEventoEstudo({
       tipo: 'acerto',
       quando: Date.now(),
@@ -3026,7 +3402,12 @@ export const IlhaRua: React.FC = () => {
       : tierRef.current <= 4
         ? tierRef.current
         : 3
-    openConta(grauAlvo, { temaPreferido: temaId, forcarNova: true, registrarAbandono: true })
+    openConta(grauAlvo, {
+      temaPreferido: temaId,
+      forcarNova: true,
+      registrarAbandono: true,
+      desativarPersonalizado: true,
+    })
   }
 
   const exportarDadosEstudo = (): Promise<void> => {
@@ -4593,6 +4974,8 @@ export const IlhaRua: React.FC = () => {
                 setPower('')
                 contaAtivaRef.current = null
                 setContaAtiva(null)
+                contagemResolucoesNaPartidaRef.current.clear()
+                setContagemResolucoesSnapshot(new Map())
                 ativarTelaEstudo('jogo')
               }}
             >
@@ -5388,7 +5771,12 @@ export const IlhaRua: React.FC = () => {
             atlasRef.current = escolherNucleoRessurreicao(atlasRef.current, mi, mj, obraId)
             setMapaTick((v) => v + 1)
           }}
-          onSelecionarGrau={(g) => setTier(g)}
+          onSelecionarGrau={(g) => {
+            aguardandoAutoSelecaoCustomRef.current = false
+            setModoPersonalizado(false)
+            modoPersonalizadoRef.current = false
+            setTier(g)
+          }}
           onRenascerViaConta={() => openConta(tier, { forcarNova: true, registrarAbandono: false })}
           onAlternarMinimizar={(min) => setRessurreicaoMinimizada(min)}
         />
@@ -5406,6 +5794,39 @@ export const IlhaRua: React.FC = () => {
           erros={contaAtiva?.erros ?? 0}
           resolvida={contaAtiva?.resolvida ?? false}
           temaTreinoAtivo={temaTreinoAtivo}
+          modoPersonalizado={modoPersonalizado}
+          onAtivarPersonalizado={ativarPersonalizado}
+          filtroCustom={filtroCustom}
+          onChangeFiltroCustom={setFiltroCustom}
+          onLimparFiltroCustom={limparFiltroCustom}
+          facetasCustom={facetasCustom}
+          resultadosCustom={resultadosCustom}
+          totalGeralCustom={registrosCustomBase.length}
+          carregandoBuscaCustom={carregandoBuscaCustom}
+          buscaTextualIndisponivel={buscaTextualIndisponivelCustom}
+          estadoEstudo={estadoEstudo}
+          contagemResolucoesNaPartida={contagemResolucoesSnapshot}
+          recompensaCustomAtiva={
+            modoPersonalizado
+              ? contaAtiva?.recompensaCustom ??
+                (contaAtiva
+                  ? calcularRecompensaCustomizada(contaAtiva.desafio.id, contagemResolucoesSnapshot)
+                  : resultadosCustom[0]
+                    ? calcularRecompensaCustomizada(resultadosCustom[0].registro.id, contagemResolucoesSnapshot)
+                    : null)
+              : null
+          }
+          selecaoUrlAtiva={selecaoUrlCustom}
+          onLimparSelecaoUrl={() => setSelecaoUrlCustom([])}
+          onSelecionarRegistroCustom={(reg) =>
+            abrirQuestaoPersonalizada(reg, {
+              registrarAbandono: Boolean(
+                contaAtivaRef.current &&
+                  !contaAtivaRef.current.resolvida &&
+                  (contaAtivaRef.current.erros > 0 || contaAtivaRef.current.dicasAbertas > 0),
+              ),
+            })
+          }
           onSelecionarGrau={(g) =>
             openConta(g, {
               temaPreferido: null,
@@ -5413,6 +5834,7 @@ export const IlhaRua: React.FC = () => {
               registrarAbandono: Boolean(
                 contaAtivaRef.current && (contaAtivaRef.current.erros > 0 || contaAtivaRef.current.dicasAbertas > 0),
               ),
+              desativarPersonalizado: true,
             })
           }
           onResponder={responderAlternativa}

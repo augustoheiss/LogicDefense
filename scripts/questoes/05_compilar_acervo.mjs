@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
+import { compilarShardsBusca } from './06_compilar_busca.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const outDir = path.join(root, 'public', 'questoes')
@@ -195,6 +196,7 @@ try {
     entradas,
   }
   writeFileSync(path.join(outDir, 'indice.json'), JSON.stringify(indice), 'utf8')
+  await compilarShardsBusca({ root, server })
 
   console.log(
     `compilador-acervo: ${entradas.length} questoes em ${grupos.size} pacotes JSON (ENEM=${totaisPorOrigem.enem_oficial}, SENAI=${totaisPorOrigem.senai_oficial}, ETEC=${totaisPorOrigem.etec_oficial})`,

@@ -292,6 +292,7 @@ export const PARTIDA = {
   construtorReparoCooldownSeg: 1.0,
   construtorReparoPorTick: 15,
   enemHabilitado: true as boolean,
+  filtroCustomizadoHabilitado: true as boolean,
   radius: 56,
   body: 0.35,
   eyeY: 1.6,
@@ -428,6 +429,55 @@ export const GRAU_PARTIDA: Record<GrauConta, { wipe: number; bonus: number; cred
   5: { wipe: 1, bonus: 64, credito: 3, rotulo: '🔥 Hardcore · ENEM (+64)', sub: 'ENEM · 1º nível' },
   6: { wipe: 1, bonus: 128, credito: 4, rotulo: '⚡ S. Hardcore · ENEM (+128)', sub: 'ENEM · Multi-passo' },
   7: { wipe: 1, bonus: 256, credito: 5, rotulo: '🏆 Especialista · ENEM (+256)', sub: 'ENEM · Alta complexidade' },
+}
+
+export interface SpecRecompensaConta {
+  readonly bonus: number
+  readonly credito: number
+  readonly madeira: number
+  readonly ouro: number
+  readonly wipe: number
+}
+
+export interface RecompensaCustomizadaPartida extends SpecRecompensaConta {
+  readonly repeticoesAnteriores: number
+  readonly noPisoMinimo: boolean
+  readonly seloValorPt: string
+}
+
+/**
+ * Curva de recompensa do Modo Personalizado dentro de uma mesma partida:
+ *  - 1ª resolução da questão na partida (`k=0`): dobro do Especialista (`+512`).
+ *  - A cada repetição da MESMA questão na MESMA partida, cai pela metade (`256 -> 128 -> 64 -> 32 -> 16 -> 8`).
+ *  - Trava permanentemente no piso mínimo `+4` a partir da 8ª vez (`k >= 7`).
+ */
+export const CURVA_RECOMPENSA_CUSTOMIZADA: readonly SpecRecompensaConta[] = [
+  { bonus: 512, credito: 6, madeira: 16, ouro: 8, wipe: 1 },
+  { bonus: 256, credito: 5, madeira: 14, ouro: 7, wipe: 1 },
+  { bonus: 128, credito: 4, madeira: 12, ouro: 6, wipe: 1 },
+  { bonus: 64, credito: 3, madeira: 10, ouro: 5, wipe: 1 },
+  { bonus: 32, credito: 2, madeira: 8, ouro: 4, wipe: 1 },
+  { bonus: 16, credito: 2, madeira: 6, ouro: 3, wipe: 0.85 },
+  { bonus: 8, credito: 1, madeira: 4, ouro: 2, wipe: 0.6 },
+  { bonus: 4, credito: 1, madeira: 2, ouro: 1, wipe: 0.35 },
+]
+
+export function calcularRecompensaCustomizada(
+  itemId: string,
+  contagemResolucoesNaPartida?: ReadonlyMap<string, number> | null,
+): RecompensaCustomizadaPartida {
+  const bruto = contagemResolucoesNaPartida?.get(itemId) ?? 0
+  const k = Number.isFinite(bruto) && bruto > 0 ? Math.floor(bruto) : 0
+  const degrau = Math.min(CURVA_RECOMPENSA_CUSTOMIZADA.length - 1, k)
+  const spec = CURVA_RECOMPENSA_CUSTOMIZADA[degrau]
+  const noPisoMinimo = degrau === CURVA_RECOMPENSA_CUSTOMIZADA.length - 1
+  const seloValorPt = k === 0 ? '+512' : noPisoMinimo ? '+4 (mín.)' : `+${spec.bonus} (${k + 1}ª)`
+  return {
+    ...spec,
+    repeticoesAnteriores: k,
+    noPisoMinimo,
+    seloValorPt,
+  }
 }
 
 export const PLUS_TEN: Gate = {

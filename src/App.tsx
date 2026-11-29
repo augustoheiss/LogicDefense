@@ -12,6 +12,7 @@ const LogicBattlePage = lazy(() => import('./pages/LogicBattlePage'))
 import { LabPage } from './pages/LabPage'
 import { MaterialsPage } from './pages/MaterialsPage'
 import { LessonPage } from './pages/LessonPage'
+const ExamRepositoryPage = lazy(() => import('./pages/ExamRepositoryPage'))
 import { SobrePage } from './pages/SobrePage'
 import { DiarioIndexPage } from './pages/DiarioIndexPage'
 import { DiarioPostPage } from './pages/DiarioPostPage'
@@ -57,6 +58,30 @@ export default function App() {
           <Route path="/laboratorio/ocorrencias"   element={<OcorrenciasPage />} />
           <Route path="/laboratorio/api-port"      element={<ApiPortPage />} />
           <Route path="/repositorio"               element={<MaterialsPage />} />
+          <Route
+            path="/repositorio/enem"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#07070f] flex items-center justify-center text-sky-300 text-sm">Carregando Repositório ENEM...</div>}>
+                <ExamRepositoryPage key="enem" exame="enem" />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/repositorio/senai"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#07070f] flex items-center justify-center text-amber-300 text-sm">Carregando Repositório SENAI...</div>}>
+                <ExamRepositoryPage key="senai" exame="senai" />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/repositorio/etec"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#07070f] flex items-center justify-center text-emerald-300 text-sm">Carregando Repositório ETEC...</div>}>
+                <ExamRepositoryPage key="etec" exame="etec" />
+              </Suspense>
+            }
+          />
           {/* Dynamic lesson reading page — /repositorio/equacao-balanca etc. */}
           <Route path="/repositorio/:slug"         element={<LessonPage />} />
           <Route path="/diario"                    element={<DiarioIndexPage />} />
