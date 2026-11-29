@@ -103,6 +103,12 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://heisslab.com.br/diario/automatizar-o-tempo-de-verdade</loc>
+    <lastmod>2026-11-29</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://heisslab.com.br/repositorio</loc>
     <lastmod>2026-11-29</lastmod>
     <changefreq>weekly</changefreq>

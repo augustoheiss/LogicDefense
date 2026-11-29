@@ -461,6 +461,31 @@ export const STATIC_ROUTES_META = [
     ],
   },
   {
+    path: '/diario/automatizar-o-tempo-de-verdade',
+    title: 'Automatizar o tempo de verdade | Heiss-Lab',
+    description:
+      'Diário #003, 28 de novembro de 2026. Dois bois no arado, escala de trabalho e os limites do que entregamos.',
+    keywords:
+      'automatizar o tempo, dois bois no arado, escala de trabalho, limites na automação, diário de bordo Heiss Lab, Mateus 5:3, Eclesiastes 6:3, Augusto Heiss',
+    badge: 'DIÁRIO #003 · 28 NOV 2026',
+    cardSubtitle: 'Dois bois no arado, escala de trabalho e os limites do que entregamos.',
+    emoji: '⏳',
+    accentColor: '#ffd700',
+    secondaryColor: '#10b981',
+    iconPath: '/icons/icon-diario-003.png',
+    ogImagePath: '/og/diario-003.png',
+    ogType: 'article',
+    schemaType: 'WebPage',
+    sitemapPriority: 0.75,
+    changefreq: 'yearly',
+    includeInSitemap: true,
+    highlights: [
+      'A fartura gerada pela automação não nos descansou; ela nos ocupou ainda mais',
+      'A máquina entrega volume. O limite devolve o tempo',
+      'Tese humana, revisão assistida declarada no selo do martelo',
+    ],
+  },
+  {
     path: '/repositorio',
     title: 'Repositório Didático Aberto · Aulas de Matemática em LaTeX, PDFs e Vídeos | Heiss-Lab',
     description:
