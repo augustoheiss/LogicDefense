@@ -341,6 +341,7 @@
 
 .ilha-pos-acerto-proxima,
 .ilha-pos-acerto-anterior,
+.ilha-pos-acerto-aula,
 .ilha-pos-acerto-voltar {
   min-height: 40px;
   border: 0;
@@ -353,6 +354,37 @@
 .ilha-pos-acerto-proxima {
   background: #16a34a;
   color: #fff;
+}
+
+.ilha-pos-acerto-aula {
+  background: #0284c7;
+  color: #fff;
+}
+
+.ilha-pos-acerto-aula:hover {
+  background: #0369a1;
+}
+
+.ilha-dicas-cabecalho-dir {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ilha-dica-aula-btn {
+  border: 1px solid #7dd3fc;
+  background: #e0f2fe;
+  color: #0c4a6e;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.ilha-dica-aula-btn:hover {
+  background: #bae6fd;
 }
 
 .ilha-pos-acerto-anterior {

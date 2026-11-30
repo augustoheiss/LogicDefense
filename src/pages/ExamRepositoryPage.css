@@ -294,6 +294,13 @@
   color: var(--text-muted);
 }
 
+.exrep-card-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
 .exrep-paginacao,
 .exrep-estado-box {
   display: flex;
@@ -316,11 +323,84 @@
 }
 
 .exrep-palco-nav {
+  position: sticky;
+  top: calc(var(--nav-height, 64px) + 6px);
+  z-index: 20;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(10, 15, 30, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  backdrop-filter: blur(8px);
+}
+
+.exrep-modo-grupo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.exrep-modo-btn {
+  min-height: 32px;
+  padding: 4px 11px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.exrep-modo-btn:hover {
+  color: #ffffff;
+}
+
+.exrep-modo-btn.ativo {
+  background: #0ea5e9;
+  color: #ffffff;
+}
+
+.exrep-modo-btn--split {
+  display: none;
+}
+
+@media (min-width: 1280px) {
+  .exrep-modo-btn--split {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+.exrep-palco-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  min-width: 0;
+}
+
+@media (min-width: 1280px) {
+  .exrep-palco-grid--split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.exrep-painel-questao[hidden] {
+  display: none !important;
+}
+
+.exrep-painel-questao,
+.exrep-painel-aula {
+  min-width: 0;
 }
 
 .exrep-palco-pos {

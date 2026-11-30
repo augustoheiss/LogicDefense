@@ -16,7 +16,10 @@ import { carregarQuestaoPorEntrada } from '../games/LogicBattle/ilha/estudo/carr
 import { tituloDoTema, type DesafioUnificado } from '../games/LogicBattle/ilha/estudo/contratosEstudo'
 import { classificarFigurasParaApresentacao, figurasEfetivas } from '../games/LogicBattle/ilha/estudo/figurasEnem'
 import { PainelDicas } from '../games/LogicBattle/ilha/estudo/PainelDicas'
+import { LeitorAulaQuestao } from '../components/questoes/LeitorAulaQuestao'
 import { useProgressoEstudo } from '../study/progresso/useProgressoEstudo'
+import { carregarAulaPorQuestao } from '../study/aulas/carregadorAulas'
+import type { AulaQuestaoCompilada } from '../study/aulas/contratosAulas'
 import { carregarShardBusca } from '../study/questoes/carregadorBusca'
 import {
   filtroQuestoesPadrao,
@@ -57,6 +60,7 @@ const ORDENS_VALIDAS: readonly OrdenacaoBusca[] = [
 function lerFiltroInicialDaUrl(exame: SlugExame, params: URLSearchParams): {
   readonly filtro: FiltroQuestoes
   readonly itemId: string | null
+  readonly verAula: boolean
   readonly selecaoIds: readonly string[]
 } {
   const base = filtroQuestoesPadrao([exame])
@@ -94,6 +98,7 @@ function lerFiltroInicialDaUrl(exame: SlugExame, params: URLSearchParams): {
       ordenacao: ordemBruta && ORDENS_VALIDAS.includes(ordemBruta) ? ordemBruta : 'relevancia',
     },
     itemId: params.get('item') || null,
+    verAula: params.get('ver') === 'aula',
     selecaoIds,
   }
 }
@@ -119,10 +124,14 @@ export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({ exame })
   const [copiadoAviso, setCopiadoAviso] = useState(false)
   const [abertoMobile, setAbertoMobile] = useState(false)
 
-  // Estado da questão aberta no palco (.qof-folha)
+  // Estado da questão aberta no palco (.qof-folha) e da aula associada
   const [itemAtivoId, setItemAtivoId] = useState<string | null>(
     () => estadoInicialRef.current.itemId,
   )
+  const [visaoPalco, setVisaoPalco] = useState<'questao' | 'aula'>(() =>
+    estadoInicialRef.current.itemId && estadoInicialRef.current.verAula ? 'aula' : 'questao',
+  )
+  const [ladoALado, setLadoALado] = useState(false)
   const [desafioAtivo, setDesafioAtivo] = useState<DesafioUnificado | null>(null)
   const [carregandoItem, setCarregandoItem] = useState(false)
   const [erroItem, setErroItem] = useState(false)
@@ -131,8 +140,14 @@ export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({ exame })
   const [diagnosticoAtual, setDiagnosticoAtual] = useState('')
   const [resolvida, setResolvida] = useState(false)
 
+  const [aulaAtiva, setAulaAtiva] = useState<AulaQuestaoCompilada | null>(null)
+  const [carregandoAula, setCarregandoAula] = useState(false)
+  const [erroAula, setErroAula] = useState(false)
+  const [solucaoLiberadaManualmente, setSolucaoLiberadaManualmente] = useState(false)
+
   const reqShardIdRef = useRef(0)
   const reqItemIdRef = useRef(0)
+  const reqAulaIdRef = useRef(0)
   const abertaEmMsRef = useRef(0)
 
   const registrosPorId = useMemo(() => {
@@ -141,29 +156,81 @@ export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({ exame })
     return map
   }, [registros])
 
-  const abrirQuestaoPorRegistro = useCallback(async (reg: RegistroBuscaQuestao) => {
-    const reqId = ++reqItemIdRef.current
-    setItemAtivoId(reg.id)
-    setCarregandoItem(true)
-    setErroItem(false)
-    setDesafioAtivo(null)
-    setDicasAbertas(0)
-    setErradasClicadas([])
-    setDiagnosticoAtual('')
-    setResolvida(false)
+  const garantirAulaCarregada = useCallback(async (reg: RegistroBuscaQuestao) => {
+    const reqId = ++reqAulaIdRef.current
+    setCarregandoAula(true)
+    setErroAula(false)
 
     try {
-      const desafio = await carregarQuestaoPorEntrada({ id: reg.id, chunkUrl: reg.chunkUrl })
-      if (reqId !== reqItemIdRef.current) return
-      abertaEmMsRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now()
-      setDesafioAtivo(desafio)
-      setCarregandoItem(false)
+      const aula = await carregarAulaPorQuestao({ id: reg.id, chunkUrl: reg.chunkUrl })
+      if (reqId !== reqAulaIdRef.current) return
+      setAulaAtiva(aula)
+      setCarregandoAula(false)
     } catch {
-      if (reqId !== reqItemIdRef.current) return
-      setErroItem(true)
-      setCarregandoItem(false)
+      if (reqId !== reqAulaIdRef.current) return
+      setErroAula(true)
+      setCarregandoAula(false)
     }
   }, [])
+
+  const abrirQuestaoPorRegistro = useCallback(
+    async (reg: RegistroBuscaQuestao, opcoes?: { readonly abrirNaAula?: boolean }) => {
+      const reqId = ++reqItemIdRef.current
+      const abrirAula = opcoes?.abrirNaAula ?? false
+      reqAulaIdRef.current++
+
+      setItemAtivoId(reg.id)
+      setVisaoPalco(abrirAula ? 'aula' : 'questao')
+      setCarregandoItem(true)
+      setErroItem(false)
+      setDesafioAtivo(null)
+      setDicasAbertas(0)
+      setErradasClicadas([])
+      setDiagnosticoAtual('')
+      setResolvida(false)
+
+      setAulaAtiva(null)
+      setCarregandoAula(false)
+      setErroAula(false)
+      setSolucaoLiberadaManualmente(false)
+
+      if (abrirAula) {
+        void garantirAulaCarregada(reg)
+      }
+
+      try {
+        const desafio = await carregarQuestaoPorEntrada({ id: reg.id, chunkUrl: reg.chunkUrl })
+        if (reqId !== reqItemIdRef.current) return
+        abertaEmMsRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now()
+        setDesafioAtivo(desafio)
+        setCarregandoItem(false)
+      } catch {
+        if (reqId !== reqItemIdRef.current) return
+        setErroItem(true)
+        setCarregandoItem(false)
+      }
+    },
+    [garantirAulaCarregada],
+  )
+
+  useEffect(() => {
+    if (!itemAtivoId) return
+    if (visaoPalco !== 'aula' && !ladoALado) return
+    if (aulaAtiva?.id === itemAtivoId || carregandoAula || erroAula) return
+    const reg = registrosPorId.get(itemAtivoId)
+    if (reg) {
+      void garantirAulaCarregada(reg)
+    }
+  }, [
+    itemAtivoId,
+    visaoPalco,
+    ladoALado,
+    aulaAtiva,
+    carregandoAula,
+    erroAula,
+    registrosPorId,
+    garantirAulaCarregada,
+  ])
 
   // Carrega APENAS o shard do exame desta página
   useEffect(() => {
@@ -174,8 +241,13 @@ export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({ exame })
     setFiltro(inicial.filtro)
     setSelecionadosIds(inicial.selecaoIds)
     setItemAtivoId(inicial.itemId)
+    setVisaoPalco(inicial.itemId && inicial.verAula ? 'aula' : 'questao')
+    setLadoALado(false)
     setEmModoListaSelecionada(false)
     setDesafioAtivo(null)
+    setAulaAtiva(null)
+    setErroAula(false)
+    setSolucaoLiberadaManualmente(false)
     setCarregandoShard(true)
     setErroShard(false)
     setProntoParaSyncUrl(false)
@@ -196,9 +268,10 @@ export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({ exame })
         if (inicial.itemId) {
           const alvo = porId.get(inicial.itemId)
           if (alvo) {
-            void abrirQuestaoPorRegistro(alvo)
+            void abrirQuestaoPorRegistro(alvo, { abrirNaAula: inicial.verAula })
           } else {
             setItemAtivoId(null)
+            setVisaoPalco('questao')
           }
         }
         setProntoParaSyncUrl(true)
@@ -225,6 +298,7 @@ export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({ exame })
     if (filtro.statusEstudo !== 'todas') next.set('status', filtro.statusEstudo)
     if (filtro.ordenacao !== 'relevancia') next.set('ordem', filtro.ordenacao)
     if (itemAtivoId) next.set('item', itemAtivoId)
+    if (itemAtivoId && visaoPalco === 'aula') next.set('ver', 'aula')
     if (selecionadosIds.length > 0) {
       next.set('selecao', selecionadosIds.slice(0, LIMITE_SELECAO_URL).join(','))
     }
@@ -232,7 +306,15 @@ export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({ exame })
     if (next.toString() !== searchParams.toString()) {
       setSearchParams(next, { replace: true })
     }
-  }, [filtro, itemAtivoId, selecionadosIds, prontoParaSyncUrl, searchParams, setSearchParams])
+  }, [
+    filtro,
+    itemAtivoId,
+    visaoPalco,
+    selecionadosIds,
+    prontoParaSyncUrl,
+    searchParams,
+    setSearchParams,
+  ])
 
   const facetas = useMemo(() => calcularFacetasDisponiveis(registros), [registros])
   const resultados = useMemo(
@@ -272,10 +354,53 @@ export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({ exame })
 
   const fecharPalco = () => {
     reqItemIdRef.current++
+    reqAulaIdRef.current++
     setItemAtivoId(null)
+    setVisaoPalco('questao')
+    setLadoALado(false)
     setDesafioAtivo(null)
+    setAulaAtiva(null)
+    setCarregandoAula(false)
+    setErroAula(false)
+    setSolucaoLiberadaManualmente(false)
     setEmModoListaSelecionada(false)
     setErroItem(false)
+  }
+
+  const abrirModoAula = () => {
+    setLadoALado(false)
+    setVisaoPalco('aula')
+    if (itemAtivoId && aulaAtiva?.id !== itemAtivoId) {
+      const reg = registrosPorId.get(itemAtivoId)
+      if (reg) void garantirAulaCarregada(reg)
+    }
+  }
+
+  const voltarParaQuestao = () => {
+    setLadoALado(false)
+    setVisaoPalco('questao')
+  }
+
+  const alternarLadoALado = () => {
+    setLadoALado((prev) => {
+      const proximo = !prev
+      if (proximo && itemAtivoId && aulaAtiva?.id !== itemAtivoId) {
+        const reg = registrosPorId.get(itemAtivoId)
+        if (reg) void garantirAulaCarregada(reg)
+      }
+      if (!proximo) {
+        setVisaoPalco('questao')
+      }
+      return proximo
+    })
+  }
+
+  const verOutrasDoAssunto = (temaId: string) => {
+    setFiltro({
+      ...filtroQuestoesPadrao([exame]),
+      temaId,
+    })
+    fecharPalco()
   }
 
   const filaAtivaIds = useMemo(() => {
@@ -573,6 +698,36 @@ export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({ exame })
                   ← Voltar à lista
                 </button>
 
+                <div className="exrep-modo-grupo" role="group" aria-label="Alternar entre questão e aula">
+                  <button
+                    type="button"
+                    className={`exrep-modo-btn${!ladoALado && visaoPalco === 'questao' ? ' ativo' : ''}`}
+                    data-testid="repo-tab-questao"
+                    aria-pressed={!ladoALado && visaoPalco === 'questao'}
+                    onClick={voltarParaQuestao}
+                  >
+                    📝 Questão
+                  </button>
+                  <button
+                    type="button"
+                    className={`exrep-modo-btn${!ladoALado && visaoPalco === 'aula' ? ' ativo' : ''}`}
+                    data-testid="repo-tab-aula"
+                    aria-pressed={!ladoALado && visaoPalco === 'aula'}
+                    onClick={abrirModoAula}
+                  >
+                    🎓 Aula
+                  </button>
+                  <button
+                    type="button"
+                    className={`exrep-modo-btn exrep-modo-btn--split${ladoALado ? ' ativo' : ''}`}
+                    data-testid="repo-btn-lado-a-lado"
+                    aria-pressed={ladoALado}
+                    onClick={alternarLadoALado}
+                  >
+                    ◫ Lado a lado
+                  </button>
+                </div>
+
                 <div className="exrep-palco-pos">
                   {emModoListaSelecionada && (
                     <span className="exrep-selo-lista">Lista selecionada</span>
@@ -612,44 +767,82 @@ export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({ exame })
                 ) : carregandoItem || !desafioAtivo ? (
                   <p>Abrindo questão oficial…</p>
                 ) : (
-                  <>
-                    <AberturaQuestao
-                      desafio={desafioAtivo}
-                      blocos={blocos}
-                      figurasClassificadas={figurasClassificadas}
-                      erradasSet={erradasSet}
-                      resolvida={resolvida}
-                      modo="repositorio"
-                      onResponder={responderAlternativa}
-                    />
+                  <div className={`exrep-palco-grid${ladoALado ? ' exrep-palco-grid--split' : ''}`}>
+                    <div
+                      className="exrep-painel-questao"
+                      hidden={!ladoALado && visaoPalco === 'aula'}
+                      data-testid="repo-painel-questao"
+                    >
+                      <AberturaQuestao
+                        desafio={desafioAtivo}
+                        blocos={blocos}
+                        figurasClassificadas={figurasClassificadas}
+                        erradasSet={erradasSet}
+                        resolvida={resolvida}
+                        modo="repositorio"
+                        onResponder={responderAlternativa}
+                      />
 
-                    {diagnosticoAtual && (
-                      <p
-                        className={`ilha-diagnostico${resolvida ? ' acerto' : ' erro'}`}
-                        data-testid="ilha-conta-diagnostico"
-                      >
-                        <MarkdownInline texto={diagnosticoAtual} />
-                      </p>
+                      {diagnosticoAtual && (
+                        <p
+                          className={`ilha-diagnostico${resolvida ? ' acerto' : ' erro'}`}
+                          data-testid="ilha-conta-diagnostico"
+                        >
+                          <MarkdownInline texto={diagnosticoAtual} />
+                        </p>
+                      )}
+
+                      <PainelDicas
+                        desafio={desafioAtivo}
+                        dicasAbertas={dicasAbertas}
+                        resolvida={resolvida}
+                        modo="repositorio"
+                        rotuloProximaPt={
+                          emModoListaSelecionada ? 'Próxima da lista ▶' : 'Próxima questão ▶'
+                        }
+                        temProximaQuestao={temProxima}
+                        onPedirDica={pedirDica}
+                        onQuestaoAnterior={
+                          temAnterior ? () => irParaIndiceFila(indiceNaFila - 1) : undefined
+                        }
+                        onProximaQuestao={() => {
+                          if (temProxima) irParaIndiceFila(indiceNaFila + 1)
+                        }}
+                        onAbrirAula={abrirModoAula}
+                      />
+                    </div>
+
+                    {(ladoALado || visaoPalco === 'aula') && (
+                      <div className="exrep-painel-aula" data-testid="repo-painel-aula">
+                        <LeitorAulaQuestao
+                          aula={aulaAtiva}
+                          carregando={carregandoAula}
+                          erro={erroAula}
+                          referenciaCurta={
+                            registrosPorId.get(desafioAtivo.id)?.citacaoCurta ??
+                            desafioAtivo.referenciaOficial?.citacaoCurta ??
+                            desafioAtivo.id
+                          }
+                          temaId={desafioAtivo.temaId}
+                          temaTitulo={tituloDoTema(desafioAtivo.temaId)}
+                          resolvida={resolvida}
+                          solucaoLiberadaManualmente={solucaoLiberadaManualmente}
+                          temAnterior={temAnterior}
+                          temProxima={temProxima}
+                          emModoLadoALado={ladoALado}
+                          onLiberarSolucaoManual={() => setSolucaoLiberadaManualmente(true)}
+                          onTentarNovamente={() => {
+                            const reg = registrosPorId.get(desafioAtivo.id)
+                            if (reg) void garantirAulaCarregada(reg)
+                          }}
+                          onVoltarQuestao={voltarParaQuestao}
+                          onVerOutrasDoAssunto={verOutrasDoAssunto}
+                          onAnterior={() => irParaIndiceFila(indiceNaFila - 1)}
+                          onProxima={() => irParaIndiceFila(indiceNaFila + 1)}
+                        />
+                      </div>
                     )}
-
-                    <PainelDicas
-                      desafio={desafioAtivo}
-                      dicasAbertas={dicasAbertas}
-                      resolvida={resolvida}
-                      modo="repositorio"
-                      rotuloProximaPt={
-                        emModoListaSelecionada ? 'Próxima da lista ▶' : 'Próxima questão ▶'
-                      }
-                      temProximaQuestao={temProxima}
-                      onPedirDica={pedirDica}
-                      onQuestaoAnterior={
-                        temAnterior ? () => irParaIndiceFila(indiceNaFila - 1) : undefined
-                      }
-                      onProximaQuestao={() => {
-                        if (temProxima) irParaIndiceFila(indiceNaFila + 1)
-                      }}
-                    />
-                  </>
+                  </div>
                 )}
               </div>
             </section>
@@ -713,17 +906,30 @@ export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({ exame })
 
                       <div className="exrep-card-rodape">
                         <span className="exrep-card-citacao">{reg.citacaoCurta}</span>
-                        <button
-                          type="button"
-                          className="exrep-btn exrep-btn--pri"
-                          data-testid={`repo-abrir-${reg.id}`}
-                          onClick={() => {
-                            setEmModoListaSelecionada(false)
-                            void abrirQuestaoPorRegistro(reg)
-                          }}
-                        >
-                          Abrir & Resolver →
-                        </button>
+                        <div className="exrep-card-acoes">
+                          <button
+                            type="button"
+                            className="exrep-btn exrep-btn--sec"
+                            data-testid={`repo-abrir-aula-${reg.id}`}
+                            onClick={() => {
+                              setEmModoListaSelecionada(false)
+                              void abrirQuestaoPorRegistro(reg, { abrirNaAula: true })
+                            }}
+                          >
+                            🎓 Ver aula
+                          </button>
+                          <button
+                            type="button"
+                            className="exrep-btn exrep-btn--pri"
+                            data-testid={`repo-abrir-${reg.id}`}
+                            onClick={() => {
+                              setEmModoListaSelecionada(false)
+                              void abrirQuestaoPorRegistro(reg)
+                            }}
+                          >
+                            Abrir & Resolver →
+                          </button>
+                        </div>
                       </div>
                     </article>
                   )

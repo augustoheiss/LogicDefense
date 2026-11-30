@@ -1,0 +1,469 @@
+{
+  "versao": 1,
+  "geradoEmIso": "2026-11-30T21:49:25.253Z",
+  "totalAulas": 1452,
+  "totalChunks": 57,
+  "totaisPorExame": {
+    "enem": 803,
+    "senai": 534,
+    "etec": 115
+  },
+  "chunks": [
+    {
+      "exame": "enem",
+      "provaCodigo": "2009",
+      "url": "/aulas/enem/2009.json",
+      "totalItens": 45,
+      "bytesCru": 285113,
+      "bytesGzip": 93708
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2010",
+      "url": "/aulas/enem/2010.json",
+      "totalItens": 45,
+      "bytesCru": 266396,
+      "bytesGzip": 88541
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2011",
+      "url": "/aulas/enem/2011.json",
+      "totalItens": 45,
+      "bytesCru": 281845,
+      "bytesGzip": 93649
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2012",
+      "url": "/aulas/enem/2012.json",
+      "totalItens": 45,
+      "bytesCru": 330397,
+      "bytesGzip": 112380
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2013",
+      "url": "/aulas/enem/2013.json",
+      "totalItens": 45,
+      "bytesCru": 292148,
+      "bytesGzip": 98296
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2014",
+      "url": "/aulas/enem/2014.json",
+      "totalItens": 45,
+      "bytesCru": 299074,
+      "bytesGzip": 100891
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2015",
+      "url": "/aulas/enem/2015.json",
+      "totalItens": 45,
+      "bytesCru": 287290,
+      "bytesGzip": 96245
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2016",
+      "url": "/aulas/enem/2016.json",
+      "totalItens": 45,
+      "bytesCru": 291575,
+      "bytesGzip": 97911
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2017",
+      "url": "/aulas/enem/2017.json",
+      "totalItens": 45,
+      "bytesCru": 306438,
+      "bytesGzip": 104628
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2018",
+      "url": "/aulas/enem/2018.json",
+      "totalItens": 44,
+      "bytesCru": 295064,
+      "bytesGzip": 100340
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2019",
+      "url": "/aulas/enem/2019.json",
+      "totalItens": 45,
+      "bytesCru": 311741,
+      "bytesGzip": 105541
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2020",
+      "url": "/aulas/enem/2020.json",
+      "totalItens": 44,
+      "bytesCru": 262886,
+      "bytesGzip": 89609
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2021",
+      "url": "/aulas/enem/2021.json",
+      "totalItens": 44,
+      "bytesCru": 292307,
+      "bytesGzip": 98899
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2022",
+      "url": "/aulas/enem/2022.json",
+      "totalItens": 44,
+      "bytesCru": 264137,
+      "bytesGzip": 90607
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2023",
+      "url": "/aulas/enem/2023.json",
+      "totalItens": 44,
+      "bytesCru": 264919,
+      "bytesGzip": 91128
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2024",
+      "url": "/aulas/enem/2024.json",
+      "totalItens": 45,
+      "bytesCru": 267842,
+      "bytesGzip": 91986
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2025",
+      "url": "/aulas/enem/2025.json",
+      "totalItens": 44,
+      "bytesCru": 302466,
+      "bytesGzip": 100642
+    },
+    {
+      "exame": "enem",
+      "provaCodigo": "2026",
+      "url": "/aulas/enem/2026.json",
+      "totalItens": 44,
+      "bytesCru": 293010,
+      "bytesGzip": 97996
+    },
+    {
+      "exame": "etec",
+      "provaCodigo": "2016-1",
+      "url": "/aulas/etec/2016-1.json",
+      "totalItens": 9,
+      "bytesCru": 128642,
+      "bytesGzip": 43871
+    },
+    {
+      "exame": "etec",
+      "provaCodigo": "2016-2",
+      "url": "/aulas/etec/2016-2.json",
+      "totalItens": 12,
+      "bytesCru": 167197,
+      "bytesGzip": 57088
+    },
+    {
+      "exame": "etec",
+      "provaCodigo": "2017-1",
+      "url": "/aulas/etec/2017-1.json",
+      "totalItens": 10,
+      "bytesCru": 136432,
+      "bytesGzip": 45986
+    },
+    {
+      "exame": "etec",
+      "provaCodigo": "2017-2",
+      "url": "/aulas/etec/2017-2.json",
+      "totalItens": 11,
+      "bytesCru": 150070,
+      "bytesGzip": 51421
+    },
+    {
+      "exame": "etec",
+      "provaCodigo": "2018-1",
+      "url": "/aulas/etec/2018-1.json",
+      "totalItens": 13,
+      "bytesCru": 178551,
+      "bytesGzip": 59473
+    },
+    {
+      "exame": "etec",
+      "provaCodigo": "2018-2",
+      "url": "/aulas/etec/2018-2.json",
+      "totalItens": 10,
+      "bytesCru": 138742,
+      "bytesGzip": 47774
+    },
+    {
+      "exame": "etec",
+      "provaCodigo": "2019-1",
+      "url": "/aulas/etec/2019-1.json",
+      "totalItens": 11,
+      "bytesCru": 145608,
+      "bytesGzip": 49215
+    },
+    {
+      "exame": "etec",
+      "provaCodigo": "2019-2",
+      "url": "/aulas/etec/2019-2.json",
+      "totalItens": 11,
+      "bytesCru": 137103,
+      "bytesGzip": 47251
+    },
+    {
+      "exame": "etec",
+      "provaCodigo": "2020-1",
+      "url": "/aulas/etec/2020-1.json",
+      "totalItens": 11,
+      "bytesCru": 152744,
+      "bytesGzip": 51738
+    },
+    {
+      "exame": "etec",
+      "provaCodigo": "2022-2",
+      "url": "/aulas/etec/2022-2.json",
+      "totalItens": 8,
+      "bytesCru": 100457,
+      "bytesGzip": 35456
+    },
+    {
+      "exame": "etec",
+      "provaCodigo": "2023-2",
+      "url": "/aulas/etec/2023-2.json",
+      "totalItens": 9,
+      "bytesCru": 118101,
+      "bytesGzip": 40685
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2012-2051",
+      "url": "/aulas/senai/2012-2051.json",
+      "totalItens": 18,
+      "bytesCru": 234620,
+      "bytesGzip": 78964
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2012-2055",
+      "url": "/aulas/senai/2012-2055.json",
+      "totalItens": 19,
+      "bytesCru": 240237,
+      "bytesGzip": 80595
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2013-2059",
+      "url": "/aulas/senai/2013-2059.json",
+      "totalItens": 20,
+      "bytesCru": 247579,
+      "bytesGzip": 84657
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2013-2061",
+      "url": "/aulas/senai/2013-2061.json",
+      "totalItens": 19,
+      "bytesCru": 250441,
+      "bytesGzip": 85127
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2013-2062",
+      "url": "/aulas/senai/2013-2062.json",
+      "totalItens": 19,
+      "bytesCru": 230128,
+      "bytesGzip": 78699
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2013-2067",
+      "url": "/aulas/senai/2013-2067.json",
+      "totalItens": 16,
+      "bytesCru": 186300,
+      "bytesGzip": 63584
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2013-2070",
+      "url": "/aulas/senai/2013-2070.json",
+      "totalItens": 20,
+      "bytesCru": 243608,
+      "bytesGzip": 82961
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2014-2077",
+      "url": "/aulas/senai/2014-2077.json",
+      "totalItens": 13,
+      "bytesCru": 155053,
+      "bytesGzip": 53890
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2014-2079",
+      "url": "/aulas/senai/2014-2079.json",
+      "totalItens": 18,
+      "bytesCru": 215073,
+      "bytesGzip": 73330
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2014-2080",
+      "url": "/aulas/senai/2014-2080.json",
+      "totalItens": 18,
+      "bytesCru": 223432,
+      "bytesGzip": 76631
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2014-2086",
+      "url": "/aulas/senai/2014-2086.json",
+      "totalItens": 20,
+      "bytesCru": 260196,
+      "bytesGzip": 87515
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2014-2089",
+      "url": "/aulas/senai/2014-2089.json",
+      "totalItens": 20,
+      "bytesCru": 259311,
+      "bytesGzip": 88097
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2015-2094",
+      "url": "/aulas/senai/2015-2094.json",
+      "totalItens": 20,
+      "bytesCru": 237159,
+      "bytesGzip": 80862
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2015-2096",
+      "url": "/aulas/senai/2015-2096.json",
+      "totalItens": 20,
+      "bytesCru": 237834,
+      "bytesGzip": 80618
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2015-2097",
+      "url": "/aulas/senai/2015-2097.json",
+      "totalItens": 20,
+      "bytesCru": 239316,
+      "bytesGzip": 81390
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2016-2125",
+      "url": "/aulas/senai/2016-2125.json",
+      "totalItens": 20,
+      "bytesCru": 250450,
+      "bytesGzip": 85210
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2017-2128",
+      "url": "/aulas/senai/2017-2128.json",
+      "totalItens": 20,
+      "bytesCru": 245136,
+      "bytesGzip": 83675
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2017-2130",
+      "url": "/aulas/senai/2017-2130.json",
+      "totalItens": 19,
+      "bytesCru": 236070,
+      "bytesGzip": 80067
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2017-2131",
+      "url": "/aulas/senai/2017-2131.json",
+      "totalItens": 18,
+      "bytesCru": 226509,
+      "bytesGzip": 77531
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2017-2136",
+      "url": "/aulas/senai/2017-2136.json",
+      "totalItens": 20,
+      "bytesCru": 248828,
+      "bytesGzip": 83789
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2017-2137",
+      "url": "/aulas/senai/2017-2137.json",
+      "totalItens": 20,
+      "bytesCru": 229957,
+      "bytesGzip": 78385
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2018-2140",
+      "url": "/aulas/senai/2018-2140.json",
+      "totalItens": 19,
+      "bytesCru": 235463,
+      "bytesGzip": 79468
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2018-2142",
+      "url": "/aulas/senai/2018-2142.json",
+      "totalItens": 19,
+      "bytesCru": 226773,
+      "bytesGzip": 77491
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2018-2143",
+      "url": "/aulas/senai/2018-2143.json",
+      "totalItens": 20,
+      "bytesCru": 244753,
+      "bytesGzip": 83162
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2018-2144",
+      "url": "/aulas/senai/2018-2144.json",
+      "totalItens": 19,
+      "bytesCru": 223368,
+      "bytesGzip": 76572
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2018-2152",
+      "url": "/aulas/senai/2018-2152.json",
+      "totalItens": 20,
+      "bytesCru": 249586,
+      "bytesGzip": 85012
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2018-2155",
+      "url": "/aulas/senai/2018-2155.json",
+      "totalItens": 20,
+      "bytesCru": 243196,
+      "bytesGzip": 83224
+    },
+    {
+      "exame": "senai",
+      "provaCodigo": "2023-2215",
+      "url": "/aulas/senai/2023-2215.json",
+      "totalItens": 20,
+      "bytesCru": 238399,
+      "bytesGzip": 80418
+    }
+  ]
+}
