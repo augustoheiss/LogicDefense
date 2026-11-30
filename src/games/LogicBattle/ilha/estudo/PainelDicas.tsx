@@ -16,6 +16,7 @@ export interface PainelDicasProps {
   readonly onProximaQuestao: () => void
   readonly onQuestaoAnterior?: () => void
   readonly onVoltarJogo?: () => void
+  readonly onAbrirAula?: () => void
 }
 
 const ROTULOS_DICAS: Record<1 | 2 | 3, string> = {
@@ -56,6 +57,7 @@ export const PainelDicas: React.FC<PainelDicasProps> = ({
   onProximaQuestao,
   onQuestaoAnterior,
   onVoltarJogo,
+  onAbrirAula,
 }) => {
   const dicasVisiveis = desafio.dicas.filter((d) => d.nivel <= dicasAbertas)
   const ultimaDicaRef = useRef<HTMLLIElement | null>(null)
@@ -141,6 +143,16 @@ export const PainelDicas: React.FC<PainelDicasProps> = ({
                 {rotuloProximaPt}
               </button>
             )}
+            {modo === 'repositorio' && onAbrirAula && (
+              <button
+                type="button"
+                className="ilha-pos-acerto-aula"
+                data-testid="ilha-btn-ver-aula-pos-acerto"
+                onClick={onAbrirAula}
+              >
+                🎓 Ver aula completa desta questão
+              </button>
+            )}
             {modo === 'jogo' && onVoltarJogo && (
               <button
                 type="button"
@@ -159,11 +171,23 @@ export const PainelDicas: React.FC<PainelDicasProps> = ({
         <>
           <div className="ilha-dicas-cabecalho">
             <span className="ilha-dicas-titulo">Dicas progressivas</span>
-            <span className="ilha-dicas-sem-pena">
-              {modo === 'repositorio'
-                ? 'Dicas graduais sem revelar o gabarito'
-                : 'Dicas não reduzem seu buff (só erro de alternativa divide por 2)'}
-            </span>
+            <div className="ilha-dicas-cabecalho-dir">
+              <span className="ilha-dicas-sem-pena">
+                {modo === 'repositorio'
+                  ? 'Dicas graduais sem revelar o gabarito'
+                  : 'Dicas não reduzem seu buff (só erro de alternativa divide por 2)'}
+              </span>
+              {modo === 'repositorio' && onAbrirAula && (
+                <button
+                  type="button"
+                  className="ilha-dica-aula-btn"
+                  data-testid="ilha-btn-ver-aula-sem-spoiler"
+                  onClick={onAbrirAula}
+                >
+                  🎓 Entender o assunto (aula sem spoiler)
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="ilha-dicas-botoes">

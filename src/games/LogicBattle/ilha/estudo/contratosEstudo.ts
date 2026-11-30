@@ -210,8 +210,14 @@ export function protegerCifraoMoeda(texto: string): string {
       i += 1
       continue
     }
-    if (texto.startsWith('R$', i) || texto.startsWith('US$', i)) {
-      const prefix = texto.startsWith('US$', i) ? 'US' : 'R'
+    if (
+      texto.startsWith('US$', i) ||
+      texto.startsWith('R$', i) ||
+      (texto.startsWith('U$', i) &&
+        (i === 0 || !/[A-Za-z0-9\\]/.test(texto[i - 1])) &&
+        /[\s\d]/.test(texto[i + 2] ?? ''))
+    ) {
+      const prefix = texto.startsWith('US$', i) ? 'US' : texto.startsWith('R$', i) ? 'R' : 'U'
       out += `${prefix}\\$`
       i += prefix.length + 1
       continue

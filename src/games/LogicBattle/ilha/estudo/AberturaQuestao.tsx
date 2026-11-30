@@ -4,86 +4,24 @@ import rehypeKatex from 'rehype-katex'
 import remarkMath from 'remark-math'
 import {
   protegerCifraoMoeda,
-  protegerMarkdownInline,
   type DesafioUnificado,
   type FiguraOficial,
   type OrigemQuestao,
 } from './contratosEstudo'
+import {
+  dividirBlocosEnunciado,
+  MarkdownInline,
+  type AlinhamentoCelula,
+  type BlocoEnunciado,
+} from '../../../../study/markdown/renderizadorEstudo'
 import type { FigurasClassificadas, LetraAlternativaVisual } from './figurasEnem'
 
-export type AlinhamentoCelula = 'left' | 'center' | 'right'
-
-export type BlocoEnunciado =
-  | { readonly tipo: 'markdown'; readonly texto: string }
-  | {
-      readonly tipo: 'tabela'
-      readonly cabecalho: readonly string[]
-      readonly alinhamentos: readonly AlinhamentoCelula[]
-      readonly linhas: readonly (readonly string[])[]
-    }
-
-const RE_SEPARADOR_TABELA = /^\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)+\|?$/
-
-function quebrarLinhaTabela(linha: string): string[] {
-  const aparada = linha.trim().replace(/^\|/, '').replace(/\|$/, '')
-  return aparada.split('|').map((c) => c.trim())
+export {
+  dividirBlocosEnunciado,
+  MarkdownInline,
+  type AlinhamentoCelula,
+  type BlocoEnunciado,
 }
-
-function extrairAlinhamento(celulaSep: string): AlinhamentoCelula {
-  const s = celulaSep.trim()
-  const esq = s.startsWith(':')
-  const dir = s.endsWith(':')
-  if (esq && dir) return 'center'
-  if (dir) return 'right'
-  return 'left'
-}
-
-export function dividirBlocosEnunciado(texto: string): BlocoEnunciado[] {
-  const linhas = texto.replace(/\r\n/g, '\n').split('\n')
-  const blocos: BlocoEnunciado[] = []
-  let bufferMd: string[] = []
-
-  const flushMd = () => {
-    const joined = bufferMd.join('\n').trim()
-    if (joined) blocos.push({ tipo: 'markdown', texto: joined })
-    bufferMd = []
-  }
-
-  let i = 0
-  while (i < linhas.length) {
-    const atual = linhas[i].trim()
-    const prox = i + 1 < linhas.length ? linhas[i + 1].trim() : ''
-    if (atual.includes('|') && RE_SEPARADOR_TABELA.test(prox)) {
-      flushMd()
-      const cabecalho = quebrarLinhaTabela(atual)
-      const alinhamentos = quebrarLinhaTabela(prox).map(extrairAlinhamento)
-      const corpo: string[][] = []
-      i += 2
-      while (i < linhas.length) {
-        const l = linhas[i].trim()
-        if (!l || !l.includes('|')) break
-        corpo.push(quebrarLinhaTabela(l))
-        i++
-      }
-      blocos.push({ tipo: 'tabela', cabecalho, alinhamentos, linhas: corpo })
-      continue
-    }
-    bufferMd.push(linhas[i])
-    i++
-  }
-  flushMd()
-  return blocos
-}
-
-export const MarkdownInline: React.FC<{ readonly texto: string }> = ({ texto }) => (
-  <ReactMarkdown
-    remarkPlugins={[remarkMath]}
-    rehypePlugins={[rehypeKatex]}
-    components={{ p: ({ children }) => <>{children}</> }}
-  >
-    {protegerMarkdownInline(texto)}
-  </ReactMarkdown>
-)
 
 const SELO_POR_ORIGEM: Record<
   OrigemQuestao,

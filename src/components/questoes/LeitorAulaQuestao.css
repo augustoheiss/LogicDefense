@@ -1,0 +1,443 @@
+/* ==========================================================================
+   Leitor de Aula Comentada dentro do Palco de Provas (.laq-*)
+   Paleta clara editorial sobre `.qof-folha` com suporte nativo a KaTeX,
+   tabelas responsivas, badges de palco e accordions de exercícios relâmpago.
+   ========================================================================== */
+
+.laq-raiz {
+  color: #0f172a;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.laq-cabecalho {
+  background: linear-gradient(135deg, #f8fafc, #eff6ff);
+  border: 1px solid #cbd5e1;
+  border-radius: 14px;
+  padding: clamp(14px, 2.2vw, 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.laq-meta-linha {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.laq-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.laq-pill--ref {
+  background: #fef9c3;
+  color: #713f12;
+  border-color: #fde047;
+}
+
+.laq-pill--tema {
+  background: #e0f2fe;
+  color: #0c4a6e;
+  border-color: #bae6fd;
+}
+
+.laq-pill--tempo {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+
+.laq-pill--protegida {
+  background: #ede9fe;
+  color: #5b21b6;
+  border-color: #ddd6fe;
+}
+
+.laq-pill--ok {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #86efac;
+}
+
+.laq-titulo {
+  margin: 0;
+  font-size: clamp(1.1rem, 2.2vw, 1.45rem);
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.laq-objetivo {
+  margin: 0;
+  font-size: 0.94rem;
+  color: #334155;
+  line-height: 1.5;
+}
+
+.laq-alerta-erro {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 0.88rem;
+  color: #78350f;
+}
+
+.laq-camada-conceito,
+.laq-camada-resolucao {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.laq-secao {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #38bdf8;
+  border-radius: 12px;
+  padding: clamp(12px, 2vw, 18px);
+  min-width: 0;
+}
+
+.laq-secao--gancho {
+  border-left-color: #0284c7;
+  background: #f8fafc;
+}
+
+.laq-secao--armadilha {
+  border-left-color: #d97706;
+  background: #fffdf7;
+}
+
+.laq-secao--conceito {
+  border-left-color: #0d9488;
+}
+
+.laq-secao--resolucao {
+  border-left-color: #16a34a;
+}
+
+.laq-secao--autopsia {
+  border-left-color: #dc2626;
+  background: #fffafb;
+}
+
+.laq-secao--filosofia {
+  border-left-color: #7c3aed;
+  background: #faf8ff;
+}
+
+.laq-secao--sinceridade {
+  border-left-color: #2563eb;
+}
+
+.laq-secao--recap {
+  border-left-color: #059669;
+  background: #f0fdf4;
+}
+
+.laq-secao-titulo {
+  margin: 0 0 10px;
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.laq-prose {
+  font-size: 0.95rem;
+  line-height: 1.68;
+  color: #1e293b;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.laq-prose p {
+  margin: 0 0 10px;
+}
+
+.laq-prose p:last-child {
+  margin-bottom: 0;
+}
+
+.laq-prose h3,
+.laq-prose h4 {
+  margin: 14px 0 6px;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.laq-prose ul,
+.laq-prose ol {
+  margin: 6px 0 10px;
+  padding-left: 20px;
+}
+
+.laq-prose li {
+  margin-bottom: 6px;
+}
+
+.laq-prose blockquote {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border-left: 3px solid #94a3b8;
+  background: #f8fafc;
+  color: #334155;
+  border-radius: 0 8px 8px 0;
+}
+
+.laq-prose .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  padding: 6px 2px;
+  margin: 10px 0;
+}
+
+.laq-palco-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  margin: 0 4px 2px 0;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  vertical-align: baseline;
+}
+
+.laq-palco--camera {
+  background: #dbeafe;
+  color: #1e40af;
+  border: 1px solid #93c5fd;
+}
+
+.laq-palco--pausa {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+}
+
+.laq-palco--lousa {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+
+.laq-palco--atalho {
+  background: #ede9fe;
+  color: #5b21b6;
+  border: 1px solid #c4b5fd;
+}
+
+.laq-trava-spoiler {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  background: linear-gradient(135deg, #eff6ff, #f5f3ff);
+  border: 2px dashed #6366f1;
+  border-radius: 14px;
+  padding: clamp(14px, 2.4vw, 22px);
+}
+
+.laq-trava-icone {
+  font-size: 1.75rem;
+  line-height: 1;
+}
+
+.laq-trava-conteudo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.laq-trava-titulo {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: #1e1b4b;
+}
+
+.laq-trava-desc {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #334155;
+  line-height: 1.5;
+}
+
+.laq-trava-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.laq-exercicios-lista {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.laq-exercicio-item {
+  padding-bottom: 10px;
+  border-bottom: 1px dashed #e2e8f0;
+}
+
+.laq-exercicio-item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.laq-exercicio-detalhe {
+  margin-top: 6px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 6px 10px;
+}
+
+.laq-exercicio-sumario {
+  cursor: pointer;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #0369a1;
+  user-select: none;
+}
+
+.laq-exercicio-resposta {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.laq-rodape {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.laq-rodape-grupo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.laq-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.laq-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.laq-btn--pri {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.laq-btn--pri:hover:not(:disabled) {
+  background: #0369a1;
+}
+
+.laq-btn--sec {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.laq-btn--sec:hover:not(:disabled) {
+  background: #e2e8f0;
+}
+
+.laq-btn--assunto {
+  background: #ecfeff;
+  border-color: #67e8f9;
+  color: #155e75;
+}
+
+.laq-btn--apostila {
+  background: #eef2ff;
+  border-color: #a5b4fc;
+  color: #3730a3;
+}
+
+.laq-estado-box {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.laq-estado-box--erro {
+  background: #fffafb;
+  border-color: #fecaca;
+}
+
+.laq-estado-titulo {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.laq-estado-desc {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #475569;
+}
+
+.laq-estado-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .laq-trava-spoiler {
+    flex-direction: column;
+  }
+
+  .laq-rodape-grupo,
+  .laq-trava-acoes {
+    width: 100%;
+  }
+
+  .laq-btn {
+    width: 100%;
+  }
+}
