@@ -399,11 +399,20 @@ function distanciaTerceira(pitch: number, confinado = false): number {
 
 function documentoAceitaLock(): boolean {
   const doc = document as Document & {
-    permissionsPolicy?: { allowsFeature: (nome: string) => boolean }
-    featurePolicy?: { allowsFeature: (nome: string) => boolean }
+    permissionsPolicy?: { allowsFeature: (nome: string) => boolean; features?: () => string[] }
+    featurePolicy?: { allowsFeature: (nome: string) => boolean; features?: () => string[] }
   }
   const politica = doc.permissionsPolicy ?? doc.featurePolicy
-  if (politica && !politica.allowsFeature('pointer-lock')) return false
+  // No Chrome moderno, 'pointer-lock' não faz parte de featurePolicy.features(): chamar allowsFeature('pointer-lock')
+  // sem checar antes emite aviso "Unrecognized feature: 'pointer-lock'" e devolve false, travando o pointer lock.
+  if (
+    politica &&
+    typeof politica.features === 'function' &&
+    politica.features().includes('pointer-lock') &&
+    !politica.allowsFeature('pointer-lock')
+  ) {
+    return false
+  }
   return document.hasFocus()
 }
 
@@ -4358,6 +4367,8 @@ export const IlhaRua: React.FC = () => {
           event.preventDefault()
           desbloquearAudioCombate()
           alterarAds(!adsAtivoRef.current)
+          lookDrag.current = { x: event.clientX, y: event.clientY }
+          lookPonteiro.current = event.pointerId
           if (!ponteiroDaObra) pedirLock(event.currentTarget.querySelector('canvas'))
           return
         }
@@ -4969,7 +4980,13 @@ export const IlhaRua: React.FC = () => {
                 className={armaAtualHud === armaId ? 'ilha-arsenal-btn ativo' : 'ilha-arsenal-btn'}
                 data-testid={`ilha-arma-${armaId}`}
                 title={`${SPEC_ARMA[armaId].nomePt} (X ou roda do mouse)`}
-                onClick={() => selecionarArma(armaId)}
+                onClick={(event) => {
+                  selecionarArma(armaId)
+                  event.currentTarget.blur()
+                  if (!celular && event.detail > 0) {
+                    pedirLock(shellRef.current?.querySelector('canvas') ?? null)
+                  }
+                }}
               >
                 {SPEC_ARMA[armaId].nomePt}
               </button>
@@ -4979,9 +4996,13 @@ export const IlhaRua: React.FC = () => {
               className={adsAtivo ? 'ilha-arsenal-btn luneta ativo' : 'ilha-arsenal-btn luneta'}
               data-testid="ilha-btn-ads"
               title="Alternar Mira / Luneta (Botão Direito)"
-              onClick={() => {
+              onClick={(event) => {
                 desbloquearAudioCombate()
                 alterarAds(!adsAtivoRef.current)
+                event.currentTarget.blur()
+                if (!celular && event.detail > 0) {
+                  pedirLock(shellRef.current?.querySelector('canvas') ?? null)
+                }
               }}
             >
               {armaAtualHud === 'sniper'
@@ -4998,10 +5019,14 @@ export const IlhaRua: React.FC = () => {
                 className="ilha-arsenal-btn zoom"
                 data-testid="ilha-btn-zoom-sniper"
                 title="Alternar ampliação da luneta (3× / 6× / 10×)"
-                onClick={() => {
+                onClick={(event) => {
                   const prox = ((zoomIndiceRef.current + 1) % 3) as 0 | 1 | 2
                   alterarAds(true, prox)
                   tocarSomTrocaArma()
+                  event.currentTarget.blur()
+                  if (!celular && event.detail > 0) {
+                    pedirLock(shellRef.current?.querySelector('canvas') ?? null)
+                  }
                 }}
               >
                 {rotuloZoomDaArma('sniper', true, ((zoomIndice + 1) % 3) as 0 | 1 | 2)} ▸
