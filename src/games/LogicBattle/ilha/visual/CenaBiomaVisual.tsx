@@ -7,6 +7,8 @@ import { chaoDaMalha } from '../relevo/chaoDaMalha'
 import { alturaDeBaseDoMundo } from '../relevo/geradorRelevo'
 import { passoDaMalha } from '../relevo/geometriaDoTerreno'
 import type { PartidaState } from '../partidaSim'
+import type { AlvoCorredorSniper } from '../combate/corredorSniper'
+import { TerrenoCorredorSniper } from '../combate/TerrenoCorredorSniper'
 import { AguaBiomaShader } from './AguaBiomaShader'
 import { AtmosferaBioma } from './AtmosferaBioma'
 import { type AmbienteGpu, gerarAmbientePmrem } from './ambientePmrem'
@@ -72,6 +74,8 @@ export interface CenaBiomaVisualProps {
    * injetar a mesma névoa no próprio shader. Opcional: a cena de antes (sem relevo) não passa e nada muda (I1).
    */
   readonly nevoaUniforms?: React.MutableRefObject<Record<string, { value: unknown }> | null>
+  readonly sniperAdsAtivo?: boolean
+  readonly corredorSniper?: readonly AlvoCorredorSniper[]
   readonly onPointerDownGround: (event: ThreeEvent<PointerEvent>) => void
   readonly onClickGround: (event: ThreeEvent<MouseEvent>) => void
 }
@@ -88,6 +92,8 @@ export const CenaBiomaVisual: React.FC<CenaBiomaVisualProps> = ({
   onBlocosTexturasProntas,
   campoDoRelevo,
   nevoaUniforms,
+  sniperAdsAtivo = false,
+  corredorSniper = [],
   onPointerDownGround,
   onClickGround,
 }) => {
@@ -272,6 +278,7 @@ export const CenaBiomaVisual: React.FC<CenaBiomaVisualProps> = ({
         spec={spec}
         focoX={focoX}
         focoZ={focoZ}
+        sniperAdsAtivo={sniperAdsAtivo}
       />
       <TerrenoBiomaCena
         bioma={state.bioma}
@@ -300,6 +307,15 @@ export const CenaBiomaVisual: React.FC<CenaBiomaVisualProps> = ({
           i={mapaI}
           j={mapaJ}
           spec={spec}
+        />
+      )}
+      {!noSubsolo && olharEfetivo !== 'imperio' && sniperAdsAtivo && corredorSniper.length > 0 && (
+        <TerrenoCorredorSniper
+          ativo={sniperAdsAtivo}
+          cenaI={mapaI}
+          cenaJ={mapaJ}
+          quadrados={corredorSniper}
+          qualidade={spec.efetiva}
         />
       )}
       {!noSubsolo && (

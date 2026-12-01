@@ -1,7 +1,7 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Group, InstancedMesh, Mesh, MeshLambertMaterial } from 'three'
-import { Object3D, Vector2, Vector3 } from 'three'
+import { Object3D, PerspectiveCamera, Vector2, Vector3 } from 'three'
 import { getRecentMathSignaturesSnapshot, hydrateSeenMathSignatures, resetSeenMathMemory } from './infiniteMathEngine'
 import { corDoChaoBioma, VOXEL_NV5 } from './biomaRecursos'
 import { nomeDoBioma } from './visual/biomaVisualCatalog'
@@ -69,12 +69,10 @@ import { raioContraTerreno } from './relevo/raioTerreno'
 import { criarRelevoDoMundo, ORCAMENTO_POR_QUADRO_MS, type RelevoDoMundo } from './relevo/relevoNoEstado'
 import {
   abrirAltar,
-  alcanceDoTiro,
   alternarSubsolo,
   alvoDoBotao,
   alvoDoBotaoObra,
   aplicarConta,
-  atirar,
   calcularReembolsoVenda,
   cancelarItemFila,
   CELULAS_DO_DISCO,
@@ -85,9 +83,11 @@ import {
   consagrarEstruturaManual,
   construirLinhaBlocos,
   continuarNaRua,
+  definirArmaAtiva,
   definirFormacao,
   definirOlhar,
   definirRallyPoint,
+  definirSniperAds,
   editarBlocoMundo,
   editarBlocoObra,
   editarBlocoObraLivre,
@@ -123,7 +123,6 @@ import {
   selecionarAoClicarUnidade,
   selecionarHeroiAtivo,
   selecionarPorRetanguloEstado,
-  folgaDoTiro,
   venderObra,
   vetorDoOlhar,
   PartidaState,
@@ -149,9 +148,34 @@ import {
   nucleosVivosNoAtlas,
   resumoAtlas,
   resumoCartograficoAtlas,
+  sincronizarCorredorSniper,
   stepAtlas,
   voltarAoCorpo,
 } from './atlas'
+import { AlvosDistantesCena } from './combate/AlvosDistantesCena'
+import { ArmaHeroiCena } from './combate/ArmaHeroiCena'
+import { desbloquearAudioCombate, tocarSomTrocaArma } from './combate/audioCombate'
+import { BarrasVidaCena } from './combate/BarrasVidaCena'
+import {
+  armaValida,
+  escalarSensibilidadePorFov,
+  FOV_BASE_GRAUS,
+  fovEfetivoDaArma,
+  ORDEM_ARMAS,
+  proximaArma,
+  rotuloZoomDaArma,
+  SPEC_ARMA,
+  type TipoArma,
+} from './combate/catalogoArmas'
+import { alvosDoCorredorSniper, type AlvoCorredorSniper } from './combate/corredorSniper'
+import { DecaisCombateCena } from './combate/DecaisCombateCena'
+import type { EventoCombate } from './combate/eventosCombate'
+import { FeedCombateHud, type ItemFeedCombate } from './combate/FeedCombateHud'
+import type { Raio3D } from './combate/hitboxesAnatomicas'
+import { LunetaSniperOverlay } from './combate/LunetaSniperOverlay'
+import { ParticulasCombateCena } from './combate/ParticulasCombateCena'
+import { ProjeteisCena } from './combate/ProjeteisCena'
+import { atirarNoAtlas, avaliarMiraNoAtlas, type ResultadoMiraAtlas } from './combate/tiroNoAtlas'
 import { ModalRessurreicao } from './ModalRessurreicao'
 import { escolherNucleoRessurreicao, ressuscitarHeroiNoNucleo } from './ressurreicaoHeroi'
 import { obterHillshadeDataUrl } from './visual/minimapaRelevo'
@@ -523,8 +547,27 @@ function Cena(props: {
   onAutoQualidadeFrame: (emaFrameMs: number, dt: number) => void
   projetarNdcRef: React.MutableRefObject<(x: number, z: number) => { x: number; y: number; z: number } | null>
   onResetCameraImperio: () => void
+  adsAtivoRef: React.MutableRefObject<boolean>
+  zoomIndiceRef: React.MutableRefObject<0 | 1 | 2>
+  folegoPresoRef: React.MutableRefObject<boolean>
+  folegoRatioRef: React.MutableRefObject<number>
+  fovAtualRef: React.MutableRefObject<number>
+  raioCameraRef: React.MutableRefObject<Raio3D | undefined>
+  sniperCorredorAtivoRef: React.MutableRefObject<boolean>
+  corredorSniperRef: React.MutableRefObject<readonly AlvoCorredorSniper[]>
+  sniperAdsAtivo: boolean
+  corredorSniper: readonly AlvoCorredorSniper[]
+  onCorredorSniperChange: (corredor: readonly AlvoCorredorSniper[]) => void
+  onMiraDetalhada: (mira: ResultadoMiraAtlas) => void
+  onNovosEventosCombate: (eventos: readonly EventoCombate[]) => void
+  onFolegoHud: (ratio: number) => void
 }) {
   const avatar = useRef<Group>(null)
+  const dirCameraTmp = useRef(new Vector3())
+  const ultimaAssinaturaCorredor = useRef('')
+  const ultimoCheckMiraMs = useRef(0)
+  const ultimaAssinaturaMira = useRef('')
+  const ultimoFolegoHudMs = useRef(0)
   // O RELEVO DO MUNDO (F2, 25/11/2026): gera o campo de cada quadrado em fatias de 4 ms por quadro e o entrega pronto (nunca pela metade). Mora AQUI (um `useRef` por sessão), NÃO num singleton de
   // módulo, que vazaria entre partidas e testes. O campo termina DENTRO do `useFrame` (fora do ciclo do React): sem um ESTADO que mude, a `Cena` não re-renderizaria e a `CenaBiomaVisual` nunca
   // receberia a prop nova (o relevo não apareceria, sem erro). Por isso o campo pronto vai para o estado, e só quando a IDENTIDADE dele muda (no máximo uma vez por quadrado novo).
@@ -1054,6 +1097,15 @@ function Cena(props: {
     }
     const state = props.sim.current
     const olharDesenho = state.posse ? state.posse.modo : state.semCorpo ? 'imperio' : state.olhar
+    const armaAtual: TipoArma =
+      PARTIDA.combate.arsenalAtivo && !state.posse ? armaValida(state.armaAtiva ?? 'carabina') : 'carabina'
+    const emLunetaSniper =
+      armaAtual === 'sniper' &&
+      props.adsAtivoRef.current &&
+      olharDesenho !== 'imperio' &&
+      !state.semCorpo &&
+      !state.posse &&
+      state.heroi.army > 0
     // O RELEVO NO ATOR (F2, Task 5 + 7): o campo vem da REF `ultimoCampoDoRelevo`, escrita SÓ no bloco da chave acima. Com a chave desligada ela é `undefined` e todo desnível abaixo é +0 exato (I1).
     // É REF e é lida AQUI porque o ator ANDA: o ESTADO `campoDoRelevo` fica velho dentro do `useFrame`.
     const campoDoAtor = ultimoChaoDaMalha.current
@@ -1061,6 +1113,7 @@ function Cena(props: {
       avatar.current.position.set(state.heroi.x, 0.9 + state.heroi.y + desnivelDoAtor(campoDoAtor, state.heroi.x, state.heroi.z, state.heroi.y), state.heroi.z)
       yawDoHeroi(avatar.current, { yaw: state.heroi.yaw })
       avatar.current.visible =
+        !emLunetaSniper &&
         !state.semCorpo &&
         state.heroi.army > 0 &&
         (Boolean(state.posse) ||
@@ -1111,7 +1164,6 @@ function Cena(props: {
     const atorZ = unidadePossuida && state.posse ? unidadePossuida.z : state.heroi.z
     const yaw = unidadePossuida && state.posse ? state.posse.yaw : state.heroi.yaw
     const pitch = unidadePossuida && state.posse ? state.posse.pitch : state.heroi.pitch
-    const olhar = vetorDoOlhar(yaw, pitch)
     const raioNv5 = meiaLarguraNv5() + 0.15
     const dentroDeFortaleza = state.obras.some(
       (o) =>
@@ -1121,6 +1173,31 @@ function Cena(props: {
           (Boolean(o.blocosLivres?.length) && Math.hypot(atorX - o.x, atorZ - o.z) < 4.5)),
     )
     const confinado = atorY < -0.9 || dentroDeFortaleza
+    // Balanço respiratório sutil da luneta Sniper em 6× e 10× (estabilizável segurando Shift)
+    let swayYaw = 0
+    let swayPitch = 0
+    if (emLunetaSniper) {
+      const prendendo = props.folegoPresoRef.current && props.folegoRatioRef.current > 0.02
+      if (prendendo) {
+        props.folegoRatioRef.current = Math.max(0, props.folegoRatioRef.current - bruto / 3.5)
+      } else {
+        props.folegoRatioRef.current = Math.min(1, props.folegoRatioRef.current + bruto / 4.2)
+        const amp = props.zoomIndiceRef.current === 2 ? 0.0046 : props.zoomIndiceRef.current === 1 ? 0.0024 : 0.0008
+        const t = state.tempo
+        swayYaw = Math.sin(t * 1.65) * amp
+        swayPitch = Math.cos(t * 1.15) * amp * 0.72
+      }
+      const agoraMs = performance.now()
+      if (agoraMs - ultimoFolegoHudMs.current > 90) {
+        ultimoFolegoHudMs.current = agoraMs
+        props.onFolegoHud(props.folegoRatioRef.current)
+      }
+    } else if (props.folegoRatioRef.current < 1) {
+      props.folegoRatioRef.current = Math.min(1, props.folegoRatioRef.current + bruto / 3.0)
+    }
+
+    const olhar = vetorDoOlhar(yaw + swayYaw, pitch + swayPitch)
+
     if (olharDesenho === 'imperio') {
       const frenteTeclado = keys.eixoY !== undefined ? keys.eixoY : (keys.forward ? 1 : 0) - (keys.back ? 1 : 0)
       const ladoTeclado = keys.eixoX !== undefined ? keys.eixoX : keys.strafe
@@ -1139,7 +1216,7 @@ function Cena(props: {
         ultimaBussolaImperio.current = letraImperio
         props.onBussolaImperio(letraImperio)
       }
-    } else if (olharDesenho === 'primeira') {
+    } else if (olharDesenho === 'primeira' || emLunetaSniper) {
       const vista = posicaoDaCamera1p(campoDoAtor, { x: atorX, y: atorY, z: atorZ }, olhar)
       camera.position.set(vista.pos.x, vista.pos.y, vista.pos.z)
       camera.lookAt(vista.alvo.x, vista.alvo.y, vista.alvo.z)
@@ -1149,28 +1226,90 @@ function Cena(props: {
       camera.position.set(vista.pos.x, vista.pos.y, vista.pos.z)
       camera.lookAt(vista.alvo.x, vista.alvo.y, vista.alvo.z)
     }
-    if (olharDesenho !== 'imperio' && (!state.semCorpo || Boolean(unidadePossuida))) {
-      const alcance = unidadePossuida
-        ? Math.max(SPEC_TROPA_ALIADA[unidadePossuida.tipoTropa ?? 'soldado'].alcance, 3.2)
-        : alcanceDoTiro(atorX, atorZ, yaw, state.heroi.classe)
-      const fx = -Math.sin(yaw)
-      const fz = Math.cos(yaw)
-      const temAlvo = state.unidades.some((u) => {
-        if (u.lado !== 'inimigo' || !inimigoVisivel(state, u)) return false
-        return pontosDoCorpo(u).some((p) => {
-          const along = (p.x - atorX) * fx + (p.z - atorZ) * fz
-          if (along < 0.35 || along > alcance + 0.05) return false
-          const perp = Math.abs((p.x - atorX) * fz - (p.z - atorZ) * fx)
-          return perp <= folgaDoTiro(along)
-        })
-      })
-      if (temAlvo !== ultimoMiraAlvo.current) {
-        ultimoMiraAlvo.current = temAlvo
-        props.onMiraAlvo(temAlvo)
+
+    // FOV dinâmico (ADS / Luneta Sniper 3×/6×/10×) + plano far estendido para enxergar 2 minimapas à frente
+    if (camera instanceof PerspectiveCamera) {
+      const fovAlvo =
+        olharDesenho === 'imperio' || state.posse
+          ? FOV_BASE_GRAUS
+          : fovEfetivoDaArma(armaAtual, props.adsAtivoRef.current, props.zoomIndiceRef.current)
+      const farAlvo = emLunetaSniper && PARTIDA.combate.sniperInterMapa ? 760 : 320
+      const proxFov = camera.fov + (fovAlvo - camera.fov) * Math.min(1, bruto * 14)
+      const mudouFov = Math.abs(proxFov - camera.fov) > 0.04
+      const mudouFar = Math.abs(camera.far - farAlvo) > 1
+      if (mudouFov || mudouFar) {
+        camera.fov = Math.abs(fovAlvo - proxFov) < 0.08 ? fovAlvo : proxFov
+        camera.far = farAlvo
+        camera.updateProjectionMatrix()
       }
-    } else if (ultimoMiraAlvo.current) {
-      ultimoMiraAlvo.current = false
-      props.onMiraAlvo(false)
+      props.fovAtualRef.current = camera.fov
+    }
+
+    // Publica raio real da câmera (convergência 3ª pessoa + precisão anatômica + luneta)
+    if (olharDesenho !== 'imperio') {
+      camera.updateMatrixWorld()
+      camera.getWorldDirection(dirCameraTmp.current)
+      props.raioCameraRef.current = {
+        origem: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+        direcao: { x: dirCameraTmp.current.x, y: dirCameraTmp.current.y, z: dirCameraTmp.current.z },
+      }
+    } else {
+      props.raioCameraRef.current = undefined
+    }
+
+    // Corredor dinâmico inter-minimapa da Sniper (até 2 minimapas longe, ~280–336 m)
+    const corredorAtivo = PARTIDA.combate.sniperInterMapa && emLunetaSniper
+    props.sniperCorredorAtivoRef.current = corredorAtivo
+    if (corredorAtivo) {
+      const alvosCorredor = alvosDoCorredorSniper(
+        props.atlas.current.cenaI,
+        props.atlas.current.cenaJ,
+        state.heroi.x,
+        state.heroi.z,
+        state.heroi.yaw,
+        2,
+      )
+      const assCorredor = alvosCorredor.map((q) => `${q.i},${q.j}`).join('|')
+      if (assCorredor !== ultimaAssinaturaCorredor.current) {
+        ultimaAssinaturaCorredor.current = assCorredor
+        props.atlas.current = sincronizarCorredorSniper(props.atlas.current, alvosCorredor)
+        props.corredorSniperRef.current = alvosCorredor
+        props.onCorredorSniperChange(alvosCorredor)
+      }
+    } else if (ultimaAssinaturaCorredor.current !== '') {
+      ultimaAssinaturaCorredor.current = ''
+      props.corredorSniperRef.current = []
+      props.onCorredorSniperChange([])
+    }
+
+    if (olharDesenho !== 'imperio' && (!state.semCorpo || Boolean(unidadePossuida))) {
+      const agoraMiraMs = performance.now()
+      if (agoraMiraMs - ultimoCheckMiraMs.current >= 48) {
+        ultimoCheckMiraMs.current = agoraMiraMs
+        const resMira = avaliarMiraNoAtlas(props.atlas.current, {
+          raioCamera: props.raioCameraRef.current,
+          armaOverride: armaAtual,
+        })
+        const temAlvo = resMira.estado !== 'neutro'
+        if (temAlvo !== ultimoMiraAlvo.current) {
+          ultimoMiraAlvo.current = temAlvo
+          props.onMiraAlvo(temAlvo)
+        }
+        const assMira = `${resMira.estado}:${resMira.zona ?? ''}:${resMira.distancia !== null ? Math.round(resMira.distancia) : ''}:${resMira.mapaAlvo ? `${resMira.mapaAlvo.i},${resMira.mapaAlvo.j}` : ''}`
+        if (assMira !== ultimaAssinaturaMira.current) {
+          ultimaAssinaturaMira.current = assMira
+          props.onMiraDetalhada(resMira)
+        }
+      }
+    } else {
+      if (ultimoMiraAlvo.current) {
+        ultimoMiraAlvo.current = false
+        props.onMiraAlvo(false)
+      }
+      if (ultimaAssinaturaMira.current !== '') {
+        ultimaAssinaturaMira.current = ''
+        props.onMiraDetalhada({ estado: 'neutro', zona: null, distancia: null })
+      }
     }
 
     const proximoAlvo = resolverAlvoNoGrupo(state)
@@ -1436,6 +1575,8 @@ function Cena(props: {
           mapaJ={props.atlas.current.cenaJ}
           campoDoRelevo={PARTIDA.relevo.visual ? campoDoRelevo : undefined}
           nevoaUniforms={nevoaUniformsRef}
+          sniperAdsAtivo={props.sniperAdsAtivo}
+          corredorSniper={props.corredorSniper}
           focoX={focoSombraX}
           focoZ={focoSombraZ}
           spec={props.specQualidade}
@@ -1557,6 +1698,26 @@ function Cena(props: {
             <meshStandardMaterial color="#fbbf24" metalness={0.5} roughness={0.35} />
           </mesh>
         )}
+        {heroiAtivoClasse !== 'construtor' && PARTIDA.combate.arsenalAtivo && (() => {
+          const arma3p = armaValida(props.sim.current.armaAtiva ?? 'carabina')
+          const comp = arma3p === 'sniper' ? 1.02 : arma3p === 'escopeta' ? 0.64 : 0.74
+          const raio = arma3p === 'escopeta' ? 0.052 : arma3p === 'sniper' ? 0.032 : 0.04
+          const corArma = arma3p === 'sniper' ? '#0f172a' : arma3p === 'escopeta' ? '#78350f' : '#334155'
+          return (
+            <group position={[0.38, -0.52, 0.34]} raycast={semRaycast}>
+              <mesh position={[0, 0, comp * 0.35]} rotation={[Math.PI / 2, 0, 0]} raycast={semRaycast}>
+                <cylinderGeometry args={[raio, raio, comp, 6]} />
+                <meshStandardMaterial color={corArma} metalness={0.7} roughness={0.3} />
+              </mesh>
+              {arma3p === 'sniper' && (
+                <mesh position={[0, 0.075, 0.16]} rotation={[Math.PI / 2, 0, 0]} raycast={semRaycast}>
+                  <cylinderGeometry args={[0.026, 0.026, 0.3, 6]} />
+                  <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={0.6} />
+                </mesh>
+              )}
+            </group>
+          )
+        })()}
         <mesh ref={flash} position={[0, -0.45, 0.95]} visible={false}>
           <boxGeometry args={[0.12, 0.12, 0.45]} />
           <meshStandardMaterial color="#facc15" emissive="#facc15" emissiveIntensity={1.4} />
@@ -1726,6 +1887,33 @@ function Cena(props: {
             (props.heroiEscolhido && !props.sim.current.semCorpo))
         }
         onUnit={props.onUnit}
+      />
+      <ProjeteisCena
+        sim={props.sim}
+        campoRef={ultimoChaoDaMalha}
+        qualidade={props.specQualidade.efetiva}
+        onNovosEventos={props.onNovosEventosCombate}
+      />
+      <ParticulasCombateCena
+        sim={props.sim}
+        campoRef={ultimoChaoDaMalha}
+        qualidade={props.specQualidade.efetiva}
+      />
+      <DecaisCombateCena
+        sim={props.sim}
+        campoRef={ultimoChaoDaMalha}
+        qualidade={props.specQualidade.efetiva}
+      />
+      <BarrasVidaCena
+        sim={props.sim}
+        selectedIds={props.selectedIds}
+        campoRef={ultimoChaoDaMalha}
+      />
+      <ArmaHeroiCena sim={props.sim} adsAtivoRef={props.adsAtivoRef} />
+      <AlvosDistantesCena
+        atlasRef={props.atlas}
+        ativoRef={props.sniperCorredorAtivoRef}
+        corredorRef={props.corredorSniperRef}
       />
       {pisos.map((piso) => (
         <group key={piso.nome} position={[piso.x, 0, piso.z]}>
@@ -1937,6 +2125,33 @@ export const IlhaRua: React.FC = () => {
   const [ghostObra, setGhostObra] = useState<{ tipo: PecaId; x: number; z: number; valido: boolean } | null>(null)
   const [previewLinha, setPreviewLinha] = useState<{ plano: PlanoLinhaBlocos; temRecurso: boolean } | null>(null)
   const [miraAlvo, setMiraAlvo] = useState(false)
+  const [miraDetalhada, setMiraDetalhada] = useState<ResultadoMiraAtlas>({
+    estado: 'neutro',
+    zona: null,
+    distancia: null,
+  })
+  const [adsAtivo, setAdsAtivo] = useState(false)
+  const adsAtivoRef = useRef(false)
+  const [zoomIndice, setZoomIndice] = useState<0 | 1 | 2>(0)
+  const zoomIndiceRef = useRef<0 | 1 | 2>(0)
+  const [folegoPreso, setFolegoPreso] = useState(false)
+  const folegoPresoRef = useRef(false)
+  const [folegoRatio, setFolegoRatio] = useState(1)
+  const folegoRatioRef = useRef(1)
+  const fovAtualRef = useRef(FOV_BASE_GRAUS)
+  const raioCameraRef = useRef<Raio3D | undefined>(undefined)
+  const sniperCorredorAtivoRef = useRef(false)
+  const [corredorSniper, setCorredorSniper] = useState<readonly AlvoCorredorSniper[]>([])
+  const corredorSniperRef = useRef<readonly AlvoCorredorSniper[]>([])
+  const [hitmarker, setHitmarker] = useState<{ tipo: 'normal' | 'critico'; seq: number } | null>(null)
+  const hitmarkerTimerRef = useRef<number | null>(null)
+  const [popupsDano, setPopupsDano] = useState<
+    Array<{ id: number; texto: string; critico: boolean; dx: number; dy: number }>
+  >([])
+  const [feedCombate, setFeedCombate] = useState<ItemFeedCombate[]>([])
+  const seqPopupRef = useRef(0)
+  const alterarAdsRef = useRef<(ativo: boolean, zoom?: 0 | 1 | 2) => void>(() => {})
+  const selecionarArmaRef = useRef<(arma: TipoArma) => void>(() => {})
   const [ressurreicaoMinimizada, setRessurreicaoMinimizada] = useState(false)
   const [modoRessurreicaoConta, setModoRessurreicaoConta] = useState(false)
   const modoRessurreicaoContaRef = useRef(false)
@@ -2101,6 +2316,13 @@ export const IlhaRua: React.FC = () => {
       segurandoTiro.current = false
       tiroPonteiro.current = null
       blocoPonteiro.current = null
+      adsAtivoRef.current = false
+      setAdsAtivo(false)
+      folegoPresoRef.current = false
+      setFolegoPreso(false)
+      sniperCorredorAtivoRef.current = false
+      corredorSniperRef.current = []
+      setCorredorSniper([])
       stickEl.current?.classList.remove('ativo')
       document.exitPointerLock?.()
     }
@@ -2253,6 +2475,145 @@ export const IlhaRua: React.FC = () => {
     sincronizarHud(next)
   }
 
+  const alterarAds = (ativo: boolean, zoom?: 0 | 1 | 2) => {
+    const proxZoom = zoom !== undefined ? zoom : zoomIndiceRef.current
+    adsAtivoRef.current = ativo
+    setAdsAtivo(ativo)
+    zoomIndiceRef.current = proxZoom
+    setZoomIndice(proxZoom)
+    if (!ativo) {
+      folegoPresoRef.current = false
+      setFolegoPreso(false)
+    }
+    const prox = definirSniperAds(sim.current, ativo, proxZoom)
+    if (prox !== sim.current) publicar(prox)
+  }
+  alterarAdsRef.current = alterarAds
+
+  const selecionarArma = (arma: TipoArma) => {
+    if (!PARTIDA.combate.arsenalAtivo) return
+    desbloquearAudioCombate()
+    tocarSomTrocaArma()
+    if (arma !== 'sniper' && adsAtivoRef.current) {
+      adsAtivoRef.current = false
+      setAdsAtivo(false)
+      folegoPresoRef.current = false
+      setFolegoPreso(false)
+    }
+    const prox = definirArmaAtiva(sim.current, arma)
+    if (prox !== sim.current) publicar(prox)
+    setPower(`Arma equipada: ${SPEC_ARMA[arma].nomePt}`)
+  }
+  selecionarArmaRef.current = selecionarArma
+
+  const executarDisparoJogador = () => {
+    const antes = sim.current
+    if (antes.derrota || antes.olhar === 'imperio' || (antes.semCorpo && !antes.posse)) return
+    desbloquearAudioCombate()
+    const arma =
+      PARTIDA.combate.arsenalAtivo && !antes.posse ? armaValida(antes.armaAtiva ?? 'carabina') : 'carabina'
+    const atlasAntes = escreverCena(atlasRef.current, antes)
+    const atlasDepois = atirarNoAtlas(atlasAntes, {
+      raioCamera: raioCameraRef.current,
+      adsAtivo: adsAtivoRef.current,
+      precisaoAnatomica: true,
+    })
+    if (atlasDepois === atlasAntes) return
+    atlasRef.current = atlasDepois
+    let cenaNova = estadoCena(atlasDepois)
+    if (cenaNova.heroi.shootCooldown > antes.heroi.shootCooldown && !antes.posse) {
+      const recuo = SPEC_ARMA[arma].recuoPitchRad
+      if (recuo > 0) {
+        cenaNova = mira(cenaNova, 0, recuo)
+        atlasRef.current = escreverCena(atlasRef.current, cenaNova)
+      }
+    }
+    sim.current = cenaNova
+    sincronizarHud(cenaNova)
+  }
+
+  const processarNovosEventosCombate = (eventos: readonly EventoCombate[]) => {
+    if (eventos.length === 0) return
+    const agoraMs = Date.now()
+    let tipoHit: 'normal' | 'critico' | null = null
+    const novosPopups: Array<{ id: number; texto: string; critico: boolean; dx: number; dy: number }> = []
+    const novosFeed: ItemFeedCombate[] = []
+
+    for (const ev of eventos) {
+      const ehTiroJogador =
+        ev.lado === 'aliado' &&
+        (ev.tipo === 'tiro_carabina' || ev.tipo === 'tiro_escopeta' || ev.tipo === 'tiro_sniper')
+      if (ehTiroJogador && ev.acertou && ev.dano > 0) {
+        if (ev.critico) tipoHit = 'critico'
+        else if (tipoHit !== 'critico') tipoHit = 'normal'
+        seqPopupRef.current += 1
+        const seq = seqPopupRef.current
+        const danoInt = Math.max(1, Math.round(ev.dano))
+        const texto = ev.critico
+          ? ev.zona === 'obra_critico'
+            ? `${danoInt} 2× PONTO FRACO!`
+            : `${danoInt} CABEÇA 5×!`
+          : `${danoInt}`
+        novosPopups.push({
+          id: seq,
+          texto,
+          critico: ev.critico,
+          dx: ((seq * 19) % 36) - 18,
+          dy: ((seq * 13) % 16) - 8,
+        })
+      }
+      if (ev.abateu || (ev.critico && ev.lado === 'aliado')) {
+        const atacante = ev.rotuloAtacante ?? (ev.lado === 'aliado' ? 'Aliado' : 'Inimigo')
+        const alvo = ev.rotuloAlvo ?? (ev.lado === 'aliado' ? 'Inimigo' : 'Aliado')
+        const tag = ev.critico
+          ? ev.mapaDestino
+            ? `CABEÇA 5× · ${Math.round(ev.distanciaMetros)}m`
+            : 'CABEÇA 5×'
+          : ev.abateu
+            ? 'ABATEU'
+            : ''
+        const texto = ev.abateu
+          ? `${atacante} ▸ ${alvo}${ev.critico ? ` (${tag})` : ''}`
+          : `${atacante} ✦ ${alvo} (${tag})`
+        novosFeed.push({
+          id: ev.seq,
+          texto,
+          critico: ev.critico,
+          aliado: ev.lado === 'aliado',
+          criadoEmMs: agoraMs,
+        })
+      }
+    }
+
+    if (tipoHit) {
+      setHitmarker({ tipo: tipoHit, seq: Date.now() })
+      if (hitmarkerTimerRef.current !== null) window.clearTimeout(hitmarkerTimerRef.current)
+      hitmarkerTimerRef.current = window.setTimeout(() => {
+        setHitmarker(null)
+        hitmarkerTimerRef.current = null
+      }, tipoHit === 'critico' ? 230 : 140)
+    }
+
+    if (novosPopups.length > 0) {
+      setPopupsDano((ant) => [...ant, ...novosPopups].slice(-6))
+      const idsRemover = new Set(novosPopups.map((p) => p.id))
+      window.setTimeout(() => {
+        setPopupsDano((ant) => ant.filter((p) => !idsRemover.has(p.id)))
+      }, 720)
+    }
+
+    if (novosFeed.length > 0) {
+      setFeedCombate((ant) => {
+        const ativos = ant.filter((item) => agoraMs - item.criadoEmMs < 4200)
+        return [...ativos, ...novosFeed].slice(-4)
+      })
+      window.setTimeout(() => {
+        const t = Date.now()
+        setFeedCombate((ant) => ant.filter((item) => t - item.criadoEmMs < 4200))
+      }, 4300)
+    }
+  }
+
   const aplicarEdicaoVoxel = () => {
     if (!sim.current.semCorpo && sim.current.heroi.y < -0.9) {
       setPower('Volte à superfície para editar blocos')
@@ -2308,6 +2669,7 @@ export const IlhaRua: React.FC = () => {
     }
     if (olhar === 'imperio') {
       document.exitPointerLock?.()
+      if (adsAtivoRef.current) alterarAds(false)
       publicar(sim.current.posse ? sairDaPosse(sim.current, 'imperio') : definirOlhar(sim.current, 'imperio'))
       return
     }
@@ -2397,6 +2759,10 @@ export const IlhaRua: React.FC = () => {
       // O Esc é do jogo, EXCETO com o foco num campo de texto ou num controle que trata o próprio Esc (selo de vida: ele fecha a PRÓPRIA legenda).
       // Este handler é de CAPTURA na window e roda antes do onKeyDown do React: sem esta consulta o card/painel fechava por baixo da legenda.
       if (event.code === 'Escape' && jogoTomaEscape(alvoDoTeclado(event.target))) {
+        if (adsAtivoRef.current) {
+          alterarAdsRef.current(false)
+          return
+        }
         // O card de confirmação fica NA FRENTE do painel (z-index 12 contra 10): o Esc fecha o que está por cima
         // primeiro, e o painel de trás espera o próximo Esc (OBS-F2-2). Com card aberto o painel não é tocado aqui;
         // o card cai nos ramos de baixo, que já o fecham junto com a ferramenta/fantasma, como sempre fizeram.
@@ -2491,6 +2857,26 @@ export const IlhaRua: React.FC = () => {
       if (event.code === 'Digit1' && !event.ctrlKey && !event.altKey) irParaOlharRef.current('primeira')
       if (event.code === 'Digit2' && !event.ctrlKey && !event.altKey) irParaOlharRef.current('terceira')
       if (event.code === 'Digit3' && !event.ctrlKey && !event.altKey) irParaOlharRef.current('imperio')
+      if (!alvoTecla.ehCampoDeTexto && !event.ctrlKey && !event.altKey) {
+        if (
+          event.code === 'KeyX' &&
+          !event.repeat &&
+          PARTIDA.combate.arsenalAtivo &&
+          sim.current.olhar !== 'imperio' &&
+          !sim.current.semCorpo &&
+          !sim.current.posse
+        ) {
+          const armaAtual = armaValida(sim.current.armaAtiva ?? 'carabina')
+          selecionarArmaRef.current(proximaArma(armaAtual, 1))
+          return
+        }
+        if ((event.code === 'ShiftLeft' || event.code === 'ShiftRight') && adsAtivoRef.current) {
+          if (!folegoPresoRef.current) {
+            folegoPresoRef.current = true
+            setFolegoPreso(true)
+          }
+        }
+      }
       if (!alvoTecla.ehCampoDeTexto && !event.repeat && !event.ctrlKey && !event.altKey) {
         if (event.code === 'KeyH') {
           if (sim.current.posse) {
@@ -2615,6 +3001,12 @@ export const IlhaRua: React.FC = () => {
       }
       if (event.code === 'KeyZ') keys.current.girarEsq = false
       if (event.code === 'KeyE' || event.code === 'KeyC') keys.current.girarDir = false
+      if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
+        if (folegoPresoRef.current) {
+          folegoPresoRef.current = false
+          setFolegoPreso(false)
+        }
+      }
     }
     const moverManche = (clientX: number, clientY: number) => {
       const origem = stickOrigem.current
@@ -2712,8 +3104,9 @@ export const IlhaRua: React.FC = () => {
         return
       }
       if ((sim.current.semCorpo && !sim.current.posse) || sim.current.olhar === 'imperio') return
+      const sensFov = escalarSensibilidadePorFov(fovAtualRef.current)
       if (document.pointerLockElement && event.pointerType !== 'touch') {
-        sim.current = mira(sim.current, event.movementX * 0.003, -event.movementY * 0.003)
+        sim.current = mira(sim.current, event.movementX * 0.003 * sensFov, -event.movementY * 0.003 * sensFov)
         return
       }
       if (lookPonteiro.current !== null && event.pointerId !== lookPonteiro.current) return
@@ -2722,7 +3115,7 @@ export const IlhaRua: React.FC = () => {
       const dx = event.clientX - drag.x
       const dy = event.clientY - drag.y
       lookDrag.current = { x: event.clientX, y: event.clientY }
-      sim.current = mira(sim.current, dx * 0.005, -dy * 0.004)
+      sim.current = mira(sim.current, dx * 0.005 * sensFov, -dy * 0.004 * sensFov)
     }
     const stopLook = (event: PointerEvent) => {
       if (stickPonteiro.current === event.pointerId) soltarManche()
@@ -2931,6 +3324,13 @@ export const IlhaRua: React.FC = () => {
       segurandoTiro.current = false
       tiroPonteiro.current = null
       blocoPonteiro.current = null
+      adsAtivoRef.current = false
+      setAdsAtivo(false)
+      folegoPresoRef.current = false
+      setFolegoPreso(false)
+      sniperCorredorAtivoRef.current = false
+      corredorSniperRef.current = []
+      setCorredorSniper([])
       stickEl.current?.classList.remove('ativo')
       if (knobEl.current) knobEl.current.style.transform = 'translate(0px, 0px)'
       document.exitPointerLock?.()
@@ -3511,6 +3911,16 @@ export const IlhaRua: React.FC = () => {
     ? hud.obras.find((obra) => obra.id === painelObraId)
     : undefined
   const tatico = (hud.semCorpo && !hud.posse) || hud.olhar === 'imperio' || Boolean(ressurreicaoAtiva)
+  const armaAtualHud: TipoArma =
+    PARTIDA.combate.arsenalAtivo && !hud.posse ? armaValida(hud.armaAtiva ?? 'carabina') : 'carabina'
+  const emLunetaSniperHud =
+    adsAtivo &&
+    PARTIDA.combate.arsenalAtivo &&
+    !tatico &&
+    !derrotado &&
+    !hud.posse &&
+    !hud.semCorpo &&
+    armaAtualHud === 'sniper'
   const heroiSelecionavel = heroiEscolhido && !hud.semCorpo
   const temSelecaoAtiva = tatico && !derrotado && (heroiSelecionavel || selectedVivas.length > 0)
   const textoSelecao =
@@ -3802,16 +4212,32 @@ export const IlhaRua: React.FC = () => {
         cursorBordaRef.current = null
       }}
       onWheel={(event) => {
-        if (!(sim.current.olhar === 'imperio' && !sim.current.posse) || modalOpen.current) return
+        if (modalOpen.current) return
         const target = event.target as HTMLElement | null
         if (target?.closest('.ilha-painel-obra, .ilha-modal, .ilha-modal-ressurreicao, .ilha-caderno')) return
-        cam.current = aplicarZoomCameraImperio(cam.current, event.deltaY)
+        if (sim.current.olhar === 'imperio' && !sim.current.posse) {
+          cam.current = aplicarZoomCameraImperio(cam.current, event.deltaY)
+          return
+        }
+        if (PARTIDA.combate.arsenalAtivo && !sim.current.posse && !sim.current.semCorpo) {
+          const armaAtual = armaValida(sim.current.armaAtiva ?? 'carabina')
+          if (armaAtual === 'sniper' && adsAtivoRef.current) {
+            const delta = event.deltaY < 0 ? 1 : -1
+            const proxZoom = Math.max(0, Math.min(2, zoomIndiceRef.current + delta)) as 0 | 1 | 2
+            if (proxZoom !== zoomIndiceRef.current) {
+              alterarAds(true, proxZoom)
+              tocarSomTrocaArma()
+            }
+          } else {
+            selecionarArma(proximaArma(armaAtual, event.deltaY > 0 ? 1 : -1))
+          }
+        }
       }}
       onPointerDown={(event) => {
         const target = event.target as HTMLElement
         if (
           target.closest(
-            'button, .ilha-modal, .ilha-modal-ressurreicao, .ilha-banner-ressurreicao, .ilha-herois-barra, .ilha-posse-banner, .ilha-caderno, .ilha-confirmar-card, .ilha-acoes-campo, .ilha-olhar, .ilha-barra, .ilha-minimapa, .ilha-base, .ilha-construcoes, .ilha-ferramentas, .ilha-barra-contextual, .ilha-painel-obra, .ilha-army',
+            'button, .ilha-modal, .ilha-modal-ressurreicao, .ilha-banner-ressurreicao, .ilha-herois-barra, .ilha-posse-banner, .ilha-caderno, .ilha-confirmar-card, .ilha-acoes-campo, .ilha-olhar, .ilha-barra, .ilha-minimapa, .ilha-base, .ilha-construcoes, .ilha-ferramentas, .ilha-barra-contextual, .ilha-painel-obra, .ilha-arsenal-barra, .ilha-army',
           )
         )
           return
@@ -3928,10 +4354,17 @@ export const IlhaRua: React.FC = () => {
           }
           return
         }
+        if (event.button === 2 && !sim.current.derrota && !sim.current.posse && !sim.current.semCorpo && PARTIDA.combate.arsenalAtivo) {
+          event.preventDefault()
+          desbloquearAudioCombate()
+          alterarAds(!adsAtivoRef.current)
+          if (!ponteiroDaObra) pedirLock(event.currentTarget.querySelector('canvas'))
+          return
+        }
         if (event.button === 0 && !sim.current.derrota && !ponteiroDaObra) {
           segurandoTiro.current = true
           tiroPonteiro.current = event.pointerId
-          publicar(atirar(sim.current))
+          executarDisparoJogador()
         }
         lookDrag.current = { x: event.clientX, y: event.clientY }
         lookPonteiro.current = event.pointerId
@@ -4022,6 +4455,27 @@ export const IlhaRua: React.FC = () => {
             setPower(`Linha erguida: ${plano.celulas.length} blocos de ${SPEC_BLOCO_MATERIAL[mat].nome}`)
           }}
           onMiraAlvo={setMiraAlvo}
+          adsAtivoRef={adsAtivoRef}
+          zoomIndiceRef={zoomIndiceRef}
+          folegoPresoRef={folegoPresoRef}
+          folegoRatioRef={folegoRatioRef}
+          fovAtualRef={fovAtualRef}
+          raioCameraRef={raioCameraRef}
+          sniperCorredorAtivoRef={sniperCorredorAtivoRef}
+          corredorSniperRef={corredorSniperRef}
+          sniperAdsAtivo={
+            adsAtivo &&
+            PARTIDA.combate.arsenalAtivo &&
+            !tatico &&
+            !hud.posse &&
+            !hud.semCorpo &&
+            armaValida(hud.armaAtiva ?? 'carabina') === 'sniper'
+          }
+          corredorSniper={corredorSniper}
+          onCorredorSniperChange={setCorredorSniper}
+          onMiraDetalhada={setMiraDetalhada}
+          onNovosEventosCombate={processarNovosEventosCombate}
+          onFolegoHud={setFolegoRatio}
           onPedirSubsolo={() => {
             if (!modoBlocoRef.current && !modoLinhaRef.current && !modoConsagrarRef.current) setIntencao('subsolo')
           }}
@@ -4089,12 +4543,14 @@ export const IlhaRua: React.FC = () => {
               gravarContaV1(ativaHud.desafio, errosAltar, tempoTotalMs)
               setPower(textoGanho)
             }
-            const tiro =
-              segurandoTiro.current && state.olhar !== 'imperio' && !state.semCorpo && !state.derrota && state.heroi.shootCooldown <= 0
-                ? atirar(state)
-                : state
-            if (tiro !== state) {
-              publicar(tiro)
+            if (
+              segurandoTiro.current &&
+              state.olhar !== 'imperio' &&
+              (!state.semCorpo || Boolean(state.posse)) &&
+              !state.derrota &&
+              state.heroi.shootCooldown <= 0
+            ) {
+              executarDisparoJogador()
             } else {
               sincronizarHud(state)
             }
@@ -4462,7 +4918,97 @@ export const IlhaRua: React.FC = () => {
         <div className="ilha-compass" data-testid="ilha-bussola">
           {tatico ? bussolaImperio : compassLetter(hud.heroi.yaw)}
         </div>
-        {!tatico && <div className={miraAlvo ? 'ilha-mira alvo' : 'ilha-mira'} data-testid="ilha-mira" />}
+        <FeedCombateHud itens={feedCombate} />
+        <LunetaSniperOverlay
+          ativa={emLunetaSniperHud}
+          rotuloZoom={rotuloZoomDaArma('sniper', true, zoomIndice)}
+          mira={miraDetalhada}
+          cenaI={atlasRef.current.cenaI}
+          cenaJ={atlasRef.current.cenaJ}
+          folegoPreso={folegoPreso}
+          folegoRatio={folegoRatio}
+        />
+        {!tatico && !emLunetaSniperHud && (
+          <div
+            className={[
+              'ilha-mira',
+              miraDetalhada.estado === 'critico' ? 'critico' : miraAlvo ? 'alvo' : '',
+              armaAtualHud === 'escopeta' ? 'escopeta' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            data-testid="ilha-mira"
+          />
+        )}
+        {!tatico && hitmarker && (
+          <div
+            key={hitmarker.seq}
+            className={hitmarker.tipo === 'critico' ? 'ilha-hitmarker critico' : 'ilha-hitmarker'}
+            data-testid="ilha-hitmarker"
+          />
+        )}
+        {!tatico && popupsDano.length > 0 && (
+          <div className="ilha-popups-dano" aria-hidden="true">
+            {popupsDano.map((p) => (
+              <span
+                key={p.id}
+                className={p.critico ? 'ilha-popup-dano critico' : 'ilha-popup-dano'}
+                style={{ transform: `translate(${p.dx}px, ${p.dy}px)` }}
+              >
+                {p.texto}
+              </span>
+            ))}
+          </div>
+        )}
+        {!tatico && !derrotado && !hud.posse && !hud.semCorpo && PARTIDA.combate.arsenalAtivo && (
+          <div className="ilha-arsenal-barra" data-testid="ilha-arsenal-barra" role="group" aria-label="Arsenal de combate">
+            {ORDEM_ARMAS.map((armaId) => (
+              <button
+                key={armaId}
+                type="button"
+                className={armaAtualHud === armaId ? 'ilha-arsenal-btn ativo' : 'ilha-arsenal-btn'}
+                data-testid={`ilha-arma-${armaId}`}
+                title={`${SPEC_ARMA[armaId].nomePt} (X ou roda do mouse)`}
+                onClick={() => selecionarArma(armaId)}
+              >
+                {SPEC_ARMA[armaId].nomePt}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={adsAtivo ? 'ilha-arsenal-btn luneta ativo' : 'ilha-arsenal-btn luneta'}
+              data-testid="ilha-btn-ads"
+              title="Alternar Mira / Luneta (Botão Direito)"
+              onClick={() => {
+                desbloquearAudioCombate()
+                alterarAds(!adsAtivoRef.current)
+              }}
+            >
+              {armaAtualHud === 'sniper'
+                ? adsAtivo
+                  ? `Luneta ${rotuloZoomDaArma('sniper', true, zoomIndice)}`
+                  : 'Luneta'
+                : adsAtivo
+                  ? 'Mira ON'
+                  : 'Mira'}
+            </button>
+            {emLunetaSniperHud && (
+              <button
+                type="button"
+                className="ilha-arsenal-btn zoom"
+                data-testid="ilha-btn-zoom-sniper"
+                title="Alternar ampliação da luneta (3× / 6× / 10×)"
+                onClick={() => {
+                  const prox = ((zoomIndiceRef.current + 1) % 3) as 0 | 1 | 2
+                  alterarAds(true, prox)
+                  tocarSomTrocaArma()
+                }}
+              >
+                {rotuloZoomDaArma('sniper', true, ((zoomIndice + 1) % 3) as 0 | 1 | 2)} ▸
+              </button>
+            )}
+          </div>
+        )}
         {!tatico && !derrotado && (
           <div className="ilha-acoes-campo" data-testid="ilha-acoes-campo">
             {(temMinaPronta || noSubsoloHud) && (
@@ -5054,7 +5600,7 @@ export const IlhaRua: React.FC = () => {
                 }
                 segurandoTiro.current = true
                 tiroPonteiro.current = event.pointerId
-                publicar(atirar(sim.current))
+                executarDisparoJogador()
               }}
               onPointerUp={(event) => {
                 if (tiroPonteiro.current === event.pointerId) {
@@ -5076,7 +5622,7 @@ export const IlhaRua: React.FC = () => {
                   aplicarEdicaoVoxelRef.current()
                   return
                 }
-                publicar(atirar(sim.current))
+                executarDisparoJogador()
               }}
             >
               {modoBloco === 'adicionar' ? 'Pôr' : modoBloco === 'remover' ? 'Tirar' : 'Atirar'}

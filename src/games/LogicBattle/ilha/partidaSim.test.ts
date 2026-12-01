@@ -2765,10 +2765,19 @@ function vigiaDeVerdade() {
     const comAtacarObra = contarTiros(heroiNoCorpo(olharCorpo, { tipo: 'atacarObra', obraId: 999, rota: null }), 20)
     assert(comAtacarObra === baseSemOrdem, `A5: no corpo (${olharCorpo}) uma ordem de atacarObra esquecida não dobra os tiros (${comAtacarObra} vs ${baseSemOrdem})`)
   }
-  // No império a ordem de atacar É executada por seguirOrdemHeroi, e a vigia só roda sem ordem: continua <= 1 tiro por passo.
-  const noImperioAtacando = contarTiros(
+  // No império a ordem de atacar É executada por seguirOrdemHeroi com dano padrão reduzido (01/12/2026, pedido do usuário:
+  // «na visão de império os usuários atirem automático no inimigo, com um dano padrão e baixo de acerto»), mantendo o mesmo ritmo de recarga.
+  const danoImperioPorTiro = 12 * PARTIDA.combate.fatorDanoImperio
+  const contarTirosComDano = (estadoInicial: PartidaState, passos: number, danoPorTiro: number): number => {
+    let s = estadoInicial
+    const hpAntes = 400
+    for (let i = 0; i < passos; i++) s = stepPartida(s, INPUT_PARADO, PARTIDA.dtMax)
+    return Math.round((hpAntes - (s.unidades.find((u) => u.id === 801)?.hp ?? hpAntes)) / danoPorTiro)
+  }
+  const noImperioAtacando = contarTirosComDano(
     { ...heroiNoCorpo('primeira', { tipo: 'atacar', alvoId: 801, rota: null }), olhar: 'imperio' },
     20,
+    danoImperioPorTiro,
   )
   assert(noImperioAtacando === baseSemOrdem, `A5: no império, atacando, os tiros seguem o ritmo da recarga (${noImperioAtacando} vs ${baseSemOrdem})`)
 

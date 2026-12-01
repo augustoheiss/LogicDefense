@@ -14,6 +14,8 @@ export interface AtmosferaBiomaProps {
   readonly spec: SpecQualidadeGrafica
   readonly focoX: number
   readonly focoZ: number
+  /** Quando `true` (luneta Sniper ativa), estende o fog atmosférico para revelar até 2 minimapas adiante. */
+  readonly sniperAdsAtivo?: boolean
 }
 
 export const AtmosferaBioma: React.FC<AtmosferaBiomaProps> = ({
@@ -22,6 +24,7 @@ export const AtmosferaBioma: React.FC<AtmosferaBiomaProps> = ({
   spec,
   focoX,
   focoZ,
+  sniperAdsAtivo = false,
 }) => {
   const cat = BIOMA_VISUAL_CATALOG[bioma]
   const dirLightRef = useRef<DirectionalLight>(null)
@@ -102,8 +105,18 @@ export const AtmosferaBioma: React.FC<AtmosferaBiomaProps> = ({
     void camera
   })
 
-  const fogNear = olhar === 'imperio' ? cat.fogNearImperio : cat.fogNearCorpo
-  const fogFar = olhar === 'imperio' ? cat.fogFarImperio : cat.fogFarCorpo
+  const fogNear =
+    sniperAdsAtivo && olhar !== 'imperio'
+      ? 185
+      : olhar === 'imperio'
+        ? cat.fogNearImperio
+        : cat.fogNearCorpo
+  const fogFar =
+    sniperAdsAtivo && olhar !== 'imperio'
+      ? 480
+      : olhar === 'imperio'
+        ? cat.fogFarImperio
+        : cat.fogFarCorpo
   const shadowSize = spec.sombrasAtivas ? spec.shadowMapSize : 512
 
   // FOG E FUNDO NA CENA (24/11/2026). Medindo a cena viva, `scene.fog` e `scene.background` eram `null`: o `<fog attach="fog">` e o `<color attach="background">` abaixo são anexados ao PAI
@@ -124,7 +137,7 @@ export const AtmosferaBioma: React.FC<AtmosferaBiomaProps> = ({
     <>
       {spec.ceuProcedural && (
         <mesh raycast={semRaycast} material={skyMaterial}>
-          <sphereGeometry args={[210, 20, 12]} />
+          <sphereGeometry args={[620, 20, 12]} />
         </mesh>
       )}
       <hemisphereLight args={[cat.luzCeu, cat.luzChao, cat.intensidadeHemisf]} />
