@@ -4,9 +4,34 @@ import { biomaDoQuadrado, corDoChaoBioma } from '../biomaRecursos'
 import { PARTIDA } from '../partidaPolicies'
 import { semRaycast } from '../raycastCena'
 import { alturaDeBaseDoMundo } from '../relevo/geradorRelevo'
+import { fatorDeReflexo } from '../visual/ceuEIbl'
 import type { QualidadeEfetiva } from '../visual/qualidadeGrafica'
 import { Y_SOLO_VISUAL } from '../visual/suporteFundacao'
 import { type AlvoCorredorSniper, LADO_QUADRADO, MEIA_QUADRADO } from './corredorSniper'
+
+const MAX_CACHE_MALHAS_SNIPER = 8
+const cacheMalhasSniper = new Map<string, BufferGeometry>()
+
+function obterMalhaCoarseLru(i: number, j: number, passo: number): BufferGeometry {
+  const chave = `${i},${j}:${passo}`
+  const existente = cacheMalhasSniper.get(chave)
+  if (existente) {
+    // Atualiza ordem LRU
+    cacheMalhasSniper.delete(chave)
+    cacheMalhasSniper.set(chave, existente)
+    return existente
+  }
+  const nova = construirMalhaCoarse(i, j, passo)
+  cacheMalhasSniper.set(chave, nova)
+  if (cacheMalhasSniper.size > MAX_CACHE_MALHAS_SNIPER) {
+    const maisAntiga = cacheMalhasSniper.keys().next().value
+    if (maisAntiga !== undefined) {
+      cacheMalhasSniper.get(maisAntiga)?.dispose()
+      cacheMalhasSniper.delete(maisAntiga)
+    }
+  }
+  return nova
+}
 
 export interface TerrenoCorredorSniperProps {
   readonly ativo: boolean
@@ -60,17 +85,17 @@ const MalhaQuadradoRemoto: React.FC<{
   readonly offsetZ: number
   readonly passo: number
 }> = ({ i, j, offsetX, offsetZ, passo }) => {
-  const geo = useMemo(() => construirMalhaCoarse(i, j, passo), [i, j, passo])
+  const geo = useMemo(() => obterMalhaCoarseLru(i, j, passo), [i, j, passo])
   const mat = useMemo(() => {
     const bioma = biomaDoQuadrado(i, j)
     return new MeshStandardMaterial({
       color: corDoChaoBioma(bioma),
       roughness: 0.94,
       metalness: 0.02,
+      envMapIntensity: fatorDeReflexo(0.02, 0.94),
     })
   }, [i, j])
 
-  useEffect(() => () => geo.dispose(), [geo])
   useEffect(() => () => mat.dispose(), [mat])
 
   return (

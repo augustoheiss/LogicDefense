@@ -50,9 +50,12 @@ export const AguaBiomaShader: React.FC<AguaBiomaShaderProps> = ({
       },
       vertexShader: `
         varying vec2 vUv;
+        varying vec3 vWorldPos;
         void main() {
           vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
         }
       `,
       fragmentShader: `
@@ -63,25 +66,34 @@ export const AguaBiomaShader: React.FC<AguaBiomaShaderProps> = ({
         uniform float uCongelada;
         uniform float uEmissiva;
         varying vec2 vUv;
+        varying vec3 vWorldPos;
         void main() {
           vec2 p = (vUv - 0.5) * 2.0;
           float r = length(p);
           float onda1 = sin(p.x * 11.0 + uTime * 2.1 + p.y * 5.0) * 0.5 + 0.5;
           float onda2 = cos(p.y * 13.0 - uTime * 1.7 + p.x * 4.0) * 0.5 + 0.5;
-          float ond = (onda1 + onda2) * 0.5;
-          vec3 cor = mix(uFunda, uRasa, clamp(r * 0.85 + ond * 0.18, 0.0, 1.0));
-          float borda = smoothstep(0.76, 0.98, r + (ond - 0.5) * 0.07);
-          cor = mix(cor, uEspuma, borda * (uCongelada > 0.5 ? 0.65 : 0.48));
+          float onda3 = sin((p.x - p.y) * 18.0 + uTime * 2.9) * 0.5 + 0.5;
+          float ond = onda1 * 0.45 + onda2 * 0.35 + onda3 * 0.2;
+          // Profundidade radial com absorção estilo Beer-Lambert simplificado
+          float prof = clamp(1.0 - r * 0.92, 0.0, 1.0);
+          vec3 cor = mix(uRasa, uFunda, smoothstep(0.05, 0.85, prof) + (ond - 0.5) * 0.12);
+          // Espuma animada na margem
+          float borda = smoothstep(0.74, 0.98, r + (ond - 0.5) * 0.09);
+          cor = mix(cor, uEspuma, borda * (uCongelada > 0.5 ? 0.68 : 0.56));
+          // Reflexo Fresnel + brilho especular de Sol/Lua na água
+          vec3 viewDir = normalize(cameraPosition - vWorldPos);
+          vec3 normOnda = normalize(vec3((onda1 - 0.5) * 0.14, 1.0, (onda2 - 0.5) * 0.14));
+          float fresnel = pow(1.0 - max(dot(normOnda, viewDir), 0.0), 3.0);
           if (uCongelada > 0.5) {
-            float brilhoGelo = smoothstep(0.65, 0.95, onda1 * onda2);
-            cor += vec3(0.25, 0.35, 0.45) * brilhoGelo;
+            float brilhoGelo = smoothstep(0.62, 0.95, onda1 * onda2);
+            cor += vec3(0.28, 0.40, 0.52) * (brilhoGelo + fresnel * 0.45);
           } else if (uEmissiva > 0.5) {
-            cor += uEspuma * (0.25 + 0.25 * ond);
+            cor += uEspuma * (0.28 + 0.28 * ond);
           } else {
-            float reflexo = smoothstep(0.78, 0.98, ond);
-            cor += vec3(0.22, 0.28, 0.32) * reflexo;
+            float glitter = pow(smoothstep(0.68, 0.99, ond), 3.0);
+            cor += vec3(0.32, 0.42, 0.52) * fresnel * 0.55 + vec3(0.55, 0.62, 0.72) * glitter * 0.42;
           }
-          float alpha = uCongelada > 0.5 ? 0.88 : (uEmissiva > 0.5 ? 0.92 : 0.78);
+          float alpha = uCongelada > 0.5 ? 0.9 : (uEmissiva > 0.5 ? 0.94 : mix(0.68, 0.88, prof + fresnel * 0.3));
           gl_FragColor = vec4(cor, alpha);
         }
       `,

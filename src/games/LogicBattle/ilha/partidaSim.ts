@@ -68,6 +68,16 @@ import {
   registrarEventoCombate,
 } from './combate/eventosCombate'
 import {
+  ehCriaturaSelvagem,
+  passoFaunaNoturna,
+  recompensaAbateSelvagem,
+  SPEC_CRIATURA_SELVAGEM,
+} from './combate/faunaNoturna'
+import {
+  pontoIluminadoPorVarredura,
+  type VarreduraAtiva,
+} from './combate/habilidadesHeroi'
+import {
   alturaBaseAtorNoMundo,
   alturaOlhoAtorNoMundo,
   avaliarImpactoAnatomicoObra,
@@ -352,6 +362,11 @@ export interface PartidaState {
   /** Estado da mira fina (ADS / Luneta Sniper) sincronizado com `NevoaPintada` e `AtmosferaBioma`. */
   sniperAdsAtivo?: boolean
   sniperZoomIndice?: number
+  /** Relógio determinístico de spawn da fauna selvagem noturna (V4). */
+  relogioFaunaNoturna?: number
+  /** Habilidade tática Varredura / Sinalizador (V5). */
+  varreduraCooldown?: number
+  varreduraAtiva?: VarreduraAtiva | null
 }
 
 /**
@@ -451,6 +466,7 @@ export const CELULAS_DO_DISCO: readonly { x: number; z: number; i: number }[] = 
  */
 function raioDaObra(obra: Obra): number {
   if (obraEmConstrucao(obra)) return PARTIDA.visao.obra
+  if (obra.tipo === 'fogueira') return 16
   return obra.tipo === 'torre' ? alcanceDaTorre(obra) : PARTIDA.visao.obra
 }
 
@@ -538,6 +554,7 @@ export function visaoLivreNoEstado(
 }
 
 function dentroDaUniao(state: PartidaState, x: number, z: number): boolean {
+  if (pontoIluminadoPorVarredura(state, x, z)) return true
   const campo = campoRelevoAtivo(state)
   if (
     !state.semCorpo &&
@@ -993,7 +1010,7 @@ export function avaliarEstadoMira(
     if (res.distT < melhorT) {
       melhorT = res.distT
       melhorZona = res.zona
-      nomeAlvo = u.papel === 'dragao' ? 'Dragão' : u.papel === 'sitiante' ? 'Sitiante' : 'Inimigo'
+      nomeAlvo = rotuloDeUnidade(u)
     }
   }
   for (const o of state.obras) {
@@ -3222,6 +3239,7 @@ function rotuloDeUnidade(unidade: Unidade): string {
   if (unidade.lado === 'aliado') {
     return SPEC_TROPA_ALIADA[unidade.tipoTropa ?? 'soldado'].tituloPt
   }
+  if (ehCriaturaSelvagem(unidade.papel)) return SPEC_CRIATURA_SELVAGEM[unidade.papel].nomePt
   if (unidade.papel === 'dragao') return 'Dragão'
   if (unidade.papel === 'sitiante') return 'Sitiante'
   if (unidade.papel === 'isca') return 'Batedor'
@@ -3721,6 +3739,18 @@ function dispararDoAtor(
           if (unidade.hp > 0 && ferida.hp <= 0) abateu = true
           return ferida
         }),
+      }
+      if (abateu && ehCriaturaSelvagem(alvo.papel)) {
+        const loot = recompensaAbateSelvagem(alvo.papel)
+        proximoEstado = {
+          ...proximoEstado,
+          ouro: proximoEstado.ouro + loot.ouro,
+          madeira: proximoEstado.madeira + loot.madeira,
+          heroi:
+            loot.vida > 0
+              ? { ...proximoEstado.heroi, army: clampVidaPartida(proximoEstado.heroi.army + loot.vida) }
+              : proximoEstado.heroi,
+        }
       }
       if (PARTIDA.combate.vfxAtivo) {
         proximoEstado = registrarEventoCombate(proximoEstado, {
@@ -4623,7 +4653,7 @@ export function danoContatoInimigosNoHeroi(state: PartidaState, dt: number): Par
     (u) =>
       u.lado === 'inimigo' &&
       u.hp > 0 &&
-      (u.papel === 'sitiante' || u.papel === 'dragao') &&
+      (u.papel === 'sitiante' || u.papel === 'dragao' || ehCriaturaSelvagem(u.papel)) &&
       Math.hypot(u.x - state.heroi.x, u.z - state.heroi.z) <= PARTIDA.hitRadius + 0.35,
   )
   if (!agressor) {
@@ -4631,7 +4661,11 @@ export function danoContatoInimigosNoHeroi(state: PartidaState, dt: number): Par
       ? state
       : { ...state, contatoInimigoHeroiCooldown: atualCd }
   }
-  const baseDano = agressor.papel === 'dragao' ? PARTIDA.danoContatoDragaoHeroi : PARTIDA.danoContatoSitianteHeroi
+  const baseDano = ehCriaturaSelvagem(agressor.papel)
+    ? SPEC_CRIATURA_SELVAGEM[agressor.papel].dano
+    : agressor.papel === 'dragao'
+      ? PARTIDA.danoContatoDragaoHeroi
+      : PARTIDA.danoContatoSitianteHeroi
   const danoFinal = aplicarReducaoHeroi(baseDano, state.heroi.classe)
   return {
     ...state,
@@ -4962,9 +4996,12 @@ function passoUnidades(state: PartidaState, dt: number): PartidaState {
       if (id === null) return registrarTrilha(unidade, unidade)
       const alvo = id === -1 ? { x: state.heroi.x, z: state.heroi.z } : candidatos.find((item) => item.id === id)
       if (!alvo) return registrarTrilha(unidade, unidade)
+      const velInimigo = ehCriaturaSelvagem(unidade.papel)
+        ? SPEC_CRIATURA_SELVAGEM[unidade.papel].velocidade
+        : PARTIDA.enemySpeed
       return registrarTrilha(
         unidade,
-        avancarRota(unidade, alvo.x, alvo.z, PARTIDA.enemySpeed, dt, obras, state.tempo, versao, bloqueios, 'vivo', state.lagoas, blocosMapa, campo, state.mapaI, state.mapaJ),
+        avancarRota(unidade, alvo.x, alvo.z, velInimigo, dt, obras, state.tempo, versao, bloqueios, 'vivo', state.lagoas, blocosMapa, campo, state.mapaI, state.mapaJ),
       )
     }
     if (unidade.postura === 'ordens' && unidade.ordem?.tipo === 'mover') {
@@ -5184,12 +5221,22 @@ function passoUnidades(state: PartidaState, dt: number): PartidaState {
     )
   }
 
+  let ouroGanhoFauna = 0
+  let madeiraGanhaFauna = 0
   const fere = (id: number, dano: number): boolean => {
     let abateu = false
     unidades = unidades.map((unidade) => {
       if (unidade.id !== id) return unidade
       const ferida = fereDragaoOuCorpo(unidade, dano, state.tempo)
-      if (unidade.hp > 0 && ferida.hp <= 0) abateu = true
+      if (unidade.hp > 0 && ferida.hp <= 0) {
+        abateu = true
+        if (ehCriaturaSelvagem(unidade.papel)) {
+          const loot = recompensaAbateSelvagem(unidade.papel)
+          ouroGanhoFauna += loot.ouro
+          madeiraGanhaFauna += loot.madeira
+          if (loot.vida > 0) army = clampVidaPartida(army + loot.vida)
+        }
+      }
       return ferida
     })
     return abateu
@@ -5574,6 +5621,8 @@ function passoUnidades(state: PartidaState, dt: number): PartidaState {
     obras,
     unidades,
     blocosMapa,
+    ouro: ouroGanhoFauna > 0 ? state.ouro + ouroGanhoFauna : state.ouro,
+    madeira: madeiraGanhaFauna > 0 ? state.madeira + madeiraGanhaFauna : state.madeira,
     heroi: army === state.heroi.army ? state.heroi : { ...state.heroi, army },
     versaoSolidos: state.versaoSolidos + (morreuSolido || quebrouBlocoMapa ? 1 : 0),
     versaoRecursos: state.versaoRecursos + (quebrouBlocoMapa ? 1 : 0),
@@ -5758,6 +5807,7 @@ function passoCurto(state: PartidaState, input: PartidaInput, dt: number): Parti
   atual = danoHordaNoHeroi(atual)
   atual = danoContatoInimigosNoHeroi(atual, dt)
   atual = passoOnda(atual, dt)
+  atual = passoFaunaNoturna(atual, dt)
 
   const serrarias = atual.obras.filter(
     (o) => nossa(o) && o.tipo === 'serraria' && o.hp > 0 && !obraEmConstrucao(o),
@@ -5768,9 +5818,14 @@ function passoCurto(state: PartidaState, input: PartidaInput, dt: number): Parti
   const eco = passoRecursosNaturais(atual.recursos, serrarias, minas, atual.relogioExtracao, dt, atual.restoExtracao)
 
   const tempoNovo = atual.tempo + dt
+  const cdVarredura = atual.varreduraCooldown ? Math.max(0, atual.varreduraCooldown - dt) : 0
+  const varreduraVigente =
+    atual.varreduraAtiva && tempoNovo < atual.varreduraAtiva.expiraEm ? atual.varreduraAtiva : null
   atual = {
     ...atual,
     tempo: tempoNovo,
+    varreduraCooldown: cdVarredura > 0 ? cdVarredura : undefined,
+    varreduraAtiva: varreduraVigente,
     recursos: eco.recursos,
     madeira: atual.madeira + eco.ganhoMadeira,
     ouro: atual.ouro + eco.ganhoOuro,

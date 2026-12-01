@@ -18,6 +18,7 @@ import { anisotropiaEfetiva } from './decisaoPosProcessamento'
 import { configEfeitosAmbiente } from './efeitosAmbiente'
 import { EfeitosDeJogo } from './EfeitosDeJogo'
 import { HorizonteRelevo } from './HorizonteRelevo'
+import { LuzesNoturnasCena } from './LuzesNoturnasCena'
 import { NuvensBioma } from './NuvensBioma'
 import { ParticulasBioma } from './ParticulasBioma'
 import { PassarosBioma } from './PassarosBioma'
@@ -279,6 +280,8 @@ export const CenaBiomaVisual: React.FC<CenaBiomaVisualProps> = ({
         focoX={focoX}
         focoZ={focoZ}
         sniperAdsAtivo={sniperAdsAtivo}
+        tempoPartida={state.tempo}
+        tensaoCeu={state.derrota ? 1 : state.heroi.army <= 0 ? 0.7 : 0}
       />
       <TerrenoBiomaCena
         bioma={state.bioma}
@@ -375,6 +378,9 @@ export const CenaBiomaVisual: React.FC<CenaBiomaVisualProps> = ({
           campo={chaoDaMalhaDaCena}
           velocidadeTempo={efeitosConfig.velocidadeTempo}
         />
+      )}
+      {!noSubsolo && (
+        <LuzesNoturnasCena state={state} campo={chaoDaMalhaDaCena} spec={spec} />
       )}
       {efeitosConfig.respostas && (
         <EfeitosDeJogo

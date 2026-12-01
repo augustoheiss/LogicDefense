@@ -60,6 +60,7 @@ import {
 import type { CampoRelevo } from './relevo/campoRelevo'
 import type { ChaoDaMalha } from './relevo/chaoDaMalha'
 import { cameraDoImperio, desnivelDoAtor, posicaoDaCamera1p, posicaoDaCamera3p } from './relevo/alturaDoAtor'
+import { resolverCamera3pOts } from './relevo/springArm3p'
 import { desnivelDoChao } from './relevo/alturaVisual'
 import { chaoDaMalha } from './relevo/chaoDaMalha'
 import { passoDaMalha } from './relevo/geometriaDoTerreno'
@@ -154,7 +155,20 @@ import {
 } from './atlas'
 import { AlvosDistantesCena } from './combate/AlvosDistantesCena'
 import { ArmaHeroiCena } from './combate/ArmaHeroiCena'
-import { desbloquearAudioCombate, tocarSomTrocaArma } from './combate/audioCombate'
+import {
+  desbloquearAudioCombate,
+  tocarSomAlertaAtaque,
+  tocarSomAmanhecer,
+  tocarSomAnoitecer,
+  tocarSomTrocaArma,
+  tocarSomVarredura,
+} from './combate/audioCombate'
+import { ativarVarreduraTatica, podeUsarVarredura } from './combate/habilidadesHeroi'
+import { BestiarioModal } from './visual/BestiarioModal'
+import { estadoDiaNoite, type FaseDiaNoite } from './visual/cicloDiaNoite'
+import { CriaturasSelvagensCena } from './visual/CriaturasSelvagensCena'
+import { Heroi3DCena } from './visual/Heroi3DCena'
+import { spritePorRotulo } from './visual/spritesBestiario'
 import { BarrasVidaCena } from './combate/BarrasVidaCena'
 import {
   armaValida,
@@ -464,31 +478,7 @@ function siglaDoBioma(bioma: string): string {
 }
 
 function tocarBipAlertaAtaque() {
-  try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!AudioCtx) return
-    const ctx = new AudioCtx()
-    if (ctx.state === 'suspended') {
-      void ctx.close()
-      return
-    }
-    const osc = ctx.createOscillator()
-    const ganho = ctx.createGain()
-    osc.type = 'triangle'
-    osc.frequency.setValueAtTime(520, ctx.currentTime)
-    osc.frequency.exponentialRampToValueAtTime(780, ctx.currentTime + 0.09)
-    ganho.gain.setValueAtTime(0.05, ctx.currentTime)
-    ganho.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14)
-    osc.connect(ganho)
-    ganho.connect(ctx.destination)
-    osc.start()
-    osc.stop(ctx.currentTime + 0.15)
-    osc.onended = () => {
-      void ctx.close()
-    }
-  } catch {
-    // Áudio bloqueado em headless ou sem suporte: ignora silenciosamente.
-  }
+  tocarSomAlertaAtaque()
 }
 
 type Controle = {
@@ -570,8 +560,11 @@ function Cena(props: {
   onMiraDetalhada: (mira: ResultadoMiraAtlas) => void
   onNovosEventosCombate: (eventos: readonly EventoCombate[]) => void
   onFolegoHud: (ratio: number) => void
+  ladoOmbroRef: React.MutableRefObject<1 | -1>
 }) {
   const avatar = useRef<Group>(null)
+  const opacidadeHeroiRef = useRef(1)
+  const heroiAndandoRef = useRef(false)
   const dirCameraTmp = useRef(new Vector3())
   const ultimaAssinaturaCorredor = useRef('')
   const ultimoCheckMiraMs = useRef(0)
@@ -1118,6 +1111,12 @@ function Cena(props: {
     // O RELEVO NO ATOR (F2, Task 5 + 7): o campo vem da REF `ultimoCampoDoRelevo`, escrita SÓ no bloco da chave acima. Com a chave desligada ela é `undefined` e todo desnível abaixo é +0 exato (I1).
     // É REF e é lida AQUI porque o ator ANDA: o ESTADO `campoDoRelevo` fica velho dentro do `useFrame`.
     const campoDoAtor = ultimoChaoDaMalha.current
+    heroiAndandoRef.current = Boolean(
+      keys.forward || keys.back || keys.strafe !== 0 || (keys.eixoX ?? 0) !== 0 || (keys.eixoY ?? 0) !== 0,
+    )
+    if (olharDesenho !== 'terceira' || Boolean(state.posse)) {
+      opacidadeHeroiRef.current = 1
+    }
     if (avatar.current) {
       avatar.current.position.set(state.heroi.x, 0.9 + state.heroi.y + desnivelDoAtor(campoDoAtor, state.heroi.x, state.heroi.z, state.heroi.y), state.heroi.z)
       yawDoHeroi(avatar.current, { yaw: state.heroi.yaw })
@@ -1127,7 +1126,8 @@ function Cena(props: {
         state.heroi.army > 0 &&
         (Boolean(state.posse) ||
           olharDesenho === 'imperio' ||
-          (olharDesenho === 'terceira' && distanciaTerceira(state.heroi.pitch) > 2.2))
+          (olharDesenho === 'terceira' &&
+            (PARTIDA.camera3pOts ? opacidadeHeroiRef.current > 0.01 : distanciaTerceira(state.heroi.pitch) > 2.2)))
     }
     if (flash.current) {
       flash.current.visible = !state.posse && state.heroi.army > 0 && state.heroi.shootCooldown > PARTIDA.shootCooldown * 0.55
@@ -1231,7 +1231,23 @@ function Cena(props: {
       camera.lookAt(vista.alvo.x, vista.alvo.y, vista.alvo.z)
     } else {
       const dist = distanciaTerceira(pitch, confinado)
-      const vista = posicaoDaCamera3p(campoDoAtor, { x: atorX, y: atorY, z: atorZ }, olhar, yaw, dist)
+      let vista = posicaoDaCamera3p(campoDoAtor, { x: atorX, y: atorY, z: atorZ }, olhar, yaw, dist)
+      if (PARTIDA.camera3pOts) {
+        const ots = resolverCamera3pOts(vista, {
+          campo: campoDoAtor,
+          ator: { x: atorX, y: atorY, z: atorZ },
+          olhar,
+          yaw,
+          distBase: dist,
+          ladoOmbro: props.ladoOmbroRef.current,
+          adsAtivo: props.adsAtivoRef.current && !state.posse,
+          obras: state.obras,
+        })
+        vista = ots.vista
+        opacidadeHeroiRef.current = ots.opacidadeAvatar
+      } else {
+        opacidadeHeroiRef.current = 1
+      }
       camera.position.set(vista.pos.x, vista.pos.y, vista.pos.z)
       camera.lookAt(vista.alvo.x, vista.alvo.y, vista.alvo.z)
     }
@@ -1683,50 +1699,63 @@ function Cena(props: {
           <circleGeometry args={[0.48, 16]} />
           <meshBasicMaterial color="#090d16" transparent opacity={0.28} depthWrite={false} />
         </mesh>
-        <mesh position={[0, -1.16, 0]} raycast={raycastCondicional(Boolean(props.modoBloco))}>
-          <boxGeometry args={[0.52, 0.38, 0.34]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.85} />
-        </mesh>
-        <mesh position={[0, -0.58, 0]} raycast={raycastCondicional(Boolean(props.modoBloco))}>
-          <boxGeometry args={[0.7, 0.82, 0.48]} />
-          <meshStandardMaterial color={corpoHeroiCor(heroiAtivoClasse)} roughness={0.65} />
-        </mesh>
-        <mesh position={[0, 0.06, 0]} raycast={raycastCondicional(Boolean(props.modoBloco))}>
-          <sphereGeometry args={[0.26, 12, 12]} />
-          <meshStandardMaterial color={detalheHeroiCor(heroiAtivoClasse)} roughness={0.5} />
-        </mesh>
-        {heroiAtivoClasse === 'tanque' && (
-          <mesh position={[-0.45, -0.55, 0.14]} raycast={semRaycast}>
-            <boxGeometry args={[0.14, 0.9, 0.56]} />
-            <meshStandardMaterial color="#cbd5e1" metalness={0.65} roughness={0.35} />
-          </mesh>
-        )}
-        {heroiAtivoClasse === 'construtor' && (
-          <mesh position={[0.42, -0.45, 0.16]} raycast={semRaycast}>
-            <boxGeometry args={[0.22, 0.24, 0.34]} />
-            <meshStandardMaterial color="#fbbf24" metalness={0.5} roughness={0.35} />
-          </mesh>
-        )}
-        {heroiAtivoClasse !== 'construtor' && PARTIDA.combate.arsenalAtivo && (() => {
-          const arma3p = armaValida(props.sim.current.armaAtiva ?? 'carabina')
-          const comp = arma3p === 'sniper' ? 1.02 : arma3p === 'escopeta' ? 0.64 : 0.74
-          const raio = arma3p === 'escopeta' ? 0.052 : arma3p === 'sniper' ? 0.032 : 0.04
-          const corArma = arma3p === 'sniper' ? '#0f172a' : arma3p === 'escopeta' ? '#78350f' : '#334155'
-          return (
-            <group position={[0.38, -0.52, 0.34]} raycast={semRaycast}>
-              <mesh position={[0, 0, comp * 0.35]} rotation={[Math.PI / 2, 0, 0]} raycast={semRaycast}>
-                <cylinderGeometry args={[raio, raio, comp, 6]} />
-                <meshStandardMaterial color={corArma} metalness={0.7} roughness={0.3} />
+        {PARTIDA.modelosEstilizados ? (
+          <Heroi3DCena
+            classe={heroiAtivoClasse}
+            armaAtiva={armaValida(props.sim.current.armaAtiva ?? 'carabina')}
+            modoBloco={Boolean(props.modoBloco)}
+            sombrasAtivas={visualPbr && props.specQualidade.sombrasAtivas}
+            emMovimentoRef={heroiAndandoRef}
+            opacidadeRef={opacidadeHeroiRef}
+          />
+        ) : (
+          <>
+            <mesh position={[0, -1.16, 0]} raycast={raycastCondicional(Boolean(props.modoBloco))}>
+              <boxGeometry args={[0.52, 0.38, 0.34]} />
+              <meshStandardMaterial color="#1e293b" roughness={0.85} />
+            </mesh>
+            <mesh position={[0, -0.58, 0]} raycast={raycastCondicional(Boolean(props.modoBloco))}>
+              <boxGeometry args={[0.7, 0.82, 0.48]} />
+              <meshStandardMaterial color={corpoHeroiCor(heroiAtivoClasse)} roughness={0.65} />
+            </mesh>
+            <mesh position={[0, 0.06, 0]} raycast={raycastCondicional(Boolean(props.modoBloco))}>
+              <sphereGeometry args={[0.26, 12, 12]} />
+              <meshStandardMaterial color={detalheHeroiCor(heroiAtivoClasse)} roughness={0.5} />
+            </mesh>
+            {heroiAtivoClasse === 'tanque' && (
+              <mesh position={[-0.45, -0.55, 0.14]} raycast={semRaycast}>
+                <boxGeometry args={[0.14, 0.9, 0.56]} />
+                <meshStandardMaterial color="#cbd5e1" metalness={0.65} roughness={0.35} />
               </mesh>
-              {arma3p === 'sniper' && (
-                <mesh position={[0, 0.075, 0.16]} rotation={[Math.PI / 2, 0, 0]} raycast={semRaycast}>
-                  <cylinderGeometry args={[0.026, 0.026, 0.3, 6]} />
-                  <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={0.6} />
-                </mesh>
-              )}
-            </group>
-          )
-        })()}
+            )}
+            {heroiAtivoClasse === 'construtor' && (
+              <mesh position={[0.42, -0.45, 0.16]} raycast={semRaycast}>
+                <boxGeometry args={[0.22, 0.24, 0.34]} />
+                <meshStandardMaterial color="#fbbf24" metalness={0.5} roughness={0.35} />
+              </mesh>
+            )}
+            {heroiAtivoClasse !== 'construtor' && PARTIDA.combate.arsenalAtivo && (() => {
+              const arma3p = armaValida(props.sim.current.armaAtiva ?? 'carabina')
+              const comp = arma3p === 'sniper' ? 1.02 : arma3p === 'escopeta' ? 0.64 : 0.74
+              const raio = arma3p === 'escopeta' ? 0.052 : arma3p === 'sniper' ? 0.032 : 0.04
+              const corArma = arma3p === 'sniper' ? '#0f172a' : arma3p === 'escopeta' ? '#78350f' : '#334155'
+              return (
+                <group position={[0.38, -0.52, 0.34]} raycast={semRaycast}>
+                  <mesh position={[0, 0, comp * 0.35]} rotation={[Math.PI / 2, 0, 0]} raycast={semRaycast}>
+                    <cylinderGeometry args={[raio, raio, comp, 6]} />
+                    <meshStandardMaterial color={corArma} metalness={0.7} roughness={0.3} />
+                  </mesh>
+                  {arma3p === 'sniper' && (
+                    <mesh position={[0, 0.075, 0.16]} rotation={[Math.PI / 2, 0, 0]} raycast={semRaycast}>
+                      <cylinderGeometry args={[0.026, 0.026, 0.3, 6]} />
+                      <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={0.6} />
+                    </mesh>
+                  )}
+                </group>
+              )
+            })()}
+          </>
+        )}
         <mesh ref={flash} position={[0, -0.45, 0.95]} visible={false}>
           <boxGeometry args={[0.12, 0.12, 0.45]} />
           <meshStandardMaterial color="#facc15" emissive="#facc15" emissiveIntensity={1.4} />
@@ -1749,29 +1778,41 @@ function Cena(props: {
             props.onSelecionarHeroiSecundario(hSec.id)
           }}
         >
-          <mesh position={[0, -1.16, 0]}>
-            <boxGeometry args={[0.52, 0.38, 0.34]} />
-            <meshStandardMaterial color="#1e293b" roughness={0.85} />
-          </mesh>
-          <mesh position={[0, -0.58, 0]}>
-            <boxGeometry args={[0.7, 0.82, 0.48]} />
-            <meshStandardMaterial color={corpoHeroiCor(hSec.classe)} roughness={0.6} />
-          </mesh>
-          <mesh position={[0, 0.06, 0]}>
-            <sphereGeometry args={[0.26, 12, 12]} />
-            <meshStandardMaterial color={detalheHeroiCor(hSec.classe)} roughness={0.45} />
-          </mesh>
-          {hSec.classe === 'tanque' && (
-            <mesh position={[-0.45, -0.55, 0.14]} raycast={semRaycast}>
-              <boxGeometry args={[0.14, 0.9, 0.56]} />
-              <meshStandardMaterial color="#cbd5e1" metalness={0.65} roughness={0.35} />
-            </mesh>
-          )}
-          {hSec.classe === 'construtor' && (
-            <mesh position={[0.42, -0.45, 0.16]} raycast={semRaycast}>
-              <boxGeometry args={[0.22, 0.24, 0.34]} />
-              <meshStandardMaterial color="#fbbf24" metalness={0.5} roughness={0.35} />
-            </mesh>
+          {PARTIDA.modelosEstilizados ? (
+            <Heroi3DCena
+              classe={hSec.classe}
+              armaAtiva="carabina"
+              modoBloco={Boolean(props.modoBloco)}
+              sombrasAtivas={visualPbr && props.specQualidade.sombrasAtivas}
+              ehSecundario
+            />
+          ) : (
+            <>
+              <mesh position={[0, -1.16, 0]}>
+                <boxGeometry args={[0.52, 0.38, 0.34]} />
+                <meshStandardMaterial color="#1e293b" roughness={0.85} />
+              </mesh>
+              <mesh position={[0, -0.58, 0]}>
+                <boxGeometry args={[0.7, 0.82, 0.48]} />
+                <meshStandardMaterial color={corpoHeroiCor(hSec.classe)} roughness={0.6} />
+              </mesh>
+              <mesh position={[0, 0.06, 0]}>
+                <sphereGeometry args={[0.26, 12, 12]} />
+                <meshStandardMaterial color={detalheHeroiCor(hSec.classe)} roughness={0.45} />
+              </mesh>
+              {hSec.classe === 'tanque' && (
+                <mesh position={[-0.45, -0.55, 0.14]} raycast={semRaycast}>
+                  <boxGeometry args={[0.14, 0.9, 0.56]} />
+                  <meshStandardMaterial color="#cbd5e1" metalness={0.65} roughness={0.35} />
+                </mesh>
+              )}
+              {hSec.classe === 'construtor' && (
+                <mesh position={[0.42, -0.45, 0.16]} raycast={semRaycast}>
+                  <boxGeometry args={[0.22, 0.24, 0.34]} />
+                  <meshStandardMaterial color="#fbbf24" metalness={0.5} roughness={0.35} />
+                </mesh>
+              )}
+            </>
           )}
         </group>
       ))}
@@ -1895,6 +1936,14 @@ function Cena(props: {
           (props.selectedIds.some((id) => props.sim.current.unidades.some((u) => u.id === id && u.lado === 'aliado' && u.hp > 0)) ||
             (props.heroiEscolhido && !props.sim.current.semCorpo))
         }
+        onUnit={props.onUnit}
+      />
+      <CriaturasSelvagensCena
+        sim={props.sim}
+        unidades={props.sim.current.unidades}
+        campoRef={ultimoChaoDaMalha}
+        sombrasAtivas={visualPbr && props.specQualidade.sombrasAtivas}
+        modoBloco={Boolean(props.modoBloco)}
         onUnit={props.onUnit}
       />
       <ProjeteisCena
@@ -2158,6 +2207,14 @@ export const IlhaRua: React.FC = () => {
     Array<{ id: number; texto: string; critico: boolean; dx: number; dy: number }>
   >([])
   const [feedCombate, setFeedCombate] = useState<ItemFeedCombate[]>([])
+  const [bestiarioAberto, setBestiarioAberto] = useState(false)
+  const bestiarioAbertoRef = useRef(false)
+  bestiarioAbertoRef.current = bestiarioAberto
+  const ladoOmbroRef = useRef<1 | -1>(1)
+  const [ladoOmbroHud, setLadoOmbroHud] = useState<1 | -1>(1)
+  const ultimaFaseDiaRef = useRef<FaseDiaNoite | null>(null)
+  const acionarVarreduraRef = useRef<() => void>(() => {})
+  const selecionarTodoExercitoRef = useRef<() => void>(() => {})
   const seqPopupRef = useRef(0)
   const alterarAdsRef = useRef<(ativo: boolean, zoom?: 0 | 1 | 2) => void>(() => {})
   const selecionarArmaRef = useRef<(arma: TipoArma) => void>(() => {})
@@ -2590,6 +2647,7 @@ export const IlhaRua: React.FC = () => {
           critico: ev.critico,
           aliado: ev.lado === 'aliado',
           criadoEmMs: agoraMs,
+          spriteAlvo: spritePorRotulo(alvo),
         })
       }
     }
@@ -2768,6 +2826,10 @@ export const IlhaRua: React.FC = () => {
       // O Esc é do jogo, EXCETO com o foco num campo de texto ou num controle que trata o próprio Esc (selo de vida: ele fecha a PRÓPRIA legenda).
       // Este handler é de CAPTURA na window e roda antes do onKeyDown do React: sem esta consulta o card/painel fechava por baixo da legenda.
       if (event.code === 'Escape' && jogoTomaEscape(alvoDoTeclado(event.target))) {
+        if (bestiarioAbertoRef.current) {
+          setBestiarioAberto(false)
+          return
+        }
         if (adsAtivoRef.current) {
           alterarAdsRef.current(false)
           return
@@ -2957,6 +3019,28 @@ export const IlhaRua: React.FC = () => {
         }
         if (event.code === 'KeyF') {
           irParaPingAtaqueRef.current()
+          return
+        }
+        if (event.code === 'KeyB') {
+          event.preventDefault()
+          document.exitPointerLock?.()
+          setBestiarioAberto((aberto) => !aberto)
+          return
+        }
+        if (event.code === 'F2' && taticoAtual) {
+          event.preventDefault()
+          selecionarTodoExercitoRef.current()
+          return
+        }
+        if (event.code === 'KeyV' && !taticoAtual && !sim.current.posse && PARTIDA.camera3pOts) {
+          const proxLado: 1 | -1 = ladoOmbroRef.current === 1 ? -1 : 1
+          ladoOmbroRef.current = proxLado
+          setLadoOmbroHud(proxLado)
+          setPower(proxLado === 1 ? 'Câmera 3P: ombro direito (V)' : 'Câmera 3P: ombro esquerdo (V)')
+          return
+        }
+        if (event.code === 'KeyR' && !taticoAtual && !sim.current.semCorpo) {
+          acionarVarreduraRef.current()
           return
         }
       }
@@ -3958,6 +4042,7 @@ export const IlhaRua: React.FC = () => {
     if (
       acao === 'nucleo' ||
       acao === 'torre' ||
+      acao === 'fogueira' ||
       acao === 'portao' ||
       acao === 'quartel' ||
       acao === 'britador' ||
@@ -4201,6 +4286,50 @@ export const IlhaRua: React.FC = () => {
   }
   evoluirPainelRef.current = evoluirDoPainel
   confirmarRef.current = confirmarIntencao
+
+  const acionarVarredura = () => {
+    desbloquearAudioCombate()
+    if (!podeUsarVarredura(sim.current)) {
+      const falta = Math.ceil(sim.current.varreduraCooldown ?? 0)
+      setPower(`Varredura recarregando (${falta}s)`)
+      return
+    }
+    const prox = ativarVarreduraTatica(sim.current)
+    publicar(prox)
+    tocarSomVarredura()
+    setPower('📡 Varredura Tática: névoa revelada em 26 m por 8s!')
+  }
+  acionarVarreduraRef.current = acionarVarredura
+
+  const selecionarTodoExercito = () => {
+    const todas = sim.current.unidades
+      .filter((u) => u.lado === 'aliado' && u.hp > 0)
+      .map((u) => u.id)
+    definirSelecao(todas)
+    if (todas.length > 0) {
+      setHeroiEscolhido(false)
+      setFerramenta(`Exército completo (${todas.length})`)
+      setPower(`F2: ${todas.length} tropa(s) aliada(s) selecionada(s)`)
+    } else {
+      setPower('F2: nenhuma tropa aliada viva neste mapa')
+    }
+  }
+  selecionarTodoExercitoRef.current = selecionarTodoExercito
+
+  const cicloDiaHud = estadoDiaNoite(hud.bioma, hud.tempo)
+  useEffect(() => {
+    if (!PARTIDA.diaNoite.ativo) return
+    const anterior = ultimaFaseDiaRef.current
+    ultimaFaseDiaRef.current = cicloDiaHud.fase
+    if (anterior === null || anterior === cicloDiaHud.fase) return
+    if (cicloDiaHud.fase === 'noite') {
+      tocarSomAnoitecer()
+      setPower(`🌙 Noite ${cicloDiaHud.numeroDia} caiu! Fogueiras protegem contra a fauna selvagem.`)
+    } else if (cicloDiaHud.fase === 'amanhecer') {
+      tocarSomAmanhecer()
+      setPower(`🌅 Amanhecer do Dia ${cicloDiaHud.numeroDia}! O sol dispersa as feras noturnas.`)
+    }
+  }, [cicloDiaHud.fase, cicloDiaHud.numeroDia])
 
   const temMinaPronta = hud.obras.some(
     (obra) => obra.lado !== 'inimigo' && obra.tipo === 'mina' && obra.hp > 0 && !obraEmConstrucao(obra),
@@ -4487,6 +4616,7 @@ export const IlhaRua: React.FC = () => {
           onMiraDetalhada={setMiraDetalhada}
           onNovosEventosCombate={processarNovosEventosCombate}
           onFolegoHud={setFolegoRatio}
+          ladoOmbroRef={ladoOmbroRef}
           onPedirSubsolo={() => {
             if (!modoBlocoRef.current && !modoLinhaRef.current && !modoConsagrarRef.current) setIntencao('subsolo')
           }}
@@ -4929,6 +5059,32 @@ export const IlhaRua: React.FC = () => {
         <div className="ilha-compass" data-testid="ilha-bussola">
           {tatico ? bussolaImperio : compassLetter(hud.heroi.yaw)}
         </div>
+        {PARTIDA.diaNoite.ativo && (() => {
+          const rotuloFase =
+            cicloDiaHud.fase === 'noite'
+              ? 'Noite'
+              : cicloDiaHud.fase === 'entardecer'
+                ? 'Entardecer'
+                : cicloDiaHud.fase === 'amanhecer'
+                  ? 'Amanhecer'
+                  : 'Dia'
+          return (
+            <div
+              className={`ilha-relogio-dia fase-${cicloDiaHud.fase}`}
+              data-testid="ilha-relogio-dia"
+              aria-label={`Ciclo ${rotuloFase} Dia ${cicloDiaHud.numeroDia} ${cicloDiaHud.horaTexto}`}
+            >
+              {cicloDiaHud.fase === 'noite'
+                ? '🌙'
+                : cicloDiaHud.fase === 'entardecer'
+                  ? '🌅'
+                  : cicloDiaHud.fase === 'amanhecer'
+                    ? '🌄'
+                    : '☀️'}{' '}
+              {rotuloFase} {cicloDiaHud.numeroDia} · {cicloDiaHud.horaTexto}
+            </div>
+          )
+        })()}
         <FeedCombateHud itens={feedCombate} />
         <LunetaSniperOverlay
           ativa={emLunetaSniperHud}
@@ -5032,6 +5188,40 @@ export const IlhaRua: React.FC = () => {
                 {rotuloZoomDaArma('sniper', true, ((zoomIndice + 1) % 3) as 0 | 1 | 2)} ▸
               </button>
             )}
+            {hud.olhar === 'terceira' && PARTIDA.camera3pOts && (
+              <button
+                type="button"
+                className="ilha-arsenal-btn"
+                data-testid="ilha-btn-ombro"
+                title="Trocar ombro da câmera 3ª pessoa (V)"
+                onClick={(event) => {
+                  const proxLado: 1 | -1 = ladoOmbroRef.current === 1 ? -1 : 1
+                  ladoOmbroRef.current = proxLado
+                  setLadoOmbroHud(proxLado)
+                  event.currentTarget.blur()
+                  if (!celular && event.detail > 0) {
+                    pedirLock(shellRef.current?.querySelector('canvas') ?? null)
+                  }
+                }}
+              >
+                {ladoOmbroHud === 1 ? 'Ombro D (V)' : 'Ombro E (V)'}
+              </button>
+            )}
+            <button
+              type="button"
+              className={(hud.varreduraCooldown ?? 0) > 0 ? 'ilha-arsenal-btn' : 'ilha-arsenal-btn luneta'}
+              data-testid="ilha-btn-varredura"
+              title="Varredura Tática: revela 26 m de névoa e fauna noturna por 8s (R)"
+              onClick={(event) => {
+                acionarVarredura()
+                event.currentTarget.blur()
+                if (!celular && event.detail > 0) {
+                  pedirLock(shellRef.current?.querySelector('canvas') ?? null)
+                }
+              }}
+            >
+              {(hud.varreduraCooldown ?? 0) > 0 ? `Varredura ${Math.ceil(hud.varreduraCooldown ?? 0)}s` : '📡 Varredura (R)'}
+            </button>
           </div>
         )}
         {!tatico && !derrotado && (
@@ -5225,7 +5415,7 @@ export const IlhaRua: React.FC = () => {
               </div>
               {ctxHud.mostrarConstrucao && (
                 <div className="ilha-ctx-acoes" data-testid="ilha-ctx-construcao">
-                  {(['nucleo', 'torre', 'portao', 'quartel', 'britador', 'serraria', 'mina'] as const).map((id) => (
+                  {(['nucleo', 'torre', 'fogueira', 'portao', 'quartel', 'britador', 'serraria', 'mina'] as const).map((id) => (
                     <button
                       key={id}
                       type="button"
@@ -5655,6 +5845,18 @@ export const IlhaRua: React.FC = () => {
           </>
         )}
         <div className="ilha-conta-atalhos">
+          <button
+            type="button"
+            className="ilha-abrir-caderno"
+            data-testid="ilha-abrir-bestiario"
+            title="Abrir Bestiário de Sprites e Pontos Fracos 5× (B)"
+            onClick={() => {
+              document.exitPointerLock?.()
+              setBestiarioAberto((aberto) => !aberto)
+            }}
+          >
+            Bestiário<span className="ilha-atalho-tecla"> (B)</span>
+          </button>
           <button
             type="button"
             className="ilha-abrir-caderno"
@@ -6424,6 +6626,7 @@ export const IlhaRua: React.FC = () => {
           }
         />
       )}
+      <BestiarioModal aberto={bestiarioAberto} onFechar={() => setBestiarioAberto(false)} />
       {telaEstudo === 'caderno' && (
         <CadernoEstudoOverlay
           estadoEstudo={estadoEstudo}

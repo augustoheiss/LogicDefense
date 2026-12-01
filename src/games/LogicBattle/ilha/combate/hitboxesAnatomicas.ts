@@ -239,6 +239,76 @@ export function avaliarImpactoAnatomicoUnidade(
     return null
   }
 
+  // Fauna noturna selvagem (V4): olhos/cabeça HDR = 'cabeca' (5×), corpo = 'torso'
+  if (alvo.papel === 'aranha_gigante') {
+    const yaw = alvo.yaw ?? 0
+    const fx = Math.sin(yaw)
+    const fz = Math.cos(yaw)
+    const tOlhos = intersecarRaioEsfera(
+      raio,
+      { x: alvo.x + fx * 0.48, y: baseY + 0.5, z: alvo.z + fz * 0.48 },
+      0.32,
+    )
+    const tCorpo = intersecarRaioEsfera(
+      raio,
+      { x: alvo.x - fx * 0.3, y: baseY + 0.48, z: alvo.z - fz * 0.3 },
+      0.6,
+    )
+    if (tOlhos <= alcanceMax && tOlhos <= tCorpo + 0.2) {
+      return { zona: 'cabeca', distT: tOlhos, pontoImpacto: pontoEm(tOlhos) }
+    }
+    if (tCorpo <= alcanceMax) {
+      return { zona: 'torso', distT: tCorpo, pontoImpacto: pontoEm(tCorpo) }
+    }
+    return null
+  }
+
+  if (alvo.papel === 'lobo_sombrio') {
+    const yaw = alvo.yaw ?? 0
+    const fx = Math.sin(yaw)
+    const fz = Math.cos(yaw)
+    const tCabeca = intersecarRaioEsfera(
+      raio,
+      { x: alvo.x + fx * 0.52, y: baseY + 0.58, z: alvo.z + fz * 0.52 },
+      0.29,
+    )
+    const tCorpo = intersecarRaioEsfera(
+      raio,
+      { x: alvo.x, y: baseY + 0.44, z: alvo.z },
+      0.5,
+    )
+    if (tCabeca <= alcanceMax && tCabeca <= tCorpo + 0.18) {
+      return { zona: 'cabeca', distT: tCabeca, pontoImpacto: pontoEm(tCabeca) }
+    }
+    if (tCorpo <= alcanceMax) {
+      return { zona: 'torso', distT: tCorpo, pontoImpacto: pontoEm(tCorpo) }
+    }
+    return null
+  }
+
+  if (alvo.papel === 'urso_alfa') {
+    const yaw = alvo.yaw ?? 0
+    const fx = Math.sin(yaw)
+    const fz = Math.cos(yaw)
+    const tCabeca = intersecarRaioEsfera(
+      raio,
+      { x: alvo.x + fx * 0.72, y: baseY + 0.9, z: alvo.z + fz * 0.72 },
+      0.38,
+    )
+    const tCorpo = intersecarRaioEsfera(
+      raio,
+      { x: alvo.x, y: baseY + 0.68, z: alvo.z },
+      0.74,
+    )
+    if (tCabeca <= alcanceMax && tCabeca <= tCorpo + 0.2) {
+      return { zona: 'cabeca', distT: tCabeca, pontoImpacto: pontoEm(tCabeca) }
+    }
+    if (tCorpo <= alcanceMax) {
+      return { zona: 'torso', distT: tCorpo, pontoImpacto: pontoEm(tCorpo) }
+    }
+    return null
+  }
+
   // Unidades humanoides: Cabeça/Elmo (esfera), Torso (cilindro), Botas/Pernas (cilindro)
   const raioXZ = Math.max(sx, sz)
   const centroCabeca: Ponto3D = { x: alvo.x, y: baseY + 0.95 * sy, z: alvo.z }

@@ -14,6 +14,7 @@ import {
   RingGeometry,
   SphereGeometry,
 } from 'three'
+import { ehCriaturaSelvagem } from './combate/faunaNoturna'
 import { haloDoInimigo, RAIO_DO_HALO } from './haloInimigo'
 import { PARTIDA } from './partidaPolicies'
 import { desnivelDoAtor } from './relevo/alturaDoAtor'
@@ -22,6 +23,11 @@ import type { ChaoDoDesenho } from './relevo/alturaVisual'
 import type { PartidaState, Unidade } from './partidaSim'
 import { inimigoVisivel } from './partidaSim'
 import { raycastCondicional, semRaycast } from './raycastCena'
+import { fatorDeReflexo } from './visual/ceuEIbl'
+import {
+  criarPacoteGeosPersonagem,
+  descartarPacoteGeosPersonagem,
+} from './visual/geometriasPersonagem'
 import { perfilVisualDaUnidade, type PerfilVisualUnidade } from './visual/perfilUnidadeVisual'
 import { Y_SOLO_VISUAL } from './visual/suporteFundacao'
 
@@ -66,33 +72,40 @@ export const TropasCena: React.FC<TropasCenaProps> = ({
   haloAtivo = false,
   onUnit,
 }) => {
+  const pacoteEstilizado = useMemo(() => criarPacoteGeosPersonagem(), [])
+  useEffect(() => () => descartarPacoteGeosPersonagem(pacoteEstilizado), [pacoteEstilizado])
+
   const geos = useMemo(
     () => ({
       sombraContato: new CircleGeometry(0.46, 14),
-      botas: new BoxGeometry(0.34, 0.28, 0.28),
-      torso: new BoxGeometry(0.44, 0.54, 0.3),
-      cabeca: new SphereGeometry(0.17, 10, 8),
-      elmo: new BoxGeometry(0.37, 0.18, 0.37),
-      escudo: new BoxGeometry(0.09, 0.44, 0.32),
-      arma: new BoxGeometry(0.08, 0.68, 0.08),
+      botas: PARTIDA.modelosEstilizados ? pacoteEstilizado.perna : new BoxGeometry(0.34, 0.28, 0.28),
+      torso: PARTIDA.modelosEstilizados ? pacoteEstilizado.torso : new BoxGeometry(0.44, 0.54, 0.3),
+      cabeca: PARTIDA.modelosEstilizados ? pacoteEstilizado.cabeca : new SphereGeometry(0.17, 10, 8),
+      elmo: PARTIDA.modelosEstilizados ? pacoteEstilizado.elmo : new BoxGeometry(0.37, 0.18, 0.37),
+      escudo: PARTIDA.modelosEstilizados ? pacoteEstilizado.escudoCurvo : new BoxGeometry(0.09, 0.44, 0.32),
+      arma: PARTIDA.modelosEstilizados ? pacoteEstilizado.espada : new BoxGeometry(0.08, 0.68, 0.08),
       anelSel: new RingGeometry(0.44, 0.62, 18),
       hitbox: new CylinderGeometry(0.48, 0.48, 1.8, 10),
-      chifre: new ConeGeometry(0.055, 0.24, 5),
+      chifre: PARTIDA.modelosEstilizados ? pacoteEstilizado.dragaoChifre : new ConeGeometry(0.055, 0.24, 5),
       visorOlhos: new BoxGeometry(0.24, 0.06, 0.08),
-      dragaoCorpo: new BoxGeometry(1.1, 0.72, 1.35),
-      dragaoFocinho: new BoxGeometry(0.62, 0.42, 0.7),
+      dragaoCorpo: PARTIDA.modelosEstilizados ? pacoteEstilizado.dragaoCorpo : new BoxGeometry(1.1, 0.72, 1.35),
+      dragaoFocinho: PARTIDA.modelosEstilizados ? pacoteEstilizado.dragaoFocinho : new BoxGeometry(0.62, 0.42, 0.7),
       dragaoCrista: new ConeGeometry(0.14, 0.36, 4),
-      dragaoAsa: new BoxGeometry(1.15, 0.05, 0.68),
+      dragaoAsa: PARTIDA.modelosEstilizados ? pacoteEstilizado.dragaoAsa : new BoxGeometry(1.15, 0.05, 0.68),
       dragaoGarraAsa: new BoxGeometry(1.22, 0.08, 0.1),
+      dragaoSegmento: PARTIDA.modelosEstilizados ? pacoteEstilizado.dragaoSegmento : new BoxGeometry(0.85, 0.7, 1.05),
     }),
-    [],
+    [pacoteEstilizado],
   )
 
   useEffect(() => {
     return () => {
-      Object.values(geos).forEach((g) => g.dispose())
+      const doPacote = new Set(Object.values(pacoteEstilizado))
+      Object.values(geos).forEach((g) => {
+        if (!doPacote.has(g)) g.dispose()
+      })
     }
-  }, [geos])
+  }, [geos, pacoteEstilizado])
 
   const selectedRef = useRef(new Set(selectedIds))
   selectedRef.current = new Set(selectedIds)
@@ -107,6 +120,7 @@ export const TropasCena: React.FC<TropasCenaProps> = ({
   const perfisRef = useRef<Map<number, PerfilVisualUnidade>>(new Map())
 
   const instBotasRef = useRef<InstancedMesh | null>(null)
+  const instPernaDirRef = useRef<InstancedMesh | null>(null)
   const instTorsoRef = useRef<InstancedMesh | null>(null)
   const instCabecaRef = useRef<InstancedMesh | null>(null)
   const instElmoRef = useRef<InstancedMesh | null>(null)
@@ -123,6 +137,7 @@ export const TropasCena: React.FC<TropasCenaProps> = ({
   useEffect(() => {
     const meshes = [
       instBotasRef.current,
+      instPernaDirRef.current,
       instTorsoRef.current,
       instCabecaRef.current,
       instElmoRef.current,
@@ -154,7 +169,7 @@ export const TropasCena: React.FC<TropasCenaProps> = ({
     let n = 0
     const listaMapeada = instanciaUnidadesRef.current
     for (const unidade of state.unidades) {
-      if (unidade.papel === 'dragao' || unidade.hp <= 0) continue
+      if (unidade.papel === 'dragao' || ehCriaturaSelvagem(unidade.papel) || unidade.hp <= 0) continue
       const possuidaAgora = Boolean(state.posse && state.posse.unidadeId === unidade.id)
       const ocultaPosse = possuidaAgora && olharDesenho === 'primeira'
       if (ocultaPosse) continue
@@ -222,11 +237,23 @@ export const TropasCena: React.FC<TropasCenaProps> = ({
       dummy.updateMatrix()
       instAnelRef.current?.setMatrixAt(n, dummy.matrix)
 
-      // 3. Botas
-      porLocal(0, 0.14, 0)
-      instBotasRef.current?.setMatrixAt(n, dummy.matrix)
+      // 3. Pernas articuladas (esquerda + direita em marcha alternada)
+      const passoPerna = Math.sin(fase) * 0.42
+      if (PARTIDA.modelosEstilizados) {
+        porLocal(-0.095, 0.16, 0, passoPerna)
+        instBotasRef.current?.setMatrixAt(n, dummy.matrix)
+        porLocal(0.095, 0.16, 0, -passoPerna)
+        instPernaDirRef.current?.setMatrixAt(n, dummy.matrix)
+      } else {
+        porLocal(0, 0.14, 0)
+        instBotasRef.current?.setMatrixAt(n, dummy.matrix)
+        dummy.scale.set(0, 0, 0)
+        dummy.updateMatrix()
+        instPernaDirRef.current?.setMatrixAt(n, dummy.matrix)
+      }
       cor.set(unidade.lado === 'aliado' ? '#0f172a' : '#090d16')
       instBotasRef.current?.setColorAt(n, cor)
+      instPernaDirRef.current?.setColorAt(n, cor)
 
       // 4. Torso (diferencia Soldado/Arqueiro/Lanceiro por cor sutil + flash rápido ao sofrer dano)
       porLocal(0, 0.5, golpeAtivo * 0.08, golpeAtivo * 0.14, 0, Math.sin(fase * 0.5) * 0.045, unidade.papel === 'sitiante' ? 1.25 : 1, 1, 1)
@@ -311,6 +338,7 @@ export const TropasCena: React.FC<TropasCenaProps> = ({
       instSombraRef.current,
       instAnelRef.current,
       instBotasRef.current,
+      instPernaDirRef.current,
       instTorsoRef.current,
       instCabecaRef.current,
       instElmoRef.current,
@@ -396,22 +424,25 @@ export const TropasCena: React.FC<TropasCenaProps> = ({
         <meshBasicMaterial color="#facc15" depthWrite={false} />
       </instancedMesh>
       <instancedMesh ref={instBotasRef} args={[geos.botas, undefined, MAX_TROPAS_INSTANCIADAS]} frustumCulled={false} castShadow={sombrasAtivas} raycast={semRaycast}>
-        <meshStandardMaterial color="#ffffff" roughness={0.68} />
+        <meshStandardMaterial color="#ffffff" roughness={0.68} envMapIntensity={fatorDeReflexo(0.1, 0.68)} />
+      </instancedMesh>
+      <instancedMesh ref={instPernaDirRef} args={[geos.botas, undefined, MAX_TROPAS_INSTANCIADAS]} frustumCulled={false} castShadow={sombrasAtivas} raycast={semRaycast}>
+        <meshStandardMaterial color="#ffffff" roughness={0.68} envMapIntensity={fatorDeReflexo(0.1, 0.68)} />
       </instancedMesh>
       <instancedMesh ref={instTorsoRef} args={[geos.torso, undefined, MAX_TROPAS_INSTANCIADAS]} frustumCulled={false} castShadow={sombrasAtivas} raycast={semRaycast}>
-        <meshStandardMaterial color="#ffffff" metalness={0.45} roughness={0.42} />
+        <meshStandardMaterial color="#ffffff" metalness={0.45} roughness={0.42} envMapIntensity={fatorDeReflexo(0.45, 0.42)} />
       </instancedMesh>
       <instancedMesh ref={instCabecaRef} args={[geos.cabeca, undefined, MAX_TROPAS_INSTANCIADAS]} frustumCulled={false} castShadow={sombrasAtivas} raycast={semRaycast}>
-        <meshStandardMaterial color="#ffffff" roughness={0.58} />
+        <meshStandardMaterial color="#ffffff" roughness={0.58} envMapIntensity={fatorDeReflexo(0.05, 0.58)} />
       </instancedMesh>
       <instancedMesh ref={instElmoRef} args={[geos.elmo, undefined, MAX_TROPAS_INSTANCIADAS]} frustumCulled={false} castShadow={sombrasAtivas} raycast={semRaycast}>
-        <meshStandardMaterial color="#ffffff" metalness={0.6} roughness={0.35} />
+        <meshStandardMaterial color="#ffffff" metalness={0.6} roughness={0.35} envMapIntensity={fatorDeReflexo(0.6, 0.35)} />
       </instancedMesh>
       <instancedMesh ref={instEscudoRef} args={[geos.escudo, undefined, MAX_TROPAS_INSTANCIADAS]} frustumCulled={false} raycast={semRaycast}>
-        <meshStandardMaterial color="#ffffff" metalness={0.45} roughness={0.42} />
+        <meshStandardMaterial color="#ffffff" metalness={0.45} roughness={0.42} envMapIntensity={fatorDeReflexo(0.45, 0.42)} />
       </instancedMesh>
       <instancedMesh ref={instArmaRef} args={[geos.arma, undefined, MAX_TROPAS_INSTANCIADAS]} frustumCulled={false} raycast={semRaycast}>
-        <meshStandardMaterial color="#ffffff" metalness={0.78} roughness={0.25} />
+        <meshStandardMaterial color="#ffffff" metalness={0.78} roughness={0.25} envMapIntensity={fatorDeReflexo(0.78, 0.25)} />
       </instancedMesh>
       <instancedMesh
         ref={instHitboxRef}
@@ -531,6 +562,7 @@ export const TropasCena: React.FC<TropasCenaProps> = ({
                 if (node) corposRef.current.set(chave, node)
                 else corposRef.current.delete(chave)
               }}
+              geometry={geos.dragaoSegmento}
               raycast={rayUnidade}
               onClick={(event) => {
                 if (modoBlocoRef.current) return
@@ -538,8 +570,7 @@ export const TropasCena: React.FC<TropasCenaProps> = ({
                 onUnit(unidade.id, unidade.lado, Boolean(event.nativeEvent?.shiftKey))
               }}
             >
-              <boxGeometry args={[0.85, 0.7, 1.05]} />
-              <meshStandardMaterial color="#581c87" metalness={0.45} roughness={0.38} />
+              <meshStandardMaterial color="#581c87" metalness={0.45} roughness={0.38} envMapIntensity={fatorDeReflexo(0.45, 0.38)} />
               <Html center sprite style={{ pointerEvents: 'none' }} zIndexRange={[1, 0]}>
                 <div className="ilha-numero" data-testid={`ilha-dragao-${numero}`}>
                   {numero}

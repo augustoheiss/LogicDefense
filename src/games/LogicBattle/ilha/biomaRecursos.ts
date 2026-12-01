@@ -222,10 +222,11 @@ export function gerarVeiosSubsolo(cx: number, cz: number, startId: number): Recu
 }
 
 export function custoMadeiraObra(
-  tipo: 'nucleo' | 'torre' | 'portao' | 'quartel' | 'britador' | 'serraria' | 'mina',
+  tipo: 'nucleo' | 'torre' | 'fogueira' | 'portao' | 'quartel' | 'britador' | 'serraria' | 'mina',
   qtdMesmoTipo: number,
 ): number {
   if (tipo === 'nucleo') return 0
+  if (tipo === 'fogueira') return qtdMesmoTipo === 0 ? 0 : 1
   if ((tipo === 'torre' || tipo === 'britador') && qtdMesmoTipo === 0) return 0
   if (tipo === 'torre' || tipo === 'portao' || tipo === 'britador' || tipo === 'serraria') return 2
   return 3

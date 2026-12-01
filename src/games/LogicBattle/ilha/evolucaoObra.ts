@@ -132,5 +132,7 @@ export function descricaoDaEvolucao(tipo: PecaId, nivel: number): string | null 
     case 'portao':
     case 'britador':
       return `vida ${mais}`
+    case 'fogueira':
+      return `iluminação noturna reforçada e vida ${mais}`
   }
 }

@@ -88,6 +88,12 @@ jobs:
       - name: Run Deterministic ATS X-Y-Z Math Engine Verification
         run: node scripts/verify_ats_math.js
 
+      - name: Run LogicBattle Core, Combat, Terrain & HUD Contract Tests
+        run: |
+          node scripts/run-combate-test.mjs
+          node scripts/run-ilha-rua-test.mjs
+          node scripts/run-relevo-test.mjs
+
       - name: Build Vite Portal & Prerender 37 Static/Dynamic SEO Shells
         run: npm run build:vite
 

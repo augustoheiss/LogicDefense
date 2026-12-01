@@ -246,14 +246,27 @@ export function posicoesTochasObras(
     const emObra = Boolean(obra.construindoRestante && obra.construindoRestante > 0)
     if (obra.hp <= 0 || emObra) continue
     const ehInimiga = obra.lado === 'inimigo'
-    if (!ehInimiga && obra.nivel < 3) continue
+    const ehFogueira = obra.tipo === 'fogueira'
+    if (!ehInimiga && !ehFogueira && obra.nivel < 3) continue
 
     const pegada = pegadaEfetivaFundacao(obra)
     const desnivel = desnivelDaObraNoChao(obra, campo, lagoas)
+    const faseBase = (obra.id * 1.37) % (Math.PI * 2)
+
+    if (ehFogueira) {
+      out.push({
+        x: pegada.cx,
+        y: Y_SOLO_VISUAL + desnivel + 0.62,
+        z: pegada.cz,
+        fase: faseBase,
+        ehInimiga: false,
+      })
+      continue
+    }
+
     const alturaChama = Y_SOLO_VISUAL + desnivel + Math.min(2.4, Math.max(0.95, pegada.dim[1] * 0.72))
     const dx = Math.max(0.55, pegada.dim[0] * 0.42)
     const dz = Math.max(0.55, pegada.dim[2] * 0.42)
-    const faseBase = (obra.id * 1.37) % (Math.PI * 2)
 
     out.push({
       x: pegada.cx - dx,

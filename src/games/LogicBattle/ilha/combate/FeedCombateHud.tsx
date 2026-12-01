@@ -1,4 +1,5 @@
 import React from 'react'
+import { type IdSpriteBestiario, RetratoSpriteSvg } from '../visual/spritesBestiario'
 
 export interface ItemFeedCombate {
   readonly id: number
@@ -6,6 +7,7 @@ export interface ItemFeedCombate {
   readonly critico: boolean
   readonly aliado: boolean
   readonly criadoEmMs: number
+  readonly spriteAlvo?: IdSpriteBestiario
 }
 
 export interface FeedCombateHudProps {
@@ -13,7 +15,7 @@ export interface FeedCombateHudProps {
 }
 
 /**
- * Feed tático discreto de abates e críticos 5× no canto superior esquerdo (inspirado em 4:09.5–4:26).
+ * Feed tático discreto de abates e críticos 5× no canto superior esquerdo (com mini-sprite do alvo).
  * `pointer-events: none` absoluto: nunca intercepta cliques nem interfere no contrato de HUD.
  */
 export const FeedCombateHud: React.FC<FeedCombateHudProps> = ({ itens }) => {
@@ -31,7 +33,8 @@ export const FeedCombateHud: React.FC<FeedCombateHudProps> = ({ itens }) => {
                 : 'ilha-feed-linha inimigo'
           }
         >
-          {item.texto}
+          {item.spriteAlvo && <RetratoSpriteSvg id={item.spriteAlvo} size={20} />}
+          <span>{item.texto}</span>
         </div>
       ))}
     </div>

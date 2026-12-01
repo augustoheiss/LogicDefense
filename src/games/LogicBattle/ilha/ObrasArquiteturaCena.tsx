@@ -1,7 +1,8 @@
 import type { ThreeEvent } from '@react-three/fiber'
 import React, { useLayoutEffect, useMemo, useRef } from 'react'
-import type { Group, InstancedMesh } from 'three'
+import type { Group, InstancedMesh, Mesh, MeshStandardMaterial } from 'three'
 import { Object3D } from 'three'
+import { fatorDeReflexo } from './visual/ceuEIbl'
 import { centroBlocoMundo, indiceVoxelLocal, type LagoaRasa, VOXEL_NV5 } from './biomaRecursos'
 import {
   BlocoMaterial,
@@ -770,6 +771,56 @@ function SilhuetaPeca({
     )
   }
 
+  if (tipo === 'fogueira') {
+    const pedras = [0, 1, 2, 3, 4, 5, 6, 7]
+    return (
+      <group>
+        {/* Anel de pedras da fogueira de vigília noturna */}
+        {pedras.map((i) => {
+          const ang = (i / pedras.length) * Math.PI * 2
+          return (
+            <mesh
+              key={i}
+              position={[Math.cos(ang) * 0.52, 0.12, Math.sin(ang) * 0.52]}
+              rotation={[0.2 * i, ang, 0.1]}
+              raycast={ray}
+            >
+              <dodecahedronGeometry args={[0.16, 0]} />
+              <meshStandardMaterial color={corBase} {...matProps} />
+            </mesh>
+          )
+        })}
+        {/* Toras cruzadas */}
+        <mesh position={[0, 0.16, 0]} rotation={[0, 0.45, Math.PI / 2]} raycast={ray}>
+          <cylinderGeometry args={[0.075, 0.085, 0.78, 7]} />
+          <meshStandardMaterial color={corDetalhe} {...matProps} />
+        </mesh>
+        <mesh position={[0, 0.18, 0]} rotation={[0, -0.75, Math.PI / 2]} raycast={ray}>
+          <cylinderGeometry args={[0.07, 0.08, 0.74, 7]} />
+          <meshStandardMaterial color={corDetalhe} {...matProps} />
+        </mesh>
+        {/* Braseiro emissivo HDR */}
+        <mesh position={[0, 0.24, 0]} raycast={ray}>
+          <coneGeometry args={[0.28, 0.34, 7]} />
+          <meshStandardMaterial
+            color={corTelhado}
+            emissive="#f97316"
+            emissiveIntensity={1.9}
+            toneMapped={false}
+            {...matProps}
+          />
+        </mesh>
+        {/* Postes rústicos de vigília (nível 2+) */}
+        {nivel >= 2 && (
+          <mesh position={[0.42, 0.65, -0.42]} raycast={ray}>
+            <cylinderGeometry args={[0.045, 0.055, 1.3, 6]} />
+            <meshStandardMaterial color={corDetalhe} {...matProps} />
+          </mesh>
+        )}
+      </group>
+    )
+  }
+
   // mina
   return (
     <group>
@@ -876,6 +927,8 @@ function paletaObra(obra: Obra): { base: string; detalhe: string; telhado: strin
       return { base: '#92400e', detalhe: '#d97706', telhado: '#15803d' }
     case 'mina':
       return { base: '#44403c', detalhe: '#eab308', telhado: '#facc15' }
+    case 'fogueira':
+      return { base: '#78350f', detalhe: '#57534e', telhado: '#f97316' }
   }
 }
 
@@ -891,11 +944,28 @@ export const ObraArquiteturaMesh: React.FC<{
   campo?: ChaoDoDesenho
   /** As lagoas do quadrado (a MESMA lista que a regra e a água desenhada usam): um píer repousa na LÂMINA, não no leito. OPCIONAL: sem ela é o desnível do chão (I1). */
   lagoas?: readonly LagoaRasa[]
-}> = ({ obra, visivel, modoBloco, onPointerDown, onPointerUp, onClick, campo, lagoas }) => {
+}> = ({ obra, visivel, modoBloco, sombrasAtivas = false, onPointerDown, onPointerUp, onClick, campo, lagoas }) => {
+  const grupoObraRef = useRef<Group>(null)
   const ruina = obra.hp <= 0
   const construindo = obraEmConstrucao(obra)
   const temBlocosLivres = Boolean((obra as Obra & { blocosLivres?: readonly BlocoMundo[] }).blocosLivres?.length)
   const usaMalhaBlocos = (Boolean(obra.blocosNv5) || temBlocosLivres) && !ruina && !construindo
+
+  useLayoutEffect(() => {
+    const g = grupoObraRef.current
+    if (!g) return
+    g.traverse((obj) => {
+      const mesh = obj as Mesh
+      if (!mesh.isMesh) return
+      mesh.castShadow = Boolean(sombrasAtivas) && !ruina
+      mesh.receiveShadow = Boolean(sombrasAtivas)
+      const mat = mesh.material as MeshStandardMaterial | undefined
+      if (mat && mat.isMeshStandardMaterial) {
+        mat.envMapIntensity = fatorDeReflexo(mat.metalness ?? 0.08, mat.roughness ?? 0.72)
+      }
+    })
+  }, [sombrasAtivas, ruina, construindo, obra.nivel, obra.tipo, usaMalhaBlocos, visivel])
+
   if (usaMalhaBlocos || !visivel) return null
 
   const dim = DIMENSOES_OBRA[obra.tipo]
@@ -922,6 +992,7 @@ export const ObraArquiteturaMesh: React.FC<{
 
   return (
     <group
+      ref={grupoObraRef}
       position={[obra.x, desnivel, obra.z]}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
