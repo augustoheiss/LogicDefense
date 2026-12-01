@@ -47,6 +47,37 @@ import { Bloqueio, encaixarLivre, encontrarCaminho, Marco } from './caminho'
 import { applyGateWithRemainder } from './armyMath'
 import { aplicarFatorAoBuff, fatorDoBuff } from './buffPorErro'
 import {
+  acertouAutoImperio,
+  danoAutoImperio,
+  pontoDesvioErro,
+} from './combate/autoCombateImperio'
+import {
+  armaValida,
+  danoBaseArmaParaHeroi,
+  fatorFalloffDistancia,
+  multiplicadorDaZona,
+  padraoBalinsArma,
+  SPEC_ARMA,
+  type TipoArma,
+  type ZonaImpacto,
+} from './combate/catalogoArmas'
+import {
+  type EventoCombate,
+  type Ponto3D,
+  podarEventosCombate,
+  registrarEventoCombate,
+} from './combate/eventosCombate'
+import {
+  alturaBaseAtorNoMundo,
+  alturaOlhoAtorNoMundo,
+  avaliarImpactoAnatomicoObra,
+  avaliarImpactoAnatomicoUnidade,
+  desviarDirecao3D,
+  normalizarVetor3,
+  type Raio3D,
+  resolverConvergenciaMira,
+} from './combate/hitboxesAnatomicas'
+import {
   custoUpgradeEra,
   DIMENSOES_OBRA,
   fatorDanoForja,
@@ -189,6 +220,8 @@ export interface Unidade {
   x: number
   z: number
   hp: number
+  /** Vida máxima inicial da unidade para barras de HP contextuais (opcional: fallback em `hp`). */
+  hpMax?: number
   postura: Postura
   posturaBase?: Postura
   ordem: Ordem | null
@@ -198,6 +231,12 @@ export interface Unidade {
   alerta: boolean
   rota?: Rota | null
   trilha?: { x: number; z: number }[]
+  /** Orientação visual em combate (`Math.atan2(dx, dz)`) quando a tropa gira para atirar/golpear. */
+  alvoYaw?: number
+  /** Carimbo `state.tempo` do último golpe/disparo para animação de ataque. */
+  ultimoGolpeEm?: number
+  /** Carimbo `state.tempo` do último dano sofrido para hit-flash. */
+  ultimoDanoEm?: number
 }
 
 export interface Rota {
@@ -305,6 +344,14 @@ export interface PartidaState {
   campoRelevo?: CampoRelevo
   mapaI?: number
   mapaJ?: number
+  /** Barramento imutável de eventos visuais/sonoros de combate (cap 64, TTL 0,45 s). */
+  eventosCombate?: readonly EventoCombate[]
+  seqEventoCombate?: number
+  /** Arma equipada pelo Herói em 1ª/3ª pessoa (`carabina` | `escopeta` | `sniper`). */
+  armaAtiva?: TipoArma
+  /** Estado da mira fina (ADS / Luneta Sniper) sincronizado com `NevoaPintada` e `AtmosferaBioma`. */
+  sniperAdsAtivo?: boolean
+  sniperZoomIndice?: number
 }
 
 /**
@@ -842,16 +889,135 @@ export function alternarSubsolo(state: PartidaState): PartidaState {
 export function definirOlhar(state: PartidaState, olhar: Olhar): PartidaState {
   if (state.semCorpo && olhar !== 'imperio' && !state.posse) return state
   if (olhar === 'imperio' && state.posse) {
-    return { ...state, olhar: 'imperio', posse: null }
+    return { ...state, olhar: 'imperio', posse: null, sniperAdsAtivo: false }
   }
   if (state.posse && (olhar === 'primeira' || olhar === 'terceira')) {
     return { ...state, olhar, posse: { ...state.posse, modo: olhar } }
   }
   if (state.olhar === olhar) return state
+  const limparAds = olhar === 'imperio' ? { sniperAdsAtivo: false } : {}
   // A ordem do herói nasce no império e só lá é executada. Levada para o corpo ficaria presa: bloquearia a vigia
   // (`mover`) ou ficaria obsoleta (`atacar`) até o jogador mexer no WASD (D-B4).
-  if (olhar !== 'imperio' && state.heroiOrdem) return { ...state, olhar, heroiOrdem: null }
-  return { ...state, olhar }
+  if (olhar !== 'imperio' && state.heroiOrdem) return { ...state, ...limparAds, olhar, heroiOrdem: null }
+  return { ...state, ...limparAds, olhar }
+}
+
+export function definirArmaAtiva(state: PartidaState, arma: TipoArma): PartidaState {
+  if (!PARTIDA.combate.arsenalAtivo) return state
+  const valida = armaValida(arma)
+  if ((state.armaAtiva ?? 'carabina') === valida) return state
+  return {
+    ...state,
+    armaAtiva: valida,
+    sniperAdsAtivo: valida === 'sniper' ? state.sniperAdsAtivo : false,
+  }
+}
+
+export function definirSniperAds(state: PartidaState, ativo: boolean, zoomIndice?: number): PartidaState {
+  const proximoIndice =
+    zoomIndice !== undefined && Number.isFinite(zoomIndice)
+      ? Math.max(0, Math.min(SPEC_ARMA.sniper.estagiosFovAds.length - 1, Math.floor(zoomIndice)))
+      : (state.sniperZoomIndice ?? 0)
+  const proxAtivo = Boolean(ativo) && state.olhar !== 'imperio' && !state.semCorpo
+  if (Boolean(state.sniperAdsAtivo) === proxAtivo && (state.sniperZoomIndice ?? 0) === proximoIndice) {
+    return state
+  }
+  return {
+    ...state,
+    sniperAdsAtivo: proxAtivo,
+    sniperZoomIndice: proximoIndice,
+  }
+}
+
+export interface EstadoMiraDetalhado {
+  readonly estado: 'neutro' | 'alvo' | 'critico'
+  readonly zona: ZonaImpacto | null
+  readonly distancia: number | null
+  readonly nomeAlvo?: string
+}
+
+/**
+ * Avalia em tempo real o que está sob a retícula central (em 1ª/3ª pessoa) para colorir a mira
+ * (`neutro` | `alvo` | `critico`) e alimentar o telêmetro da luneta.
+ */
+export function avaliarEstadoMira(
+  state: PartidaState,
+  opcoes?: { readonly raioCamera?: Raio3D; readonly armaOverride?: TipoArma },
+): EstadoMiraDetalhado {
+  if (state.olhar === 'imperio' || (state.semCorpo && !state.posse)) {
+    return { estado: 'neutro', zona: null, distancia: null }
+  }
+  const unidadePossuida = state.posse
+    ? state.unidades.find((u) => u.id === state.posse!.unidadeId && u.lado === 'aliado' && u.hp > 0)
+    : undefined
+  const atorX = unidadePossuida ? unidadePossuida.x : state.heroi.x
+  const atorY = unidadePossuida && state.posse ? state.posse.y : state.heroi.y
+  const atorZ = unidadePossuida ? unidadePossuida.z : state.heroi.z
+  const yaw = unidadePossuida && state.posse ? state.posse.yaw : state.heroi.yaw
+  const pitch = unidadePossuida && state.posse ? state.posse.pitch : state.heroi.pitch
+  const arma = PARTIDA.combate.arsenalAtivo && !unidadePossuida
+    ? armaValida(opcoes?.armaOverride ?? state.armaAtiva ?? 'carabina')
+    : 'carabina'
+  const campo = campoRelevoAtivo(state)
+  const alcanceBase = unidadePossuida
+    ? Math.max(SPEC_TROPA_ALIADA[unidadePossuida.tipoTropa ?? 'soldado'].alcance, 3.2)
+    : arma === 'carabina'
+      ? Math.max(SPEC_ARMA.carabina.alcanceMax, alcanceDoTiro(atorX, atorZ, yaw, state.heroi.classe))
+      : SPEC_ARMA[arma].alcanceMax
+
+  const origemOlho: Ponto3D = {
+    x: atorX,
+    y: alturaOlhoAtorNoMundo(campo, atorX, atorZ, atorY),
+    z: atorZ,
+  }
+  const olhar = vetorDoOlhar(yaw, pitch)
+  const raioTeste: Raio3D = opcoes?.raioCamera
+    ? { origem: opcoes.raioCamera.origem, direcao: normalizarVetor3(opcoes.raioCamera.direcao) ?? olhar }
+    : { origem: origemOlho, direcao: olhar }
+
+  const cota = cotaVisaoHeroiBlocos(atorY)
+  let melhorT = alcanceBase + 4
+  let melhorZona: ZonaImpacto | null = null
+  let nomeAlvo: string | undefined
+
+  for (const u of state.unidades) {
+    if (u.lado !== 'inimigo' || u.hp <= 0 || !inimigoVisivel(state, u)) continue
+    const res = avaliarImpactoAnatomicoUnidade(
+      raioTeste,
+      { ...u, yaw: u.alvoYaw ?? 0, pontosCorpo: pontosDoCorpo(u) },
+      campo,
+      melhorT,
+    )
+    if (!res) continue
+    if (!visaoLivreNoEstado(state, atorX, atorZ, cota, u.x, u.z, 0)) continue
+    if (res.distT < melhorT) {
+      melhorT = res.distT
+      melhorZona = res.zona
+      nomeAlvo = u.papel === 'dragao' ? 'Dragão' : u.papel === 'sitiante' ? 'Sitiante' : 'Inimigo'
+    }
+  }
+  for (const o of state.obras) {
+    if (nossa(o) || o.hp <= 0 || !cobertoAgora(state, o.x, o.z)) continue
+    const res = avaliarImpactoAnatomicoObra(raioTeste, o, campo, melhorT)
+    if (!res) continue
+    if (!visaoLivreNoEstado(state, atorX, atorZ, cota, o.x, o.z, 0)) continue
+    if (res.distT < melhorT) {
+      melhorT = res.distT
+      melhorZona = res.zona
+      nomeAlvo = o.tipo === 'nucleo' ? 'Núcleo Inimigo' : o.tipo === 'torre' ? 'Torre Inimiga' : 'Obra Inimiga'
+    }
+  }
+
+  if (melhorZona !== null) {
+    const crit = melhorZona === 'cabeca' || melhorZona === 'obra_critico'
+    return {
+      estado: crit ? 'critico' : 'alvo',
+      zona: melhorZona,
+      distancia: Math.round(melhorT * 10) / 10,
+      nomeAlvo,
+    }
+  }
+  return { estado: 'neutro', zona: null, distancia: null }
 }
 
 export function mira(state: PartidaState, dYaw: number, dPitch: number): PartidaState {
@@ -2560,6 +2726,81 @@ function passoHeroisECons(state: PartidaState, dt: number): PartidaState {
           },
         }
       }
+    } else if (
+      atualizado.id !== ativoId &&
+      atualizado.vivo &&
+      atualizado.army > 0 &&
+      atualizado.shootCooldown <= 0 &&
+      atualizado.classe !== 'construtor' &&
+      (atualizado.postura ?? 'vigia') !== 'calado'
+    ) {
+      // Heróis secundários de combate (Ataque/Tanque) participam automaticamente do fogo tático
+      const campoSec = campoRelevoAtivo(atual)
+      const specH = SPEC_HEROI[atualizado.classe]
+      const hSecAlt = campoSec ? alturaEm(campoSec, atualizado.x, atualizado.z) + atualizado.y : 0
+      const cotaSec = cotaVisaoHeroiBlocos(atualizado.y)
+      let alvoSec: Unidade | null = null
+      let melhorDistSec = specH.alcance + (campoSec ? 4 : 0)
+      for (const u of atual.unidades) {
+        if (u.lado !== 'inimigo' || u.hp <= 0 || u.papel === 'isca') continue
+        const d = Math.hypot(u.x - atualizado.x, u.z - atualizado.z)
+        const alcEf = campoSec ? alcanceComAltura(specH.alcance, hSecAlt, alturaEm(campoSec, u.x, u.z)) : specH.alcance
+        if (d <= alcEf && d < melhorDistSec && visaoLivreNoEstado(atual, atualizado.x, atualizado.z, cotaSec, u.x, u.z, 0)) {
+          melhorDistSec = d
+          alvoSec = u
+        }
+      }
+      if (alvoSec) {
+        const yawAlvo = yawAte(atualizado.x, atualizado.z, alvoSec.x, alvoSec.z)
+        atualizado = { ...atualizado, yaw: yawAlvo, shootCooldown: PARTIDA.shootCooldown }
+        const acertou = acertouAutoImperio(atual.seqEventoCombate ?? 0, 1000 + atualizado.id, alvoSec.id)
+        const origP: Ponto3D = {
+          x: atualizado.x,
+          y: alturaBaseAtorNoMundo(campoSec, atualizado.x, atualizado.z, atualizado.y) + 0.85,
+          z: atualizado.z,
+        }
+        const alvoP: Ponto3D = {
+          x: alvoSec.x,
+          y: alturaBaseAtorNoMundo(campoSec, alvoSec.x, alvoSec.z, 0) + 0.6,
+          z: alvoSec.z,
+        }
+        const fatorAlt = campoSec ? fatorAltura(hSecAlt - alturaEm(campoSec, alvoSec.x, alvoSec.z)) : 1
+        const danoSec = acertou ? Math.round(danoAutoImperio(specH.danoTiro) * fatorAlt * 100) / 100 : 0
+        let abateuSec = false
+        if (acertou && danoSec > 0) {
+          atual = {
+            ...atual,
+            unidades: atual.unidades.map((u) => {
+              if (u.id !== alvoSec!.id) return u
+              const ferida = fereDragaoOuCorpo(u, danoSec, atual.tempo)
+              if (u.hp > 0 && ferida.hp <= 0) abateuSec = true
+              return ferida
+            }),
+          }
+        }
+        const destP = acertou ? alvoP : pontoDesvioErro(origP, alvoP, atual.seqEventoCombate ?? 0, 1000 + atualizado.id)
+        if (PARTIDA.combate.vfxAtivo) {
+          atual = registrarEventoCombate(atual, {
+            tipo: 'tiro_carabina',
+            lado: 'aliado',
+            origem: origP,
+            destino: destP,
+            corHdr: [1.9, 1.55, 0.55],
+            espessura: 0.045,
+            duracaoSeg: 0.14,
+            alturaArco: 0,
+            acertou,
+            zona: acertou ? 'torso' : 'erro',
+            dano: danoSec,
+            critico: false,
+            abateu: abateuSec,
+            distanciaMetros: Math.round(melhorDistSec * 10) / 10,
+            tempoSim: atual.tempo,
+            rotuloAtacante: specH.tituloPt,
+            rotuloAlvo: rotuloDeUnidade(alvoSec),
+          })
+        }
+      }
     }
     novosHerois.push(atualizado)
   }
@@ -2977,14 +3218,32 @@ function crescerBaseInimiga(state: PartidaState, numero: number): PartidaState {
   return { ...state, obras: [...obras, peca], nextId: state.nextId + 1, versaoSolidos: state.versaoSolidos + 1 }
 }
 
-function fereDragaoOuCorpo(unidade: Unidade, dano: number): Unidade {
+function rotuloDeUnidade(unidade: Unidade): string {
+  if (unidade.lado === 'aliado') {
+    return SPEC_TROPA_ALIADA[unidade.tipoTropa ?? 'soldado'].tituloPt
+  }
+  if (unidade.papel === 'dragao') return 'Dragão'
+  if (unidade.papel === 'sitiante') return 'Sitiante'
+  if (unidade.papel === 'isca') return 'Batedor'
+  return 'Horda'
+}
+
+export function fereDragaoOuCorpo(
+  unidade: Unidade,
+  dano: number,
+  tempoAtual?: number,
+  criticoCabeca = false,
+): Unidade {
   if (unidade.hp <= 0) return unidade
+  const hpMax = unidade.hpMax ?? unidade.hp
+  const marcaDano = tempoAtual !== undefined ? { ultimoDanoEm: tempoAtual } : {}
   if (unidade.papel === 'dragao' && unidade.segmentos.length > 0) {
-    const segmentos = unidade.segmentos.slice(0, -1)
-    return { ...unidade, segmentos, hp: segmentos.length === 0 ? 0 : unidade.hp }
+    const remover = criticoCabeca ? (dano >= 80 ? 3 : 2) : 1
+    const segmentos = unidade.segmentos.slice(0, Math.max(0, unidade.segmentos.length - remover))
+    return { ...unidade, hpMax, ...marcaDano, segmentos, hp: segmentos.length === 0 ? 0 : unidade.hp }
   }
   const hp = unidade.hp - dano
-  return { ...unidade, hp: hp > 0 ? hp : 0 }
+  return { ...unidade, hpMax, ...marcaDano, hp: hp > 0 ? hp : 0 }
 }
 
 function pontoNaDistancia(linha: readonly { x: number; z: number }[], distancia: number): { x: number; z: number } {
@@ -3159,6 +3418,21 @@ function entradaNoCorpo(dx: number, dz: number, direcao: { x: number; y: number;
   return entrada
 }
 
+export interface OpcoesTiro {
+  readonly raioCamera?: Raio3D
+  readonly adsAtivo?: boolean
+  readonly armaOverride?: TipoArma
+  readonly modoAutoImperio?: boolean
+  readonly forcarAcertoAuto?: boolean
+  readonly precisaoAnatomica?: boolean
+}
+
+function tipoEventoDaArma(arma: TipoArma): 'tiro_carabina' | 'tiro_escopeta' | 'tiro_sniper' {
+  if (arma === 'escopeta') return 'tiro_escopeta'
+  if (arma === 'sniper') return 'tiro_sniper'
+  return 'tiro_carabina'
+}
+
 function dispararDoAtor(
   state: PartidaState,
   ator: {
@@ -3169,104 +3443,364 @@ function dispararDoAtor(
     readonly pitch: number
     readonly alcance: number
     readonly dano: number
+    readonly arma: TipoArma
     readonly tipoAtacante?: TipoTropaAliada
+    readonly rotuloAtacante: string
+    readonly raioCamera?: Raio3D
+    readonly adsAtivo?: boolean
+    readonly modoAutoImperio?: boolean
+    readonly forcarAcertoAuto?: boolean
+    readonly precisaoAnatomica?: boolean
+    readonly atiradorId: number
   },
   gasto: PartidaState,
 ): PartidaState {
   if (Math.abs(ator.pitch) >= PARTIDA.pitchTetoTiro) return gasto
+  const specArma = SPEC_ARMA[ator.arma]
   const fx = -Math.sin(ator.yaw)
   const fz = Math.cos(ator.yaw)
-  const olhar = vetorDoOlhar(ator.yaw, ator.pitch)
+  const olharBase = vetorDoOlhar(ator.yaw, ator.pitch)
   const origemY = PARTIDA.eyeY + ator.y
   const campo = campoRelevoAtivo(state)
   const hAtor = campo ? alturaEm(campo, ator.x, ator.z) + ator.y : 0
   const alcance = ator.alcance
-  let alvo: Unidade | null = null
-  let obraAlvo: Obra | null = null
-  let melhor = Number.POSITIVE_INFINITY
   const cotaHeroi = cotaVisaoHeroiBlocos(ator.y)
-  for (const unidade of state.unidades) {
-    if (unidade.lado !== 'inimigo' || unidade.hp <= 0 || !inimigoVisivel(state, unidade)) continue
-    for (const ponto of pontosDoCorpo(unidade)) {
-      const dx = ponto.x - ator.x
-      const dz = ponto.z - ator.z
-      const alongChao = dx * fx + dz * fz
-      const hAlvo = campo ? alturaEm(campo, ponto.x, ponto.z) : 0
-      const alcanceEf = campo ? alcanceComAltura(alcance, hAtor, hAlvo) : alcance
-      if (alongChao < 0.35 || alongChao > alcanceEf + 0.05) continue
-      if (!visaoLivreNoEstado(state, ator.x, ator.z, cotaHeroi, ponto.x, ponto.z, 0)) continue
-      const corpo = aproximaCorpo(
-        ator.x,
-        origemY,
-        ator.z,
-        olhar.x,
-        olhar.y,
-        olhar.z,
-        ponto.x,
-        ponto.z,
-      )
-      if (corpo.along < 0.2 || corpo.perp > folgaDoTiro(alongChao)) continue
-      const entrada = entradaNoCorpo(dx, dz, olhar, folgaDoTiro(alongChao), origemY)
-      if (entrada >= melhor) continue
-      alvo = unidade
-      melhor = entrada
+  const origemMundo: Ponto3D = {
+    x: ator.x,
+    y: alturaOlhoAtorNoMundo(campo, ator.x, ator.z, ator.y),
+    z: ator.z,
+  }
+  const origemVisualTiro: Ponto3D = {
+    x: ator.x + fx * 0.42,
+    y: alturaBaseAtorNoMundo(campo, ator.x, ator.z, ator.y) + 0.92,
+    z: ator.z + fz * 0.42,
+  }
+
+  // Convergência 3ª pessoa (ou câmera 1ª pessoa real): alinha o cano ao ponto exato sob a retícula
+  let direcaoCentral: Ponto3D = olharBase
+  if (ator.raioCamera && !ator.modoAutoImperio) {
+    const inimigosVisiveis = state.unidades
+      .filter((u) => u.lado === 'inimigo' && u.hp > 0 && inimigoVisivel(state, u))
+      .map((u) => ({ ...u, yaw: u.alvoYaw ?? 0, pontosCorpo: pontosDoCorpo(u) }))
+    const obrasVisiveis = state.obras.filter((o) => !nossa(o) && o.hp > 0 && cobertoAgora(state, o.x, o.z))
+    const conv = resolverConvergenciaMira(
+      ator.raioCamera,
+      origemMundo,
+      alcance + 4,
+      inimigosVisiveis,
+      obrasVisiveis,
+      campo,
+    )
+    direcaoCentral = conv.raioBalistico.direcao
+  }
+
+  const balins = ator.modoAutoImperio
+    ? [{ dYawRad: 0, dPitchRad: 0 }]
+    : padraoBalinsArma(ator.arma, Boolean(ator.adsAtivo))
+
+  let proximoEstado = gasto
+  let acertouAlgumBalim = false
+
+  for (let bIdx = 0; bIdx < balins.length; bIdx += 1) {
+    const desvio = balins[bIdx]
+    const dirBalim = desviarDirecao3D(direcaoCentral, desvio.dYawRad, desvio.dPitchRad)
+    const raioBalim: Raio3D = { origem: origemMundo, direcao: dirBalim }
+
+    let alvo: Unidade | null = null
+    let obraAlvo: Obra | null = null
+    let melhor = Number.POSITIVE_INFINITY
+    let zonaAcertada: ZonaImpacto = 'torso'
+    let pontoHit: Ponto3D | null = null
+
+    // 1) Teste anatômico 3D preciso (Cabeça 5×, Olhos do Dragão 5×, Torso 1×, Pernas 0.7×, Escudo 0.75×)
+    // Ativado em todo tiro com câmera 3D real (`raioCamera`), `precisaoAnatomica`, ou armas Escopeta/Sniper.
+    const usarAnatomiaFina =
+      !ator.modoAutoImperio &&
+      (Boolean(ator.raioCamera) || Boolean(ator.precisaoAnatomica) || ator.arma !== 'carabina')
+    if (usarAnatomiaFina) {
+      for (const unidade of proximoEstado.unidades) {
+        if (unidade.lado !== 'inimigo' || unidade.hp <= 0 || !inimigoVisivel(proximoEstado, unidade)) continue
+        const hAlvo = campo ? alturaEm(campo, unidade.x, unidade.z) : 0
+        const alcanceEf = campo ? alcanceComAltura(alcance, hAtor, hAlvo) : alcance
+        const distXZ = Math.hypot(unidade.x - ator.x, unidade.z - ator.z)
+        if (distXZ > alcanceEf + 1.5) continue
+        if (!visaoLivreNoEstado(proximoEstado, ator.x, ator.z, cotaHeroi, unidade.x, unidade.z, 0)) continue
+
+        const anat = avaliarImpactoAnatomicoUnidade(
+          raioBalim,
+          { ...unidade, yaw: unidade.alvoYaw ?? 0, pontosCorpo: pontosDoCorpo(unidade) },
+          campo,
+          alcanceEf + 0.5,
+        )
+        if (anat && anat.distT < melhor) {
+          alvo = unidade
+          obraAlvo = null
+          melhor = anat.distT
+          zonaAcertada = anat.zona
+          pontoHit = anat.pontoImpacto
+        }
+      }
+    }
+
+    // 2) Fallback assistido de torso (apenas Carabina / modo auto quando o raio não pegou hitbox anatômica exata)
+    if (!alvo && (specArma.usaFolgaAssistidaTorso || ator.modoAutoImperio)) {
+      const dirPlano = ator.modoAutoImperio ? olharBase : dirBalim
+      for (const unidade of proximoEstado.unidades) {
+        if (unidade.lado !== 'inimigo' || unidade.hp <= 0 || !inimigoVisivel(proximoEstado, unidade)) continue
+        for (const ponto of pontosDoCorpo(unidade)) {
+          const dx = ponto.x - ator.x
+          const dz = ponto.z - ator.z
+          const alongChao = dx * fx + dz * fz
+          const hAlvo = campo ? alturaEm(campo, ponto.x, ponto.z) : 0
+          const alcanceEf = campo ? alcanceComAltura(alcance, hAtor, hAlvo) : alcance
+          if (alongChao < 0.35 || alongChao > alcanceEf + 0.05) continue
+          if (!visaoLivreNoEstado(proximoEstado, ator.x, ator.z, cotaHeroi, ponto.x, ponto.z, 0)) continue
+          const corpo = aproximaCorpo(
+            ator.x,
+            origemY,
+            ator.z,
+            dirPlano.x,
+            dirPlano.y,
+            dirPlano.z,
+            ponto.x,
+            ponto.z,
+          )
+          if (corpo.along < 0.2 || corpo.perp > folgaDoTiro(alongChao)) continue
+          const entrada = entradaNoCorpo(dx, dz, dirPlano, folgaDoTiro(alongChao), origemY)
+          if (entrada >= melhor) continue
+          alvo = unidade
+          obraAlvo = null
+          melhor = entrada
+          zonaAcertada = 'torso'
+          pontoHit = {
+            x: ponto.x,
+            y: alturaBaseAtorNoMundo(campo, ponto.x, ponto.z, 0) + 0.55,
+            z: ponto.z,
+          }
+        }
+      }
+    }
+
+    // 3) Obras inimigas (topo/cristal = 2× estrutural; corpo = 1×)
+    for (const obra of proximoEstado.obras) {
+      if (nossa(obra) || obra.hp <= 0 || !cobertoAgora(proximoEstado, obra.x, obra.z)) continue
+      const hObra = campo ? alturaEm(campo, obra.x, obra.z) : 0
+      const alcanceEfObra = campo ? alcanceComAltura(alcance, hAtor, hObra) : alcance
+      if (Math.hypot(obra.x - ator.x, obra.z - ator.z) > alcanceEfObra) continue
+      if (!visaoLivreNoEstado(proximoEstado, ator.x, ator.z, cotaHeroi, obra.x, obra.z, 0)) continue
+      const anatObra = avaliarImpactoAnatomicoObra(raioBalim, obra, campo, alcanceEfObra + 1)
+      if (anatObra && anatObra.distT <= melhor + 1e-8) {
+        obraAlvo = obra
+        alvo = null
+        melhor = anatObra.distT
+        // Crítico estrutural (2× no topo de Torre/Núcleo) exige mira de precisão (câmera 3D ou Sniper)
+        zonaAcertada =
+          anatObra.zona === 'obra_critico' && !ator.raioCamera && ator.arma !== 'sniper' ? 'obra' : anatObra.zona
+        pontoHit = anatObra.pontoImpacto
+      } else if (specArma.usaFolgaAssistidaTorso || ator.modoAutoImperio) {
+        const entrada = entradaNaObra(proximoEstado, obra, olharBase, origemY)
+        if (Number.isFinite(entrada) && entrada <= melhor + 1e-8) {
+          obraAlvo = obra
+          alvo = null
+          melhor = entrada
+          zonaAcertada = 'obra'
+          pontoHit = {
+            x: obra.x,
+            y: OBRA_CENTRO_Y + hObra,
+            z: obra.z,
+          }
+        }
+      }
+    }
+
+    // Modo Auto-Fire no Império: aplica taxa de acerto (72%) e fator de dano reduzido (0,45×), sem crítico 5×
+    if (ator.modoAutoImperio && (alvo || obraAlvo)) {
+      const idAlvo = alvo ? alvo.id : obraAlvo!.id
+      const acertou =
+        Boolean(ator.forcarAcertoAuto) ||
+        acertouAutoImperio(proximoEstado.seqEventoCombate ?? 0, ator.atiradorId, idAlvo)
+      if (!acertou) {
+        const destErro = pontoDesvioErro(
+          origemVisualTiro,
+          pontoHit ?? {
+            x: ator.x + dirBalim.x * Math.min(alcance, 12),
+            y: origemVisualTiro.y - 0.5,
+            z: ator.z + dirBalim.z * Math.min(alcance, 12),
+          },
+          proximoEstado.seqEventoCombate ?? 0,
+          ator.atiradorId,
+        )
+        if (PARTIDA.combate.vfxAtivo) {
+          proximoEstado = registrarEventoCombate(proximoEstado, {
+            tipo: tipoEventoDaArma(ator.arma),
+            lado: 'aliado',
+            origem: origemVisualTiro,
+            destino: destErro,
+            corHdr: specArma.corTracerHdr,
+            espessura: specArma.espessuraTracer * 0.85,
+            duracaoSeg: specArma.duracaoTracerSeg,
+            alturaArco: 0,
+            acertou: false,
+            zona: 'erro',
+            dano: 0,
+            critico: false,
+            distanciaMetros: Math.round(Math.hypot(destErro.x - ator.x, destErro.z - ator.z) * 10) / 10,
+            tempoSim: proximoEstado.tempo,
+            arma: ator.arma,
+            rotuloAtacante: ator.rotuloAtacante,
+          })
+        }
+        continue
+      }
+      zonaAcertada = obraAlvo ? 'obra' : 'torso'
+    }
+
+    if (obraAlvo) {
+      acertouAlgumBalim = true
+      const distObra = Math.hypot(obraAlvo.x - ator.x, obraAlvo.z - ator.z)
+      const falloff = ator.modoAutoImperio ? 1 : fatorFalloffDistancia(ator.arma, distObra)
+      const multZona = ator.modoAutoImperio
+        ? 1
+        : multiplicadorDaZona(ator.arma, zonaAcertada, PARTIDA.combate.criticosAtivos)
+      const fatorObra = campo ? fatorAltura(hAtor - alturaEm(campo, obraAlvo.x, obraAlvo.z)) : 1
+      const baseObra = ator.modoAutoImperio ? danoAutoImperio(ator.dano) : ator.dano
+      const danoObra = Math.round(baseObra * falloff * multZona * fatorObra * 100) / 100
+      const ferida = aplicarDanoObra(obraAlvo, danoObra)
+      const abateuObra = obraAlvo.hp > 0 && ferida.hp <= 0
+      proximoEstado = {
+        ...proximoEstado,
+        obras: proximoEstado.obras.map((obra) => (obra.id === obraAlvo!.id ? ferida : obra)),
+        versaoSolidos: proximoEstado.versaoSolidos + (ferida.hp === 0 && obraAlvo.tipo !== 'portao' ? 1 : 0),
+      }
+      if (PARTIDA.combate.vfxAtivo) {
+        proximoEstado = registrarEventoCombate(proximoEstado, {
+          tipo: tipoEventoDaArma(ator.arma),
+          lado: 'aliado',
+          origem: origemVisualTiro,
+          destino: pontoHit ?? { x: obraAlvo.x, y: OBRA_CENTRO_Y, z: obraAlvo.z },
+          corHdr: zonaAcertada === 'obra_critico' ? [2.8, 2.0, 0.4] : specArma.corTracerHdr,
+          espessura: specArma.espessuraTracer,
+          duracaoSeg: specArma.duracaoTracerSeg,
+          alturaArco: 0,
+          acertou: true,
+          zona: zonaAcertada,
+          dano: danoObra,
+          critico: zonaAcertada === 'obra_critico',
+          abateu: abateuObra,
+          distanciaMetros: Math.round(distObra * 10) / 10,
+          tempoSim: proximoEstado.tempo,
+          arma: ator.arma,
+          rotuloAtacante: ator.rotuloAtacante,
+          rotuloAlvo: obraAlvo.tipo === 'nucleo' ? 'Núcleo Inimigo' : obraAlvo.tipo === 'torre' ? 'Torre Inimiga' : 'Obra Inimiga',
+        })
+      }
+      continue
+    }
+
+    if (alvo) {
+      acertouAlgumBalim = true
+      const id = alvo.id
+      const distUn = Math.hypot(alvo.x - ator.x, alvo.z - ator.z)
+      const falloff = ator.modoAutoImperio ? 1 : fatorFalloffDistancia(ator.arma, distUn)
+      const multZona = ator.modoAutoImperio
+        ? 1
+        : multiplicadorDaZona(ator.arma, zonaAcertada, PARTIDA.combate.criticosAtivos)
+      const baseAtor = ator.modoAutoImperio ? danoAutoImperio(ator.dano) : ator.dano
+      const danoBase = ator.tipoAtacante
+        ? Math.round(baseAtor * multiplicadorTrianguloAoE(ator.tipoAtacante, alvo.papel) * 100) / 100
+        : baseAtor
+      const fatorAlt = campo ? fatorAltura(hAtor - alturaEm(campo, alvo.x, alvo.z)) : 1
+      const danoEfetivo = Math.round(danoBase * falloff * multZona * fatorAlt * 100) / 100
+      const critico = !ator.modoAutoImperio && zonaAcertada === 'cabeca' && PARTIDA.combate.criticosAtivos
+      let abateu = false
+      proximoEstado = {
+        ...proximoEstado,
+        unidades: proximoEstado.unidades.map((unidade) => {
+          if (unidade.id !== id) return unidade
+          const ferida = fereDragaoOuCorpo(unidade, danoEfetivo, proximoEstado.tempo, critico)
+          if (unidade.hp > 0 && ferida.hp <= 0) abateu = true
+          return ferida
+        }),
+      }
+      if (PARTIDA.combate.vfxAtivo) {
+        proximoEstado = registrarEventoCombate(proximoEstado, {
+          tipo: tipoEventoDaArma(ator.arma),
+          lado: 'aliado',
+          origem: origemVisualTiro,
+          destino: pontoHit ?? { x: alvo.x, y: alturaBaseAtorNoMundo(campo, alvo.x, alvo.z, 0) + 0.65, z: alvo.z },
+          corHdr: critico ? [3.0, 0.75, 0.35] : specArma.corTracerHdr,
+          espessura: critico ? specArma.espessuraTracer * 1.4 : specArma.espessuraTracer,
+          duracaoSeg: specArma.duracaoTracerSeg,
+          alturaArco: 0,
+          acertou: true,
+          zona: zonaAcertada,
+          dano: danoEfetivo,
+          critico,
+          abateu,
+          distanciaMetros: Math.round(distUn * 10) / 10,
+          tempoSim: proximoEstado.tempo,
+          arma: ator.arma,
+          rotuloAtacante: ator.rotuloAtacante,
+          rotuloAlvo: rotuloDeUnidade(alvo),
+        })
+      }
+      continue
+    }
+
+    // Sem acerto em inimigo/obra: emite traçante até o limite do alcance (visibilidade tática de tiro!)
+    if (PARTIDA.combate.vfxAtivo) {
+      const distMiss = Math.min(alcance, ator.arma === 'sniper' ? 95 : 22)
+      const destMiss: Ponto3D = {
+        x: origemVisualTiro.x + dirBalim.x * distMiss,
+        y: Math.max(-0.4, origemVisualTiro.y + dirBalim.y * distMiss),
+        z: origemVisualTiro.z + dirBalim.z * distMiss,
+      }
+      proximoEstado = registrarEventoCombate(proximoEstado, {
+        tipo: tipoEventoDaArma(ator.arma),
+        lado: 'aliado',
+        origem: origemVisualTiro,
+        destino: destMiss,
+        corHdr: specArma.corTracerHdr,
+        espessura: specArma.espessuraTracer * 0.85,
+        duracaoSeg: specArma.duracaoTracerSeg,
+        alturaArco: 0,
+        acertou: false,
+        zona: 'chao',
+        dano: 0,
+        critico: false,
+        distanciaMetros: Math.round(distMiss * 10) / 10,
+        tempoSim: proximoEstado.tempo,
+        arma: ator.arma,
+        rotuloAtacante: ator.rotuloAtacante,
+      })
     }
   }
-  for (const obra of state.obras) {
-    if (nossa(obra) || obra.hp <= 0 || !cobertoAgora(state, obra.x, obra.z)) continue
-    const hObra = campo ? alturaEm(campo, obra.x, obra.z) : 0
-    const alcanceEfObra = campo ? alcanceComAltura(alcance, hAtor, hObra) : alcance
-    if (Math.hypot(obra.x - ator.x, obra.z - ator.z) > alcanceEfObra) continue
-    if (!visaoLivreNoEstado(state, ator.x, ator.z, cotaHeroi, obra.x, obra.z, 0)) continue
-    const entrada = entradaNaObra(state, obra, olhar, origemY)
-    if (!Number.isFinite(entrada) || entrada > melhor + 1e-8) continue
-    obraAlvo = obra
-    melhor = entrada
-  }
-  if (obraAlvo) {
-    const fatorObra = campo ? fatorAltura(hAtor - alturaEm(campo, obraAlvo.x, obraAlvo.z)) : 1
-    const danoObra = campo ? Math.round(ator.dano * fatorObra * 100) / 100 : ator.dano
-    const ferida = aplicarDanoObra(obraAlvo, danoObra)
-    return {
-      ...gasto,
-      obras: gasto.obras.map((obra) => (obra.id === obraAlvo.id ? ferida : obra)),
-      versaoSolidos: gasto.versaoSolidos + (ferida.hp === 0 && obraAlvo.tipo !== 'portao' ? 1 : 0),
-    }
-  }
-  if (!alvo) {
+
+  if (!acertouAlgumBalim && !ator.modoAutoImperio) {
     const colheita = atingirRecursoNoTiro(
-      gasto.recursos,
+      proximoEstado.recursos,
       ator.x,
       ator.y,
       ator.z,
       ator.yaw,
-      alcance,
+      Math.min(alcance, PARTIDA.visao.heroi),
       PARTIDA.rebroteArvoreSeg,
     )
-    if (!colheita.acertou) return gasto
-    return {
-      ...gasto,
-      recursos: colheita.recursos,
-      madeira: gasto.madeira + colheita.ganhoMadeira,
-      ouro: gasto.ouro + colheita.ganhoOuro,
-      versaoRecursos: gasto.versaoRecursos + 1,
+    if (colheita.acertou) {
+      return {
+        ...proximoEstado,
+        recursos: colheita.recursos,
+        madeira: proximoEstado.madeira + colheita.ganhoMadeira,
+        ouro: proximoEstado.ouro + colheita.ganhoOuro,
+        versaoRecursos: proximoEstado.versaoRecursos + 1,
+      }
     }
   }
-  const id = alvo.id
-  const danoBase = ator.tipoAtacante
-    ? Math.round(ator.dano * multiplicadorTrianguloAoE(ator.tipoAtacante, alvo.papel) * 100) / 100
-    : ator.dano
-  const fatorAlt = campo ? fatorAltura(hAtor - alturaEm(campo, alvo.x, alvo.z)) : 1
-  const danoEfetivo = campo ? Math.round(danoBase * fatorAlt * 100) / 100 : danoBase
-  return {
-    ...gasto,
-    unidades: gasto.unidades.map((unidade) =>
-      unidade.id === id ? fereDragaoOuCorpo(unidade, danoEfetivo) : unidade,
-    ),
-  }
+
+  return proximoEstado
 }
 
-export function atirar(state: PartidaState): PartidaState {
+export function atirar(state: PartidaState, opcoes?: OpcoesTiro): PartidaState {
   if (state.derrota) return state
   if (state.posse) {
     const tropaPos = state.unidades.find((u) => u.id === state.posse!.unidadeId && u.lado === 'aliado' && u.hp > 0)
@@ -3274,6 +3808,7 @@ export function atirar(state: PartidaState): PartidaState {
     const spec = specDeTropa(tropaPos)
     const alcance = Math.max(spec.alcance, 3.2)
     const tipoAtacante = tropaPos.tipoTropa ?? 'soldado'
+    const armaPos: TipoArma = tipoAtacante === 'arqueiro' ? 'carabina' : 'carabina'
     const gasto: PartidaState = {
       ...state,
       posse: { ...state.posse, shootCooldown: PARTIDA.shootCooldown },
@@ -3288,18 +3823,33 @@ export function atirar(state: PartidaState): PartidaState {
         pitch: state.posse.pitch,
         alcance,
         dano: spec.danoOrdem * fatorDanoForja(state.upgradesEra),
+        arma: armaPos,
         tipoAtacante,
+        rotuloAtacante: spec.tituloPt,
+        raioCamera: opcoes?.raioCamera,
+        adsAtivo: opcoes?.adsAtivo,
+        precisaoAnatomica: opcoes?.precisaoAnatomica,
+        atiradorId: tropaPos.id,
       },
       gasto,
     )
   }
   if (state.semCorpo || state.heroi.army <= 0 || state.heroi.shootCooldown > 0) return state
+  const arma: TipoArma = opcoes?.modoAutoImperio
+    ? 'carabina'
+    : PARTIDA.combate.arsenalAtivo
+      ? armaValida(opcoes?.armaOverride ?? state.armaAtiva ?? 'carabina')
+      : 'carabina'
+  const specArma = SPEC_ARMA[arma]
   const gasto: PartidaState = {
     ...state,
-    heroi: { ...state.heroi, shootCooldown: PARTIDA.shootCooldown },
+    heroi: { ...state.heroi, shootCooldown: specArma.cooldownSeg },
   }
-  const alcance = alcanceDoTiro(state.heroi.x, state.heroi.z, state.heroi.yaw, state.heroi.classe)
-  const danoHeroi = SPEC_HEROI[state.heroi.classe ?? 'ataque'].danoTiro
+  const alcance =
+    arma === 'carabina'
+      ? alcanceDoTiro(state.heroi.x, state.heroi.z, state.heroi.yaw, state.heroi.classe)
+      : specArma.alcanceMax
+  const danoHeroi = danoBaseArmaParaHeroi(arma, state.heroi.classe)
   return dispararDoAtor(
     state,
     {
@@ -3310,6 +3860,14 @@ export function atirar(state: PartidaState): PartidaState {
       pitch: state.heroi.pitch,
       alcance,
       dano: danoHeroi,
+      arma,
+      rotuloAtacante: SPEC_HEROI[state.heroi.classe ?? 'ataque'].tituloPt,
+      raioCamera: opcoes?.raioCamera,
+      adsAtivo: opcoes?.adsAtivo ?? state.sniperAdsAtivo,
+      modoAutoImperio: opcoes?.modoAutoImperio,
+      forcarAcertoAuto: opcoes?.forcarAcertoAuto,
+      precisaoAnatomica: opcoes?.precisaoAnatomica,
+      atiradorId: 0,
     },
     gasto,
   )
@@ -3609,7 +4167,8 @@ function vigiarHeroi(state: PartidaState): PartidaState {
   }
   if (!melhor) return state
   const yaw = yawAte(state.heroi.x, state.heroi.z, melhor.x, melhor.z)
-  return atirar({ ...state, heroi: { ...state.heroi, yaw } })
+  const autoImperio = state.olhar === 'imperio'
+  return atirar({ ...state, heroi: { ...state.heroi, yaw } }, autoImperio ? { modoAutoImperio: true } : undefined)
 }
 
 function seguirOrdemHeroi(state: PartidaState, dt: number): PartidaState {
@@ -3691,7 +4250,9 @@ function seguirOrdemHeroi(state: PartidaState, dt: number): PartidaState {
     const alcDepois = campo
       ? alcanceComAltura(PARTIDA.shootRange, alturaEm(campo, atual.heroi.x, atual.heroi.z) + atual.heroi.y, hObra)
       : PARTIDA.shootRange
-    if (Math.hypot(atual.heroi.x - obra.x, atual.heroi.z - obra.z) <= alcDepois) return atirar(atual)
+    if (Math.hypot(atual.heroi.x - obra.x, atual.heroi.z - obra.z) <= alcDepois) {
+      return atirar(atual, atual.olhar === 'imperio' ? { modoAutoImperio: true, forcarAcertoAuto: true } : undefined)
+    }
     return atual
   }
   if (ordem.tipo === 'patrulhar' || ordem.tipo === 'attackMove') {
@@ -3712,7 +4273,10 @@ function seguirOrdemHeroi(state: PartidaState, dt: number): PartidaState {
       const yaw = yawAte(state.heroi.x, state.heroi.z, melhorIni.x, melhorIni.z)
       const alcEf = campo ? alcanceComAltura(alcHeroi, hHeroi, alturaEm(campo, melhorIni.x, melhorIni.z)) : alcHeroi
       if (melhorDist <= alcEf) {
-        return atirar({ ...state, heroi: { ...state.heroi, yaw, pitch: 0 } })
+        return atirar(
+          { ...state, heroi: { ...state.heroi, yaw, pitch: 0 } },
+          state.olhar === 'imperio' ? { modoAutoImperio: true } : undefined,
+        )
       }
       const andou = avancarRota(
         sombraDoHeroi(state, ordem.rota),
@@ -3846,7 +4410,9 @@ function seguirOrdemHeroi(state: PartidaState, dt: number): PartidaState {
   const alcAlvoDepois = campo
     ? alcanceComAltura(PARTIDA.shootRange, alturaEm(campo, atual.heroi.x, atual.heroi.z) + atual.heroi.y, hAlvo)
     : PARTIDA.shootRange
-  if (Math.hypot(atual.heroi.x - alvo.x, atual.heroi.z - alvo.z) <= alcAlvoDepois) return atirar(atual)
+  if (Math.hypot(atual.heroi.x - alvo.x, atual.heroi.z - alvo.z) <= alcAlvoDepois) {
+    return atirar(atual, atual.olhar === 'imperio' ? { modoAutoImperio: true, forcarAcertoAuto: true } : undefined)
+  }
   return atual
 }
 
@@ -4596,11 +5162,47 @@ function passoUnidades(state: PartidaState, dt: number): PartidaState {
 
   unidades = separarAliados(unidades, obras, state.recursos, dt, blocosMapa, campo)
 
-  const fere = (id: number, dano: number) => {
-    unidades = unidades.map((unidade) => (unidade.id === id ? fereDragaoOuCorpo(unidade, dano) : unidade))
+  let estadoEventos: { eventosCombate?: readonly EventoCombate[]; seqEventoCombate?: number; tempo: number } = {
+    eventosCombate: state.eventosCombate,
+    seqEventoCombate: state.seqEventoCombate,
+    tempo: state.tempo,
   }
-  const fereObra = (id: number, dano: number) => {
-    obras = obras.map((obra) => (obra.id === id ? aplicarDanoObra(obra, dano) : obra))
+  const emitir = (ev: Omit<EventoCombate, 'seq'>) => {
+    if (!PARTIDA.combate.vfxAtivo) return
+    estadoEventos = registrarEventoCombate(estadoEventos, ev)
+  }
+  const marcarAtaque = (atacanteId: number, alvoX: number, alvoZ: number) => {
+    unidades = unidades.map((item) =>
+      item.id === atacanteId
+        ? {
+            ...item,
+            cooldown: PARTIDA.golpeCooldown,
+            alvoYaw: Math.atan2(alvoX - item.x, alvoZ - item.z),
+            ultimoGolpeEm: state.tempo,
+          }
+        : item,
+    )
+  }
+
+  const fere = (id: number, dano: number): boolean => {
+    let abateu = false
+    unidades = unidades.map((unidade) => {
+      if (unidade.id !== id) return unidade
+      const ferida = fereDragaoOuCorpo(unidade, dano, state.tempo)
+      if (unidade.hp > 0 && ferida.hp <= 0) abateu = true
+      return ferida
+    })
+    return abateu
+  }
+  const fereObra = (id: number, dano: number): boolean => {
+    let abateu = false
+    obras = obras.map((obra) => {
+      if (obra.id !== id) return obra
+      const ferida = aplicarDanoObra(obra, dano)
+      if (obra.hp > 0 && ferida.hp <= 0) abateu = true
+      return ferida
+    })
+    return abateu
   }
   const fereBloco = (bloco: BlocoMundo, dano: number) => {
     const k = chaveBlocoMundo(bloco.x, bloco.y, bloco.z)
@@ -4617,6 +5219,47 @@ function passoUnidades(state: PartidaState, dt: number): PartidaState {
     } else {
       blocosMapa[k] = { ...atual, hp: novoHp }
     }
+  }
+
+  const pontoAtor = (x: number, z: number, alturaLocal = 0.72): Ponto3D => ({
+    x,
+    y: alturaBaseAtorNoMundo(campo, x, z, 0) + alturaLocal,
+    z,
+  })
+  const emitirAtaqueTropa = (
+    atacante: Unidade,
+    ranged: boolean,
+    dest: Ponto3D,
+    dano: number,
+    abateu: boolean,
+    rotuloAlvo: string,
+  ) => {
+    const orig = pontoAtor(atacante.x, atacante.z, ranged ? 0.85 : 0.65)
+    const dist = Math.hypot(dest.x - orig.x, dest.z - orig.z)
+    emitir({
+      tipo: ranged ? 'flecha' : 'golpe_melee',
+      lado: atacante.lado,
+      origem: orig,
+      destino: dest,
+      corHdr:
+        atacante.lado === 'aliado'
+          ? ranged
+            ? [1.95, 1.45, 0.45]
+            : [1.55, 2.05, 2.55]
+          : [2.4, 0.42, 0.32],
+      espessura: ranged ? 0.045 : 0.07,
+      duracaoSeg: ranged ? Math.max(0.14, Math.min(0.32, dist * 0.025)) : 0.12,
+      alturaArco: ranged ? Math.min(2.6, dist * 0.2) : 0.1,
+      acertou: true,
+      zona: 'torso',
+      dano,
+      critico: false,
+      abateu,
+      distanciaMetros: Math.round(dist * 10) / 10,
+      tempoSim: state.tempo,
+      rotuloAtacante: rotuloDeUnidade(atacante),
+      rotuloAlvo,
+    })
   }
 
   const fatorTiro = (ax: number, az: number, bx: number, bz: number, ranged: boolean) =>
@@ -4637,25 +5280,23 @@ function passoUnidades(state: PartidaState, dt: number): PartidaState {
         const paradoId = maisPerto(unidade.x, unidade.z, inimigosParados)
         const parado = paradoId === null ? undefined : unidades.find((item) => item.id === paradoId && item.hp > 0)
         if (parado && emAlcanceDeUnidade(state, unidade, parado, spec)) {
-          fere(
-            parado.id,
+          const danoParado =
             spec.danoBase *
-              multiplicadorTrianguloAoE(tipoAtacante, parado.papel) *
-              fatorTiro(unidade.x, unidade.z, parado.x, parado.z, ranged),
-          )
-          unidades = unidades.map((item) =>
-            item.id === unidade.id ? { ...item, cooldown: PARTIDA.golpeCooldown } : item,
-          )
+            multiplicadorTrianguloAoE(tipoAtacante, parado.papel) *
+            fatorTiro(unidade.x, unidade.z, parado.x, parado.z, ranged)
+          const abateu = fere(parado.id, danoParado)
+          marcarAtaque(unidade.id, parado.x, parado.z)
+          emitirAtaqueTropa(unidade, ranged, pontoAtor(parado.x, parado.z, 0.65), danoParado, abateu, rotuloDeUnidade(parado))
         }
         continue
       }
       if (unidade.postura === 'ordens' && unidade.ordem?.tipo === 'atacarObra') {
         const alvoObra = obraInimigaViva(unidade.ordem.obraId)
         if (alvoObra && emAlcanceDeObra(state, unidade, alvoObra, spec)) {
-          fereObra(alvoObra.id, spec.danoOrdem * fatorTiro(unidade.x, unidade.z, alvoObra.x, alvoObra.z, ranged))
-          unidades = unidades.map((item) =>
-            item.id === unidade.id ? { ...item, cooldown: PARTIDA.golpeCooldown } : item,
-          )
+          const danoObra = spec.danoOrdem * fatorTiro(unidade.x, unidade.z, alvoObra.x, alvoObra.z, ranged)
+          const abateu = fereObra(alvoObra.id, danoObra)
+          marcarAtaque(unidade.id, alvoObra.x, alvoObra.z)
+          emitirAtaqueTropa(unidade, ranged, pontoAtor(alvoObra.x, alvoObra.z, 0.9), danoObra, abateu, 'Obra Inimiga')
         }
         continue
       }
@@ -4678,10 +5319,9 @@ function passoUnidades(state: PartidaState, dt: number): PartidaState {
             base *
             multiplicadorTrianguloAoE(tipoAtacante, alvo.papel) *
             fatorTiro(unidade.x, unidade.z, alvo.x, alvo.z, ranged)
-          fere(alvo.id, dano)
-          unidades = unidades.map((item) =>
-            item.id === unidade.id ? { ...item, cooldown: PARTIDA.golpeCooldown } : item,
-          )
+          const abateu = fere(alvo.id, dano)
+          marcarAtaque(unidade.id, alvo.x, alvo.z)
+          emitirAtaqueTropa(unidade, ranged, pontoAtor(alvo.x, alvo.z, 0.65), dano, abateu, rotuloDeUnidade(alvo))
           continue
         }
       }
@@ -4693,10 +5333,11 @@ function passoUnidades(state: PartidaState, dt: number): PartidaState {
           const danoObra =
             (unidade.postura === 'ordens' ? spec.danoOrdem : spec.danoBase) *
             (alvoObra ? fatorTiro(unidade.x, unidade.z, alvoObra.x, alvoObra.z, ranged) : 1)
-          fereObra(obraId, danoObra)
-          unidades = unidades.map((item) =>
-            item.id === unidade.id ? { ...item, cooldown: PARTIDA.golpeCooldown } : item,
-          )
+          const abateu = fereObra(obraId, danoObra)
+          if (alvoObra) {
+            marcarAtaque(unidade.id, alvoObra.x, alvoObra.z)
+            emitirAtaqueTropa(unidade, ranged, pontoAtor(alvoObra.x, alvoObra.z, 0.9), danoObra, abateu, 'Obra Inimiga')
+          }
         }
       }
     }
@@ -4705,49 +5346,72 @@ function passoUnidades(state: PartidaState, dt: number): PartidaState {
       if ((unidade.papel === 'sitiante' || unidade.papel === 'dragao') && PARTIDA.levaAlvo === 'nucleo') {
         const nucleo = nucleoNosso(obras)
         if (nucleo && emContatoComObra(unidade.x, unidade.z, nucleo)) {
-          fereObra(nucleo.id, PARTIDA.danoSitio)
+          const abateu = fereObra(nucleo.id, PARTIDA.danoSitio)
           agressores.add(unidade.id)
-          unidades = unidades.map((item) =>
-            item.id === unidade.id ? { ...item, cooldown: PARTIDA.golpeCooldown } : item,
-          )
+          marcarAtaque(unidade.id, nucleo.x, nucleo.z)
+          emitirAtaqueTropa(unidade, false, pontoAtor(nucleo.x, nucleo.z, 0.9), PARTIDA.danoSitio, abateu, 'Nosso Núcleo')
           continue
         }
         const obraNoCaminho = obras.find((obra) => nossa(obra) && obra.hp > 0 && emContatoComObra(unidade.x, unidade.z, obra))
         if (obraNoCaminho) {
-          fereObra(obraNoCaminho.id, PARTIDA.danoSitio)
+          const abateu = fereObra(obraNoCaminho.id, PARTIDA.danoSitio)
           agressores.add(unidade.id)
-          unidades = unidades.map((item) =>
-            item.id === unidade.id ? { ...item, cooldown: PARTIDA.golpeCooldown } : item,
-          )
+          marcarAtaque(unidade.id, obraNoCaminho.x, obraNoCaminho.z)
+          emitirAtaqueTropa(unidade, false, pontoAtor(obraNoCaminho.x, obraNoCaminho.z, 0.9), PARTIDA.danoSitio, abateu, 'Obra Aliada')
           continue
         }
         const blocoBloqueando = unidade.rota?.semCaminho ? blocoNossoAdjacente(unidade.x, unidade.z, blocosMapa) : null
         if (blocoBloqueando) {
           fereBloco(blocoBloqueando, PARTIDA.danoSitio)
-          unidades = unidades.map((item) =>
-            item.id === unidade.id ? { ...item, cooldown: PARTIDA.golpeCooldown } : item,
-          )
+          marcarAtaque(unidade.id, blocoBloqueando.x, blocoBloqueando.z)
+          emitirAtaqueTropa(unidade, false, pontoAtor(blocoBloqueando.x, blocoBloqueando.z, 0.5), PARTIDA.danoSitio, false, 'Muralha')
         }
         continue
       }
       const tocadas = obras.filter((item) => nossa(item) && item.hp > 0 && emContatoComObra(unidade.x, unidade.z, item))
       const obraId = maisPerto(unidade.x, unidade.z, tocadas)
       if (obraId !== null) {
-        fereObra(obraId, PARTIDA.danoSitio)
+        const obraAlvo = tocadas.find((o) => o.id === obraId)
+        const abateu = fereObra(obraId, PARTIDA.danoSitio)
         agressores.add(unidade.id)
-        unidades = unidades.map((item) =>
-          item.id === unidade.id ? { ...item, cooldown: PARTIDA.golpeCooldown } : item,
-        )
+        if (obraAlvo) {
+          marcarAtaque(unidade.id, obraAlvo.x, obraAlvo.z)
+          emitirAtaqueTropa(unidade, false, pontoAtor(obraAlvo.x, obraAlvo.z, 0.9), PARTIDA.danoSitio, abateu, 'Obra Aliada')
+        }
         continue
       }
       const blocoAdj = unidade.rota?.semCaminho ? blocoNossoAdjacente(unidade.x, unidade.z, blocosMapa) : null
       if (blocoAdj) {
         fereBloco(blocoAdj, PARTIDA.danoSitio)
-        unidades = unidades.map((item) =>
-          item.id === unidade.id ? { ...item, cooldown: PARTIDA.golpeCooldown } : item,
-        )
+        marcarAtaque(unidade.id, blocoAdj.x, blocoAdj.z)
+        emitirAtaqueTropa(unidade, false, pontoAtor(blocoAdj.x, blocoAdj.z, 0.5), PARTIDA.danoSitio, false, 'Muralha')
       }
     }
+  }
+
+  const emitirTiroTorre = (torre: Obra, dest: Ponto3D, dano: number, abateu: boolean, rotuloAlvo: string) => {
+    const orig = pontoAtor(torre.x, torre.z, 2.35)
+    const dist = Math.hypot(dest.x - orig.x, dest.z - orig.z)
+    const ehNossa = torre.lado !== 'inimigo'
+    emitir({
+      tipo: 'torre',
+      lado: ehNossa ? 'aliado' : 'inimigo',
+      origem: orig,
+      destino: dest,
+      corHdr: ehNossa ? [0.65, 1.95, 2.95] : [2.85, 0.35, 0.55],
+      espessura: 0.068,
+      duracaoSeg: 0.2,
+      alturaArco: Math.min(1.6, dist * 0.08),
+      acertou: true,
+      zona: 'torso',
+      dano,
+      critico: false,
+      abateu,
+      distanciaMetros: Math.round(dist * 10) / 10,
+      tempoSim: state.tempo,
+      rotuloAtacante: ehNossa ? `Torre Nv.${torre.nivel}` : `Torre Inimiga Nv.${torre.nivel}`,
+      rotuloAlvo,
+    })
   }
 
   const jaAlvo = new Set<number>()
@@ -4779,7 +5443,8 @@ function passoUnidades(state: PartidaState, dt: number): PartidaState {
       const andaimeAlvo = obras.find((o) => o.id === andaimeId)
       const danoEf =
         campo && andaimeAlvo ? danoTorre * fatorAltura(hTorre - alturaEm(campo, andaimeAlvo.x, andaimeAlvo.z)) : danoTorre
-      fereObra(andaimeId, danoEf)
+      const abateu = fereObra(andaimeId, danoEf)
+      if (andaimeAlvo) emitirTiroTorre(torre, pontoAtor(andaimeAlvo.x, andaimeAlvo.z, 0.9), danoEf, abateu, 'Obra em Andaime')
       obras = obras.map((item) => (item.id === torre.id ? { ...item, cooldown: PARTIDA.torreCooldown } : item))
       continue
     }
@@ -4822,7 +5487,16 @@ function passoUnidades(state: PartidaState, dt: number): PartidaState {
         const danoHeroiEf = campo
           ? danoTorre * fatorAltura(hTorre - (alturaEm(campo, state.heroi.x, state.heroi.z) + state.heroi.y))
           : danoTorre
-        army = clampVidaPartida(army - aplicarReducaoHeroi(Math.ceil(danoHeroiEf), state.heroi.classe))
+        const danoAplicado = aplicarReducaoHeroi(Math.ceil(danoHeroiEf), state.heroi.classe)
+        const antes = army
+        army = clampVidaPartida(army - danoAplicado)
+        emitirTiroTorre(
+          torre,
+          pontoAtor(state.heroi.x, state.heroi.z, 0.9 + state.heroi.y),
+          danoAplicado,
+          antes > 0 && army <= 0,
+          'Herói',
+        )
       } else {
         const alvoUn = unidades.find((u) => u.id === id)
         const mult =
@@ -4831,7 +5505,10 @@ function passoUnidades(state: PartidaState, dt: number): PartidaState {
             : 1
         const danoUnEf =
           campo && alvoUn ? danoTorre * fatorAltura(hTorre - alturaEm(campo, alvoUn.x, alvoUn.z)) : danoTorre
-        fere(id, danoUnEf * mult)
+        const abateu = fere(id, danoUnEf * mult)
+        if (alvoUn) {
+          emitirTiroTorre(torre, pontoAtor(alvoUn.x, alvoUn.z, 0.65), danoUnEf * mult, abateu, rotuloDeUnidade(alvoUn))
+        }
       }
       obras = obras.map((item) => (item.id === torre.id ? { ...item, cooldown: PARTIDA.torreCooldown } : item))
       continue
@@ -4856,7 +5533,8 @@ function passoUnidades(state: PartidaState, dt: number): PartidaState {
       const obraAlvo = obras.find((o) => o.id === obraRivalId)
       const danoObraEf =
         campo && obraAlvo ? danoTorre * fatorAltura(hTorre - alturaEm(campo, obraAlvo.x, obraAlvo.z)) : danoTorre
-      fereObra(obraRivalId, danoObraEf)
+      const abateu = fereObra(obraRivalId, danoObraEf)
+      if (obraAlvo) emitirTiroTorre(torre, pontoAtor(obraAlvo.x, obraAlvo.z, 1.0), danoObraEf, abateu, 'Obra Rival')
       obras = obras.map((item) => (item.id === torre.id ? { ...item, cooldown: PARTIDA.torreCooldown } : item))
     }
   }
@@ -4899,6 +5577,8 @@ function passoUnidades(state: PartidaState, dt: number): PartidaState {
     heroi: army === state.heroi.army ? state.heroi : { ...state.heroi, army },
     versaoSolidos: state.versaoSolidos + (morreuSolido || quebrouBlocoMapa ? 1 : 0),
     versaoRecursos: state.versaoRecursos + (quebrouBlocoMapa ? 1 : 0),
+    eventosCombate: estadoEventos.eventosCombate,
+    seqEventoCombate: estadoEventos.seqEventoCombate,
   }
 }
 
@@ -5087,15 +5767,17 @@ function passoCurto(state: PartidaState, input: PartidaInput, dt: number): Parti
   )
   const eco = passoRecursosNaturais(atual.recursos, serrarias, minas, atual.relogioExtracao, dt, atual.restoExtracao)
 
+  const tempoNovo = atual.tempo + dt
   atual = {
     ...atual,
-    tempo: atual.tempo + dt,
+    tempo: tempoNovo,
     recursos: eco.recursos,
     madeira: atual.madeira + eco.ganhoMadeira,
     ouro: atual.ouro + eco.ganhoOuro,
     relogioExtracao: eco.relogioExtracao,
     restoExtracao: eco.restos,
     versaoRecursos: eco.mudouMalha ? atual.versaoRecursos + 1 : atual.versaoRecursos,
+    eventosCombate: podarEventosCombate(atual.eventosCombate, tempoNovo),
     heroi: {
       ...atual.heroi,
       shootCooldown: Math.max(0, atual.heroi.shootCooldown - dt),

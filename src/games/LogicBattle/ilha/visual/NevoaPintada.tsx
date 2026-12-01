@@ -1,7 +1,7 @@
 import { useFrame } from '@react-three/fiber'
 import React, { useEffect, useMemo, useRef } from 'react'
 import { Color, DataTexture, DoubleSide, LinearFilter, RedFormat, ShaderMaterial, UnsignedByteType } from 'three'
-import type { Olhar } from '../partidaPolicies'
+import { PARTIDA, type Olhar } from '../partidaPolicies'
 import type { PartidaState } from '../partidaSim'
 import { semRaycast } from '../raycastCena'
 import { BIOMA_VISUAL_CATALOG } from './biomaVisualCatalog'
@@ -93,12 +93,15 @@ const VERTEX = /* glsl */ `
 const FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   uniform float uRelevoCobre;
+  uniform float uSniperAberto;
   ${DECLARACOES_DA_NEVOA}
 
   void main() {
     // Com o relevo cobrindo, o chão (o próprio terreno) cuida da névoa DENTRO do quadrado inteiro; o plano só continua FORA dele (a câmera do Império olha além da borda). Desligado
     // (uRelevoCobre = 0) este teste nunca dispara e o plano é o de hoje.
     if (uRelevoCobre > 0.5 && vUv.x >= 0.0 && vUv.x <= 1.0 && vUv.y >= 0.0 && vUv.y <= 1.0) discard;
+    // Com a luneta Sniper aberta, libera a borda externa para enxergar o corredor óptico até 2 minimapas além do quadrado atual.
+    if (uSniperAberto > 0.5 && (vUv.x < 0.0 || vUv.x > 1.0 || vUv.y < 0.0 || vUv.y > 1.0)) discard;
     vec4 nevoa = corDaNevoa(vUv);
     if (nevoa.a < ${OPACIDADE_MINIMA_DA_NEVOA}) discard;
     gl_FragColor = nevoa;
@@ -132,6 +135,7 @@ export const NevoaPintada: React.FC<NevoaPintadaProps> = ({ sim, relevoCobre, un
           uLadoMundo: { value: LADO_NEVOA - 1 },
           uTempo: { value: 0 },
           uRelevoCobre: { value: 0 },
+          uSniperAberto: { value: 0 },
           uCorNunca: { value: new Color('#06070c') },
           uOpNunca: { value: 0.94 },
           uCorJa: { value: new Color('#0e1424') },
@@ -174,6 +178,10 @@ export const NevoaPintada: React.FC<NevoaPintadaProps> = ({ sim, relevoCobre, un
     u.uOpJa.value = cfg.opacidadeJa
     u.uTempo.value += Math.min(dt, 0.05)
     u.uRelevoCobre.value = relevoCobre.current ? 1 : 0
+    u.uSniperAberto.value =
+      PARTIDA.combate.sniperInterMapa && olhar !== 'imperio' && s.armaAtiva === 'sniper' && Boolean(s.sniperAdsAtivo)
+        ? 1
+        : 0
 
     // a máscara só é recalculada quando o chão visto muda (versaoChao) ou quando o corpo se move para outra célula; o herói e as tropas se movem sempre, então recalcula a cada ~0,1 s
     const agora = performance.now()

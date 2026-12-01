@@ -170,8 +170,15 @@ export const TropasCena: React.FC<TropasCenaProps> = ({
       const baseY = Y_SOLO_VISUAL + (possuidaAgora && state.posse ? state.posse.y : 0) + desnivelDoAtor(chaoDaTropa, unidade.x, unidade.z, possuidaAgora && state.posse ? state.posse.y : 0)
 
       let yaw = 0
+      const tempoGolpe = unidade.ultimoGolpeEm !== undefined ? state.tempo - unidade.ultimoGolpeEm : 99
+      const tempoDano = unidade.ultimoDanoEm !== undefined ? state.tempo - unidade.ultimoDanoEm : 99
+      const golpeAtivo = tempoGolpe >= 0 && tempoGolpe < 0.2 ? 1 - tempoGolpe / 0.2 : 0
+      const danoFlash = tempoDano >= 0 && tempoDano < 0.12 ? 1 - tempoDano / 0.12 : 0
+
       if (possuidaAgora && state.posse) {
         yaw = -state.posse.yaw
+      } else if (unidade.alvoYaw !== undefined && tempoGolpe < 1.2) {
+        yaw = unidade.alvoYaw
       } else if (unidade.ordem?.tipo === 'mover') {
         const dx = unidade.ordem.x - unidade.x
         const dz = unidade.ordem.z - unidade.z
@@ -180,6 +187,8 @@ export const TropasCena: React.FC<TropasCenaProps> = ({
         const dx = unidade.ordem.x - unidade.x
         const dz = unidade.ordem.z - unidade.z
         if (Math.hypot(dx, dz) > 0.1) yaw = Math.atan2(dx, dz)
+      } else if (unidade.alvoYaw !== undefined) {
+        yaw = unidade.alvoYaw
       }
 
       const sx = perfil.escala[0]
@@ -219,10 +228,12 @@ export const TropasCena: React.FC<TropasCenaProps> = ({
       cor.set(unidade.lado === 'aliado' ? '#0f172a' : '#090d16')
       instBotasRef.current?.setColorAt(n, cor)
 
-      // 4. Torso (diferencia Soldado/Arqueiro/Lanceiro por cor sutil)
-      porLocal(0, 0.5, 0, 0, 0, Math.sin(fase * 0.5) * 0.045, unidade.papel === 'sitiante' ? 1.25 : 1, 1, 1)
+      // 4. Torso (diferencia Soldado/Arqueiro/Lanceiro por cor sutil + flash rápido ao sofrer dano)
+      porLocal(0, 0.5, golpeAtivo * 0.08, golpeAtivo * 0.14, 0, Math.sin(fase * 0.5) * 0.045, unidade.papel === 'sitiante' ? 1.25 : 1, 1, 1)
       instTorsoRef.current?.setMatrixAt(n, dummy.matrix)
-      if (unidade.lado === 'aliado') {
+      if (danoFlash > 0.15) {
+        cor.set(unidade.lado === 'inimigo' ? '#fef08a' : '#fecaca')
+      } else if (unidade.lado === 'aliado') {
         if (unidade.tipoTropa === 'arqueiro') cor.set(selecionada ? '#38bdf8' : '#0284c7')
         else if (unidade.tipoTropa === 'lanceiro') cor.set(selecionada ? '#c084fc' : '#7e22ce')
         else cor.set(perfil.corArmadura)
@@ -232,9 +243,9 @@ export const TropasCena: React.FC<TropasCenaProps> = ({
       instTorsoRef.current?.setColorAt(n, cor)
 
       // 5. Cabeça
-      porLocal(0, 0.9, 0)
+      porLocal(0, 0.9, golpeAtivo * 0.06)
       instCabecaRef.current?.setMatrixAt(n, dummy.matrix)
-      cor.set(unidade.lado === 'aliado' ? '#fde68a' : '#18181b')
+      cor.set(danoFlash > 0.25 ? '#ffffff' : unidade.lado === 'aliado' ? '#fde68a' : '#18181b')
       instCabecaRef.current?.setColorAt(n, cor)
 
       // 6. Elmo / Capuz
@@ -256,14 +267,16 @@ export const TropasCena: React.FC<TropasCenaProps> = ({
       cor.set(perfil.corEscudo)
       instEscudoRef.current?.setColorAt(n, cor)
 
-      // 8. Arma (Lança maior para Lanceiro, Arco curvo/vertical para Arqueiro, Espada para Soldado)
+      // 8. Arma (Lança maior para Lanceiro, Arco curvo/vertical para Arqueiro, Espada para Soldado + estocada ao golpear)
       const ehLanceiro = unidade.lado === 'aliado' && unidade.tipoTropa === 'lanceiro'
       const ehArqueiro = unidade.lado === 'aliado' && unidade.tipoTropa === 'arqueiro'
+      const avancoArma = golpeAtivo * (ehArqueiro ? 0.14 : 0.32)
+      const inclinaArma = (ehLanceiro ? 0.45 : 0.18) + golpeAtivo * (ehArqueiro ? 0.25 : 0.72)
       porLocal(
         0.27,
         ehLanceiro ? 0.78 : 0.58,
-        ehLanceiro ? 0.16 : 0.09,
-        ehLanceiro ? 0.45 : 0.18,
+        (ehLanceiro ? 0.16 : 0.09) + avancoArma,
+        inclinaArma,
         0,
         0,
         ehArqueiro ? 0.85 : 1,

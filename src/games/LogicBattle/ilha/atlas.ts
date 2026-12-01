@@ -429,6 +429,39 @@ export function voltarAoCorpo(atlas: Atlas): Atlas {
   return olharMapa(atlas, atlas.heroiI, atlas.heroiJ)
 }
 
+/**
+ * Garante a existência das fichas no corredor óptico da Sniper (até 2 minimapas) e promove no máximo
+ * `maxPromovidas` (padrão 3) para `ritmo: 'cheio'` enquanto a luneta está aberta, evitando que alvos
+ * distantes teleportem em passos de 1 s. Ao sair da luneta, `encolher` normal devolve à política ativa.
+ */
+export function sincronizarCorredorSniper(
+  atlas: Atlas,
+  quadrados: readonly Indice[],
+  maxPromovidas = 3,
+): Atlas {
+  if (!PARTIDA.combate.sniperInterMapa || quadrados.length === 0) return atlas
+  const estagio = estagioDoHeroi(atlas.fichas, atlas.heroiI, atlas.heroiJ)
+  let fichas = atlas.fichas
+  let alterou = false
+  const limite = Math.max(0, Math.min(3, Math.floor(maxPromovidas)))
+  for (let idx = 0; idx < quadrados.length; idx += 1) {
+    const q = quadrados[idx]
+    if (q.i === atlas.cenaI && q.j === atlas.cenaJ) continue
+    const existente = achar(fichas, q.i, q.j)
+    if (!existente) {
+      const nova = nascer(q.i, q.j, estagio)
+      fichas = [...fichas, idx < limite ? nova : { ...nova, ritmo: 'lento' }]
+      alterou = true
+    } else if (idx < limite && existente.ritmo !== 'cheio') {
+      fichas = fichas.map((f) => (f.i === q.i && f.j === q.j ? { ...f, ritmo: 'cheio' } : f))
+      alterou = true
+    }
+  }
+  if (!alterou) return atlas
+  const cartografia = atualizarCartografia(atlas.cartografia, fichas)
+  return { ...atlas, fichas, cartografia }
+}
+
 export function colocarHeroi(atlas: Atlas, x: number, z: number): Atlas {
   const fichas = atlas.fichas.map((ficha) =>
     ficha.i === atlas.heroiI && ficha.j === atlas.heroiJ

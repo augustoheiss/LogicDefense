@@ -380,6 +380,16 @@ export const PARTIDA = {
     tochasObras: true as boolean,
     respostas: true as boolean,
   },
+  // COMBATE VIVO, CRÍTICOS 5×, ARSENAL & SNIPER INTER-MINIMAPA (01/12/2026):
+  // Chaves independentes para rollback instantâneo (< 60 s) mantendo I1 intacto quando desligadas.
+  combate: {
+    vfxAtivo: true as boolean,
+    criticosAtivos: true as boolean,
+    arsenalAtivo: true as boolean,
+    sniperInterMapa: true as boolean,
+    fatorDanoImperio: 0.45,
+    taxaAcertoImperio: 0.72,
+  },
   qualidadeGraficaPadrao: 'auto' as QualidadeGraficaPreset,
   capacidadePoolBiomasGpu: 2,
   mostrarFaixaTiroVisual: false as boolean,
