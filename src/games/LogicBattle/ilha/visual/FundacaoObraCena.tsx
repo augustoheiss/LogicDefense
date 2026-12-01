@@ -13,6 +13,7 @@ import { chaoRevelado, cobertoAgora, obraEmConstrucao, type Obra, type PartidaSt
 import { semRaycast } from '../raycastCena'
 import { desnivelDaObraNoChao } from '../relevo/alturaVisual'
 import type { ChaoDoDesenho } from '../relevo/alturaVisual'
+import { fatorDeReflexo } from './ceuEIbl'
 import {
   calcularCurvaConstrucao,
   classificarSuporteObra,
@@ -228,6 +229,7 @@ const FundacaoObraItem: React.FC<{
                   roughnessMap={texMadeira?.roughnessMap ?? null}
                   roughness={0.72}
                   metalness={0.06}
+                  envMapIntensity={fatorDeReflexo(0.06, 0.72)}
                 />
               </mesh>
               <mesh position={[0, 0.33, -dim[2] * 0.28]} raycast={semRaycast}>
@@ -280,6 +282,7 @@ const FundacaoObraItem: React.FC<{
           roughnessMap={texCanteiro?.roughnessMap ?? null}
           roughness={0.9}
           metalness={0.04}
+          envMapIntensity={fatorDeReflexo(0.04, 0.9)}
         />
       </mesh>
 
@@ -332,6 +335,7 @@ const FundacaoObraItem: React.FC<{
                 roughnessMap={texPedra?.roughnessMap ?? null}
                 roughness={0.84}
                 metalness={0.08}
+                envMapIntensity={fatorDeReflexo(0.08, 0.84)}
               />
             </mesh>
             <mesh position={[0, 0.34, 0]} receiveShadow={sombrasAtivas} castShadow={sombrasAtivas} raycast={semRaycast}>
@@ -344,6 +348,7 @@ const FundacaoObraItem: React.FC<{
                 roughnessMap={texPedra?.roughnessMap ?? null}
                 roughness={0.82}
                 metalness={0.08}
+                envMapIntensity={fatorDeReflexo(0.08, 0.82)}
               />
             </mesh>
           </>
@@ -371,7 +376,7 @@ export const FundacoesObrasCena: React.FC<{
 }> = ({ state, lagoas, texturasBlocos = null, sombrasAtivas = false, campo }) => {
   const geos = useMemo<GeosFundacaoCompartilhadas>(
     () => ({
-      estaca: new CylinderGeometry(0.11, 0.13, 0.58, 8),
+      estaca: new CylinderGeometry(0.11, 0.14, 1.85, 8),
       bracadeira: new CylinderGeometry(0.125, 0.125, 0.07, 8),
       anelOnda: new RingGeometry(0.84, 1.0, 28),
       poeira: new DodecahedronGeometry(0.11, 0),

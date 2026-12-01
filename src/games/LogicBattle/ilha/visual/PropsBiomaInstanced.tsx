@@ -50,24 +50,34 @@ const MAX_PEDRAS = 200
 const MAX_MARGENS = 120
 
 function criarGeometriaTufoGrama(): BufferGeometry {
+  // Touceira estilizada de 3 lâminas cruzadas a 60° com ponta levemente inclinada (muito mais cheia que 2 triângulos planos)
   const geo = new BufferGeometry()
-  const w = 0.09
-  const h = 0.34
-  const positions = new Float32Array([
-    -w, 0, 0, w, 0, 0, 0, h, 0.04,
-    0, 0, -w, 0, 0, w, -0.04, h, 0,
-  ])
-  const normals = new Float32Array([
-    0, 0.5, 0.86, 0, 0.5, 0.86, 0, 0.8, 0.6,
-    0.86, 0.5, 0, 0.86, 0.5, 0, 0.6, 0.8, 0,
-  ])
-  const uvs = new Float32Array([
-    0, 0, 1, 0, 0.5, 1,
-    0, 0, 1, 0, 0.5, 1,
-  ])
-  geo.setAttribute('position', new Float32BufferAttribute(positions, 3))
-  geo.setAttribute('normal', new Float32BufferAttribute(normals, 3))
-  geo.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
+  const w = 0.095
+  const h = 0.38
+  const pos: number[] = []
+  const norm: number[] = []
+  const uv: number[] = []
+  const angulos = [0, Math.PI / 3, (2 * Math.PI) / 3]
+  for (let i = 0; i < angulos.length; i += 1) {
+    const a = angulos[i]
+    const ca = Math.cos(a)
+    const sa = Math.sin(a)
+    const tilt = 0.065 * (i % 2 === 0 ? 1 : -1)
+    pos.push(
+      -w * ca, 0, -w * sa,
+      w * ca, 0, w * sa,
+      -sa * tilt, h * (0.92 + (i % 2) * 0.14), ca * tilt,
+    )
+    norm.push(
+      -sa * 0.6, 0.75, ca * 0.6,
+      -sa * 0.6, 0.75, ca * 0.6,
+      0, 0.95, 0.3,
+    )
+    uv.push(0, 0, 1, 0, 0.5, 1)
+  }
+  geo.setAttribute('position', new Float32BufferAttribute(new Float32Array(pos), 3))
+  geo.setAttribute('normal', new Float32BufferAttribute(new Float32Array(norm), 3))
+  geo.setAttribute('uv', new Float32BufferAttribute(new Float32Array(uv), 2))
   return geo
 }
 

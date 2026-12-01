@@ -154,6 +154,38 @@ export function tocarSomTrocaArma(): void {
   tocarTom(ctx, t, 0.06, 'square', 320, 520, 0.03)
 }
 
+export function tocarSomAlertaAtaque(): void {
+  const ctx = obterAudioContext()
+  if (!ctx) return
+  const t = ctx.currentTime
+  tocarTom(ctx, t, 0.14, 'triangle', 520, 780, 0.05)
+}
+
+export function tocarSomAnoitecer(): void {
+  const ctx = obterAudioContext()
+  if (!ctx) return
+  const t = ctx.currentTime
+  // Uivo atmosférico suave indicando chegada da noite e da fauna selvagem
+  tocarTom(ctx, t, 0.55, 'sine', 290, 440, 0.045)
+  tocarTom(ctx, t, 0.75, 'sine', 440, 210, 0.04, 0.5)
+}
+
+export function tocarSomAmanhecer(): void {
+  const ctx = obterAudioContext()
+  if (!ctx) return
+  const t = ctx.currentTime
+  tocarTom(ctx, t, 0.25, 'triangle', 440, 660, 0.035)
+  tocarTom(ctx, t, 0.32, 'triangle', 660, 880, 0.03, 0.18)
+}
+
+export function tocarSomVarredura(): void {
+  const ctx = obterAudioContext()
+  if (!ctx) return
+  const t = ctx.currentTime
+  tocarTom(ctx, t, 0.35, 'sine', 480, 1240, 0.06)
+  tocarTom(ctx, t, 0.28, 'triangle', 1240, 860, 0.04, 0.22)
+}
+
 /**
  * Toca som sintetizado de um evento de combate com atenuação por distância até a câmera.
  */

@@ -11,6 +11,7 @@ export type IconeId =
   | 'britador'
   | 'serraria'
   | 'mina'
+  | 'fogueira'
   | 'evoluir'
   | 'tropa'
   | 'todas'
@@ -81,6 +82,12 @@ export const META_INTENCOES: Readonly<Record<IconeId, MetaIntencao>> = {
     titulo: 'Mina de Ouro & Acesso ao Subsolo',
     resumo: 'Extrai ouro passivo e abre escada para explorar a galeria subterrânea em 1ª pessoa (6s frágil).',
     detalhe: 'Custo: 3 madeiras ou 1 licença. Deseja confirmar a construção da Mina?',
+  },
+  fogueira: {
+    id: 'fogueira',
+    titulo: 'Fogueira de Vigia Noturna',
+    resumo: 'Ilumina um grande raio à noite (16 m de visão), repele o surgimento de Aranhas e Lobos em 18 m e orienta a base no escuro (3s).',
+    detalhe: 'Custo: 3 madeiras (ou 1 licença). Deseja posicionar a Fogueira de Vigia?',
   },
   evoluir: {
     id: 'evoluir',
@@ -265,6 +272,13 @@ export const IconeSvg: React.FC<{ id: IconeId; size?: number }> = ({ id, size = 
         <svg {...common}>
           <path d="M6 9l6-6 6 6-6 12L6 9z" />
           <path d="M6 9h12" />
+        </svg>
+      )
+    case 'fogueira':
+      return (
+        <svg {...common}>
+          <path d="M12 3c2.5 3.5 5 6 5 9.5a5 5 0 0 1-10 0C7 9 9.5 6.5 12 3z" />
+          <path d="M5 20l14-3M5 17l14 3" />
         </svg>
       )
     case 'evoluir':

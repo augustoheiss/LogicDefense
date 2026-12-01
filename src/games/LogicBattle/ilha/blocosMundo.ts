@@ -67,6 +67,7 @@ export const REQUISITOS_CONSAGRACAO: Readonly<
   britador: { minBlocos: 4, minAltura: 1, resumo: 'Mínimo 4 blocos' },
   serraria: { minBlocos: 4, minAltura: 1, resumo: 'Mínimo 4 blocos' },
   mina: { minBlocos: 6, minAltura: 1, resumo: 'Mínimo 6 blocos' },
+  fogueira: { minBlocos: 3, minAltura: 1, resumo: 'Mínimo 3 blocos' },
 }
 
 export function chaveBlocoMundo(gx: number, gy: number, gz: number): string {

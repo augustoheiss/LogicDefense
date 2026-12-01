@@ -2905,3 +2905,143 @@
     max-width: 62vw;
   }
 }
+
+/* ─── Ciclo Dia/Noite, Bestiário de Sprites & Mini-Sprites no Feed (Fases V2–V4) ───────────────────────── */
+.ilha-relogio-dia {
+  position: absolute;
+  top: 14px;
+  right: 68px;
+  z-index: 6;
+  pointer-events: none;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  backdrop-filter: blur(4px);
+}
+
+.ilha-relogio-dia.fase-noite {
+  background: rgba(15, 23, 42, 0.9);
+  border-color: rgba(129, 140, 248, 0.55);
+  color: #c7d2fe;
+}
+
+.ilha-relogio-dia.fase-entardecer,
+.ilha-relogio-dia.fase-amanhecer {
+  border-color: rgba(251, 146, 60, 0.55);
+  color: #fed7aa;
+}
+
+.ilha-feed-linha {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ilha-feed-sprite {
+  flex: 0 0 auto;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.ilha-bestiario-modal {
+  width: min(760px, calc(100% - 28px));
+  max-height: min(82vh, 660px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.ilha-bestiario-topo {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ilha-bestiario-topo h3 {
+  margin: 0;
+  font-size: 16px;
+  color: #f8fafc;
+}
+
+.ilha-bestiario-topo p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.ilha-bestiario-abas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ilha-bestiario-grade {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+  gap: 8px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.ilha-bestiario-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.ilha-bestiario-card.futuro {
+  opacity: 0.72;
+  border-style: dashed;
+}
+
+.ilha-bestiario-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ilha-bestiario-info strong {
+  font-size: 12.5px;
+  color: #f8fafc;
+}
+
+.ilha-bestiario-meta {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.ilha-bestiario-meta em {
+  color: #facc15;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.ilha-bestiario-info p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.3;
+  color: #cbd5e1;
+}
+
+@media (max-width: 600px) {
+  .ilha-relogio-dia {
+    top: 52px;
+    right: 8px;
+    font-size: 10.5px;
+    padding: 3px 8px;
+  }
+}

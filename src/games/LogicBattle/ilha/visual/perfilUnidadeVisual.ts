@@ -6,6 +6,9 @@ export type ArquetipoVisualUnidade =
   | 'inimigo_ariete'
   | 'inimigo_dragao'
   | 'inimigo_batedor'
+  | 'selvagem_aranha'
+  | 'selvagem_lobo'
+  | 'selvagem_urso'
 
 export interface PerfilVisualUnidade {
   readonly arquetipo: ArquetipoVisualUnidade
@@ -98,6 +101,54 @@ export function perfilVisualDaUnidade(
         roughness: 0.58,
         frequenciaMarcha: 6.4,
         amplitudeMarcha: 0.035,
+      }
+    case 'aranha_gigante':
+      return {
+        arquetipo: 'selvagem_aranha',
+        escala: [1.15, 0.9, 1.2],
+        corArmadura: '#1e1b24',
+        corArmaduraSecundaria: '#3b0764',
+        corDetalhes: '#581c87',
+        corArma: '#dc2626',
+        corEscudo: '#18181b',
+        corOlhosEmissive: '#ef4444',
+        intensidadeOlhos: 2.2,
+        metalness: 0.25,
+        roughness: 0.52,
+        frequenciaMarcha: 8.5,
+        amplitudeMarcha: 0.03,
+      }
+    case 'lobo_sombrio':
+      return {
+        arquetipo: 'selvagem_lobo',
+        escala: [1.0, 0.85, 1.15],
+        corArmadura: '#1f2937',
+        corArmaduraSecundaria: '#334155',
+        corDetalhes: '#0f172a',
+        corArma: '#e2e8f0',
+        corEscudo: '#1e293b',
+        corOlhosEmissive: '#38bdf8',
+        intensidadeOlhos: 2.1,
+        metalness: 0.15,
+        roughness: 0.72,
+        frequenciaMarcha: 9.2,
+        amplitudeMarcha: 0.04,
+      }
+    case 'urso_alfa':
+      return {
+        arquetipo: 'selvagem_urso',
+        escala: [1.38, 1.25, 1.45],
+        corArmadura: '#3b2416',
+        corArmaduraSecundaria: '#5c3a21',
+        corDetalhes: '#1c1917',
+        corArma: '#fde68a',
+        corEscudo: '#292524',
+        corOlhosEmissive: '#f59e0b',
+        intensidadeOlhos: 2.0,
+        metalness: 0.12,
+        roughness: 0.82,
+        frequenciaMarcha: 4.4,
+        amplitudeMarcha: 0.05,
       }
     case 'horda':
     case 'tropa':

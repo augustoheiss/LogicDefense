@@ -215,8 +215,8 @@ export function limiteHeroisPorNivelNucleo(nivelMaxNucleo: number): number {
   return 3
 }
 export type Postura = 'ordens' | 'automatico' | 'vigia' | 'noLugar' | 'calado'
-export type PecaId = 'nucleo' | 'torre' | 'portao' | 'quartel' | 'britador' | 'serraria' | 'mina'
-export type Papel = 'horda' | 'tropa' | 'sitiante' | 'isca' | 'dragao'
+export type PecaId = 'nucleo' | 'torre' | 'portao' | 'quartel' | 'britador' | 'serraria' | 'mina' | 'fogueira'
+export type Papel = 'horda' | 'tropa' | 'sitiante' | 'isca' | 'dragao' | 'aranha_gigante' | 'lobo_sombrio' | 'urso_alfa'
 export type PoliticaMinimapas = 'atual' | 'alguns' | 'todos'
 export type QualidadeGraficaPreset = 'auto' | 'leve' | 'bonito' | 'ultra'
 
@@ -229,6 +229,7 @@ export const DIMENSOES_OBRA: Record<PecaId, [number, number, number]> = {
   mina: [2.1, 1.5, 2.1],
   torre: [1.1, 2.4, 1.1],
   portao: [2.4, 2.2, 0.4],
+  fogueira: [1.2, 0.9, 1.2],
 }
 
 export const TEMPO_CONSTRUCAO: Record<PecaId, number> = {
@@ -239,6 +240,7 @@ export const TEMPO_CONSTRUCAO: Record<PecaId, number> = {
   britador: 5,
   serraria: 5,
   mina: 6,
+  fogueira: 3,
 }
 
 export interface OrdemMover {
@@ -389,6 +391,21 @@ export const PARTIDA = {
     sniperInterMapa: true as boolean,
     fatorDanoImperio: 0.45,
     taxaAcertoImperio: 0.72,
+  },
+  // EVOLUÇÃO 3D, CÂMERA 3P BATTLEFIELD HEROES, PERSONAGENS ESTILIZADOS, DIA/NOITE & FAUNA NOTURNA (01/12/2026):
+  camera3pOts: true as boolean,
+  modelosEstilizados: true as boolean,
+  diaNoite: {
+    ativo: true as boolean,
+    duracaoCicloSeg: 360,
+    luzesNoturnas: true as boolean,
+  },
+  faunaNoturna: {
+    ativo: true as boolean,
+    aranha: true as boolean,
+    lobo: true as boolean,
+    urso: true as boolean,
+    raioSeguroFogueira: 18,
   },
   qualidadeGraficaPadrao: 'auto' as QualidadeGraficaPreset,
   capacidadePoolBiomasGpu: 2,

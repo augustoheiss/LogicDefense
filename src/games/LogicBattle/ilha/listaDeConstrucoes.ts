@@ -54,10 +54,11 @@ const NOME_CURTO: Readonly<Record<PecaId, string>> = {
   britador: 'Britador',
   serraria: 'Serraria',
   mina: 'Mina',
+  fogueira: 'Fogueira',
 }
 
 /** A ordem dos tipos na lista: o núcleo primeiro, depois a defesa, o recrutamento e a economia. */
-const ORDEM_DO_TIPO: Readonly<Record<PecaId, number>> = { nucleo: 0, torre: 1, portao: 2, quartel: 3, britador: 4, serraria: 5, mina: 6 }
+const ORDEM_DO_TIPO: Readonly<Record<PecaId, number>> = { nucleo: 0, torre: 1, fogueira: 2, portao: 3, quartel: 4, britador: 5, serraria: 6, mina: 7 }
 
 const finito = (v: number, padrao = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : padrao)
 const naoNegativo = (v: number): number => Math.max(0, finito(v))
