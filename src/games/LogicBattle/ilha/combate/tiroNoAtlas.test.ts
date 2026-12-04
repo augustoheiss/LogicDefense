@@ -59,7 +59,9 @@ export function run(): void {
     'cheio',
   )
 
-  let cena = definirSniperAds(definirArmaAtiva(definirOlhar(estadoCena(atlas), 'primeira'), 'sniper'), true, 2)
+  let cenaBase = estadoCena(atlas)
+  cenaBase = { ...cenaBase, heroi: { ...cenaBase.heroi, classe: 'ataque' } }
+  let cena = definirSniperAds(definirArmaAtiva(definirOlhar(cenaBase, 'primeira'), 'sniper'), true, 2)
   cena = {
     ...cena,
     heroi: { ...cena.heroi, x: 0, z: 0, y: 0, yaw: -Math.PI / 2, pitch: 0, shootCooldown: 0 },

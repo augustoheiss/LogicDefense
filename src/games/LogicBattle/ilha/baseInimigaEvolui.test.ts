@@ -90,7 +90,7 @@ export function run(): void {
       const base = longeDeTudo(createPartida())
       const nuc = base.obras.find((o) => o.lado === 'inimigo' && o.tipo === 'nucleo')!
       const torre: Obra = { id: 905, lado: 'inimigo', tipo: 'torre', x: 20, z: 30, nivel, hp: 50, maxHp: 50, gateApplied: false, cooldown: 0 }
-      return { ...base, unidades: [], obras: [{ ...nuc, x: 40, z: 40, cooldown: 1e9 }, torre], heroi: { ...base.heroi, x: 20, z: 30 - d, army: 1000 } }
+      return { ...base, unidades: [], obras: [{ ...nuc, x: 40, z: 40, cooldown: 1e9 }, torre], heroi: { ...base.heroi, classe: 'ataque', x: 20, z: 30 - d, army: 1000 } }
     }
     const vidaDepois = (s: PartidaState) => stepPartida(s, INPUT_PARADO, 0.05).heroi.army
     assert(1000 - vidaDepois(heroiAlvo(10, 1)) === Math.ceil(danoDaTorreNoNivel(1)) && 1000 - vidaDepois(heroiAlvo(10, 5)) === Math.ceil(danoDaTorreNoNivel(5)), 'torre inimiga: o dano do nível 5 é o da tabela (muito acima do nível 1)')

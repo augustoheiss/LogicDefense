@@ -250,7 +250,12 @@ export function run(): void {
 
   const inicioCerco = createPartida()
   const nucleoCerco = inicioCerco.obras.find((obra) => obra.lado === 'inimigo' && obra.tipo === 'nucleo')!
-  const campoCerco = { ...inicioCerco, unidades: [], obras: [{ ...nucleoCerco, x: 0, z: 8 }] }
+  const campoCerco = {
+    ...inicioCerco,
+    heroi: { ...inicioCerco.heroi, classe: 'ataque' as const },
+    unidades: [],
+    obras: [{ ...nucleoCerco, x: 0, z: 8 }],
+  }
   let conquista = escreverCena(criarAtlas(), campoCerco)
   conquista = escreverCena(conquista, atirar(estadoCena(conquista)))
   assert(estadoCena(conquista).obras[0].hp === 88 && fichaEm(conquista, 0, 0)?.alerta === 'nenhum', 'tiro publicado na cena atual atualiza HP sem aviso remoto')
@@ -327,14 +332,17 @@ export function run(): void {
   )
 
   // Persistência de mapa com blocos manuais (blocosMapa) sob pressão de residentes
-  const comBlocoLivre = editarBlocoMundo(
-    { ...createPartida(), semCorpo: true, madeira: 5, obras: [], unidades: [] },
-    6,
-    0,
-    6,
-    'adicionar',
-    'madeira',
-  )
+  const comBlocoLivre = {
+    ...editarBlocoMundo(
+      { ...createPartida(), madeira: 5, obras: [], unidades: [] },
+      6,
+      0,
+      6,
+      'adicionar',
+      'madeira',
+    ),
+    semCorpo: true,
+  }
   let persistBlocos = escreverFicha(criarAtlas(), 4, 4, comBlocoLivre, 'cheio')
   persistBlocos = escreverFicha(persistBlocos, 3, 3, { ...createPartida(), semCorpo: true, obras: [], unidades: [] }, 'cheio')
   persistBlocos = escreverFicha(persistBlocos, 1, 0, { ...createPartida(), semCorpo: true, obras: [], unidades: [] }, 'cheio')

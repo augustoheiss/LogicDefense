@@ -69,6 +69,13 @@ import { elevacaoDaLinha, elevacaoDoAnel, inclinarSegmento, segmentosDaPatrulha 
 import { raioContraTerreno } from './relevo/raioTerreno'
 import { criarRelevoDoMundo, ORCAMENTO_POR_QUADRO_MS, type RelevoDoMundo } from './relevo/relevoNoEstado'
 import {
+  armasPermitidasParaClasse,
+  classePodeUsarArma,
+  custoMadeiraRelocacao,
+  ehClasseConstrutor,
+  tempoRelocacaoObra,
+} from './construcaoManual'
+import {
   abrirAltar,
   alternarSubsolo,
   alvoDoBotao,
@@ -95,6 +102,7 @@ import {
   encontrarConstrutorOcioso,
   enfileirarHeroi,
   enfileirarTropa,
+  escolherConstrutorParaObra,
   evoluir,
   fecharAltar,
   iniciarObra,
@@ -106,6 +114,7 @@ import {
   obraEmConstrucao,
   ordenar,
   ordenarConstrutorColetar,
+  ordenarConstrutorConstruir,
   ordenarConstrutorReparar,
   ordenarHeroi,
   pararUnidades,
@@ -114,6 +123,7 @@ import {
   podeEvoluir,
   podeFundarEm,
   podeMoverObraEm,
+  podeUsarModoMinecraft,
   podeVenderObra,
   pular,
   registrarErroNoAltar,
@@ -1362,7 +1372,7 @@ function Cena(props: {
         const pz = Math.round(p.z * 2) / 2
         const tipoGhost = pecaAtiva ?? obraMover!.tipo
         const check = pecaAtiva
-          ? podeFundarEm(state, pecaAtiva, px, pz, { cobrarRecursos: true, exigirRevelado: true })
+          ? podeFundarEm(state, pecaAtiva, px, pz, { cobrarRecursos: true, exigirRevelado: true, exigirConstrutor: true })
           : podeMoverObraEm(state, obraMover!.id, px, pz, { exigirRevelado: true })
         const ass = pecaAtiva
           ? `${pecaAtiva}:${px}:${pz}:${check.ok ? 1 : 0}`
@@ -2495,16 +2505,17 @@ export const IlhaRua: React.FC = () => {
         previous.ruaPercorrida !== next.ruaPercorrida ||
         previous.versaoSolidos !== next.versaoSolidos ||
         previous.obras.length !== next.obras.length ||
+        previous.heroi.classe !== next.heroi.classe ||
         previous.obras
           .map(
             (obra) =>
-              `${obra.id}:${obra.lado}:${obra.hp}:${obra.nivel}:${Math.ceil((obra.construindoRestante ?? 0) * 2)}:${obra.filaProducao?.length ?? 0}:${Math.ceil((obra.filaProducao?.[0]?.tempoRestanteSeg ?? 0) * 2)}:${obra.rallyPoint ? `${Math.round(obra.rallyPoint.x)},${Math.round(obra.rallyPoint.z)}` : ''}:${obra.lado === 'inimigo' ? (cobertoAgora(previous, obra.x, obra.z) ? 1 : 0) : 1}`,
+              `${obra.id}:${obra.lado}:${obra.hp}:${obra.nivel}:${Math.ceil((obra.construindoRestante ?? 0) * 2)}:${obra.construtoresAtivos ?? 0}:${Math.ceil(obra.relocacaoCooldown ?? 0)}:${obra.filaProducao?.length ?? 0}:${Math.ceil((obra.filaProducao?.[0]?.tempoRestanteSeg ?? 0) * 2)}:${obra.rallyPoint ? `${Math.round(obra.rallyPoint.x)},${Math.round(obra.rallyPoint.z)}` : ''}:${obra.lado === 'inimigo' ? (cobertoAgora(previous, obra.x, obra.z) ? 1 : 0) : 1}`,
           )
           .join() !==
         next.obras
           .map(
             (obra) =>
-              `${obra.id}:${obra.lado}:${obra.hp}:${obra.nivel}:${Math.ceil((obra.construindoRestante ?? 0) * 2)}:${obra.filaProducao?.length ?? 0}:${Math.ceil((obra.filaProducao?.[0]?.tempoRestanteSeg ?? 0) * 2)}:${obra.rallyPoint ? `${Math.round(obra.rallyPoint.x)},${Math.round(obra.rallyPoint.z)}` : ''}:${obra.lado === 'inimigo' ? (cobertoAgora(next, obra.x, obra.z) ? 1 : 0) : 1}`,
+              `${obra.id}:${obra.lado}:${obra.hp}:${obra.nivel}:${Math.ceil((obra.construindoRestante ?? 0) * 2)}:${obra.construtoresAtivos ?? 0}:${Math.ceil(obra.relocacaoCooldown ?? 0)}:${obra.filaProducao?.length ?? 0}:${Math.ceil((obra.filaProducao?.[0]?.tempoRestanteSeg ?? 0) * 2)}:${obra.rallyPoint ? `${Math.round(obra.rallyPoint.x)},${Math.round(obra.rallyPoint.z)}` : ''}:${obra.lado === 'inimigo' ? (cobertoAgora(next, obra.x, obra.z) ? 1 : 0) : 1}`,
           )
           .join() ||
         previous.unidades.length !== next.unidades.length ||
@@ -2558,6 +2569,10 @@ export const IlhaRua: React.FC = () => {
 
   const selecionarArma = (arma: TipoArma) => {
     if (!PARTIDA.combate.arsenalAtivo) return
+    if (!classePodeUsarArma(sim.current.heroi.classe, arma)) {
+      setPower(`${SPEC_ARMA[arma].nomePt} é exclusiva do Herói Ataque (recrute no Núcleo)`)
+      return
+    }
     desbloquearAudioCombate()
     tocarSomTrocaArma()
     if (arma !== 'sniper' && adsAtivoRef.current) {
@@ -2571,6 +2586,43 @@ export const IlhaRua: React.FC = () => {
     setPower(`Arma equipada: ${SPEC_ARMA[arma].nomePt}`)
   }
   selecionarArmaRef.current = selecionarArma
+
+  const desativarModosMinecraft = () => {
+    setPainelBlocosAberto(false)
+    modoBlocoRef.current = null
+    setModoBloco(null)
+    voxelAlvoRef.current = null
+    setGhostBloco(null)
+    modoLinhaRef.current = false
+    setModoLinhaBlocos(false)
+    setPreviewLinha(null)
+    modoConsagrarRef.current = null
+    setModoConsagrar(null)
+    setModoConstruirAberto(false)
+  }
+
+  const garantirConstrutorParaEdicao = (): boolean => {
+    if (!PARTIDA.construcaoManual.ativo) return true
+    const check = podeUsarModoMinecraft(sim.current)
+    if (check.ok) return true
+    if (!sim.current.semCorpo) {
+      const construtor = listarHerois(sim.current).find(
+        (h) => h.vivo && h.army > 0 && ehClasseConstrutor(h.classe),
+      )
+      if (construtor) {
+        const prox = selecionarHeroiAtivo(sim.current, construtor.id)
+        if (prox !== sim.current) {
+          publicar(prox)
+          setHeroiEscolhido(true)
+          definirSelecao([])
+          setPower('🔨 Alternado para Herói Construtor (único habilitado para construir e editar blocos)')
+          return true
+        }
+      }
+    }
+    setPower(check.motivo ?? 'Precisa de um Herói Construtor vivo para construir e editar blocos')
+    return false
+  }
 
   const executarDisparoJogador = () => {
     const antes = sim.current
@@ -2937,6 +2989,10 @@ export const IlhaRua: React.FC = () => {
           !sim.current.semCorpo &&
           !sim.current.posse
         ) {
+          if (armasPermitidasParaClasse(sim.current.heroi.classe).length <= 1) {
+            setPower('Escopeta e Sniper são exclusivas do Herói Ataque (recrute no Núcleo)')
+            return
+          }
           const armaAtual = armaValida(sim.current.armaAtiva ?? 'carabina')
           selecionarArmaRef.current(proximaArma(armaAtual, 1))
           return
@@ -4049,6 +4105,7 @@ export const IlhaRua: React.FC = () => {
       acao === 'serraria' ||
       acao === 'mina'
     ) {
+      if (!garantirConstrutorParaEdicao()) return
       escolherFerramenta(acao, META_INTENCOES[acao].titulo)
       return
     }
@@ -4156,6 +4213,7 @@ export const IlhaRua: React.FC = () => {
       return
     }
     if (acao === 'editarBlocos') {
+      if (!painelBlocosAberto && !garantirConstrutorParaEdicao()) return
       modoLinhaRef.current = false
       setModoLinhaBlocos(false)
       setPreviewLinha(null)
@@ -4174,6 +4232,7 @@ export const IlhaRua: React.FC = () => {
       return
     }
     if (acao === 'blocoAdicionar') {
+      if (!garantirConstrutorParaEdicao()) return
       document.exitPointerLock?.()
       tool.current = null
       moverObraIdRef.current = null
@@ -4196,6 +4255,7 @@ export const IlhaRua: React.FC = () => {
       return
     }
     if (acao === 'blocoRemover') {
+      if (!garantirConstrutorParaEdicao()) return
       document.exitPointerLock?.()
       tool.current = null
       moverObraIdRef.current = null
@@ -4218,6 +4278,7 @@ export const IlhaRua: React.FC = () => {
       return
     }
     if (acao === 'muralhaLinha') {
+      if (!modoLinhaRef.current && !garantirConstrutorParaEdicao()) return
       document.exitPointerLock?.()
       tool.current = null
       moverObraIdRef.current = null
@@ -4238,6 +4299,7 @@ export const IlhaRua: React.FC = () => {
       return
     }
     if (acao === 'consagrar') {
+      if (!modoConsagrarRef.current && !garantirConstrutorParaEdicao()) return
       document.exitPointerLock?.()
       tool.current = null
       moverObraIdRef.current = null
@@ -4366,7 +4428,7 @@ export const IlhaRua: React.FC = () => {
               alterarAds(true, proxZoom)
               tocarSomTrocaArma()
             }
-          } else {
+          } else if (armasPermitidasParaClasse(sim.current.heroi.classe).length > 1) {
             selecionarArma(proximaArma(armaAtual, event.deltaY > 0 ? 1 : -1))
           }
         }
@@ -4699,7 +4761,11 @@ export const IlhaRua: React.FC = () => {
           onGround={(x, z) => {
             if (!podeComandar()) return
             if (tool.current) {
-              const check = podeFundarEm(sim.current, tool.current, x, z, { cobrarRecursos: true, exigirRevelado: true })
+              const check = podeFundarEm(sim.current, tool.current, x, z, {
+                cobrarRecursos: true,
+                exigirRevelado: true,
+                exigirConstrutor: true,
+              })
               if (!check.ok) {
                 if (check.motivo) setPower(check.motivo)
                 return
@@ -4728,7 +4794,11 @@ export const IlhaRua: React.FC = () => {
               moverObraIdRef.current = null
               setGhostObra(null)
               setFerramenta('')
-              setPower(`${META_INTENCOES[obraAlvo.tipo].titulo} movida`)
+              setPower(
+                PARTIDA.construcaoManual.ativo
+                  ? `🔨 ${META_INTENCOES[obraAlvo.tipo].titulo} desmontada! Construtor enviado para remontar (${tempoRelocacaoObra(obraAlvo.tipo)}s)`
+                  : `${META_INTENCOES[obraAlvo.tipo].titulo} movida`,
+              )
               return
             }
             if (rallyObraIdRef.current !== null) {
@@ -4875,9 +4945,14 @@ export const IlhaRua: React.FC = () => {
           onSelecionarHeroiSecundario={(heroiId) => {
             const prox = selecionarHeroiAtivo(sim.current, heroiId)
             if (prox === sim.current) return
+            if (!ehClasseConstrutor(prox.heroi.classe)) {
+              desativarModosMinecraft()
+              tool.current = null
+              setGhostObra(null)
+            }
             publicar(prox)
             setHeroiEscolhido(true)
-            setPower(`${SPEC_HEROI[prox.heroi.classe ?? 'ataque'].tituloPt} ativo`)
+            setPower(`${SPEC_HEROI[prox.heroi.classe ?? 'construtor'].tituloPt} ativo`)
           }}
           heroiEscolhido={heroiEscolhido}
           atlas={atlasRef}
@@ -4957,6 +5032,11 @@ export const IlhaRua: React.FC = () => {
                     onClick={() => {
                       const prox = selecionarHeroiAtivo(sim.current, h.id)
                       if (prox !== sim.current) {
+                        if (!ehClasseConstrutor(prox.heroi.classe)) {
+                          desativarModosMinecraft()
+                          tool.current = null
+                          setGhostObra(null)
+                        }
                         publicar(prox)
                         setPower(`${SPEC_HEROI[h.classe].tituloPt} selecionado`)
                       }
@@ -5129,13 +5209,17 @@ export const IlhaRua: React.FC = () => {
         )}
         {!tatico && !derrotado && !hud.posse && !hud.semCorpo && PARTIDA.combate.arsenalAtivo && (
           <div className="ilha-arsenal-barra" data-testid="ilha-arsenal-barra" role="group" aria-label="Arsenal de combate">
-            {ORDEM_ARMAS.map((armaId) => (
+            {ORDEM_ARMAS.filter((armaId) => classePodeUsarArma(hud.heroi.classe, armaId)).map((armaId) => (
               <button
                 key={armaId}
                 type="button"
                 className={armaAtualHud === armaId ? 'ilha-arsenal-btn ativo' : 'ilha-arsenal-btn'}
                 data-testid={`ilha-arma-${armaId}`}
-                title={`${SPEC_ARMA[armaId].nomePt} (X ou roda do mouse)`}
+                title={
+                  armasPermitidasParaClasse(hud.heroi.classe).length === 1
+                    ? `${SPEC_ARMA[armaId].nomePt} (autodefesa · recrute Herói Ataque no Núcleo para Escopeta e Sniper)`
+                    : `${SPEC_ARMA[armaId].nomePt} (X ou roda do mouse)`
+                }
                 onClick={(event) => {
                   selecionarArma(armaId)
                   event.currentTarget.blur()
@@ -5144,9 +5228,26 @@ export const IlhaRua: React.FC = () => {
                   }
                 }}
               >
-                {SPEC_ARMA[armaId].nomePt}
+                {ehClasseConstrutor(hud.heroi.classe) && armaId === 'carabina'
+                  ? 'Carabina Leve'
+                  : SPEC_ARMA[armaId].nomePt}
               </button>
             ))}
+            {ehClasseConstrutor(hud.heroi.classe) && (
+              <button
+                type="button"
+                className={painelBlocosAberto || modoBloco ? 'ilha-arsenal-btn ativo' : 'ilha-arsenal-btn'}
+                data-testid="ilha-btn-blocos-construtor"
+                title="Modo Minecraft: construir muralhas, colocar/remover blocos e consagrar edifícios (exclusivo do Construtor)"
+                onClick={(event) => {
+                  document.exitPointerLock?.()
+                  confirmarIntencao('editarBlocos')
+                  event.currentTarget.blur()
+                }}
+              >
+                🧱 Blocos
+              </button>
+            )}
             <button
               type="button"
               className={adsAtivo ? 'ilha-arsenal-btn luneta ativo' : 'ilha-arsenal-btn luneta'}
@@ -5369,7 +5470,10 @@ export const IlhaRua: React.FC = () => {
                   className={modoConstruirAberto ? 'ativo' : undefined}
                   data-testid="ilha-cmd-toggle-construir"
                   aria-label="Construir e Blocos"
-                  onClick={() => setModoConstruirAberto((aberto) => !aberto)}
+                  onClick={() => {
+                    if (!modoConstruirAberto && !garantirConstrutorParaEdicao()) return
+                    setModoConstruirAberto((aberto) => !aberto)
+                  }}
                 >
                   🛠️ Construir
                 </button>
@@ -6007,6 +6111,13 @@ export const IlhaRua: React.FC = () => {
               <strong data-testid="ilha-painel-titulo">
                 {META_INTENCOES[obraPainel.tipo].titulo} (Nv. {obraPainel.nivel})
               </strong>
+              {obraEmConstrucao(obraPainel) && PARTIDA.construcaoManual.ativo && (
+                <p className="ilha-painel-nota" data-testid="ilha-painel-status-obra">
+                  {(obraPainel.construtoresAtivos ?? 0) > 0
+                    ? `🔨 Construindo (${Math.ceil(obraPainel.construindoRestante ?? 0)}s · ${obraPainel.construtoresAtivos} construtor(es))`
+                    : `⏸ Pausada — aguardando Herói Construtor (${Math.ceil(obraPainel.construindoRestante ?? 0)}s)`}
+                </p>
+              )}
               {obraPainel.nivel < PARTIDA.nivelMaximoObra ? (
                 <>
                   <p data-testid="ilha-painel-preco">Evoluir custa {precoDeEvoluirNoNivel(obraPainel.nivel)}.</p>
@@ -6016,6 +6127,24 @@ export const IlhaRua: React.FC = () => {
                 <p data-testid="ilha-painel-preco">Nível máximo.</p>
               )}
               <div className="ilha-painel-acoes">
+                {obraEmConstrucao(obraPainel) && PARTIDA.construcaoManual.ativo && (
+                  <button
+                    type="button"
+                    data-testid="ilha-painel-enviar-construtor"
+                    onClick={() => {
+                      const construtor = escolherConstrutorParaObra(sim.current, obraPainel.x, obraPainel.z)
+                      if (!construtor) {
+                        setPower('Nenhum Herói Construtor vivo disponível neste mapa')
+                        return
+                      }
+                      const prox = ordenarConstrutorConstruir(sim.current, construtor.id, obraPainel.id)
+                      publicar(prox)
+                      setPower('🔨 Construtor enviado para a obra!')
+                    }}
+                  >
+                    🔨 Enviar Construtor
+                  </button>
+                )}
                 <button type="button" data-testid="ilha-painel-evoluir" onClick={evoluirDoPainel}>
                   Evoluir
                 </button>
@@ -6023,6 +6152,7 @@ export const IlhaRua: React.FC = () => {
                   type="button"
                   data-testid="ilha-painel-blocos"
                   onClick={() => {
+                    if (!garantirConstrutorParaEdicao()) return
                     // Entrar no editor solta a ferramenta de fundação armada, como o Esc faz: com `tool.current` vivo o próximo
                     // clique no chão tentava FUNDAR a obra em vez de editar bloco (OBS-F2-3, lido no ref: 'mina' sobrevive
                     // ao painel e a «Editar blocos»).
@@ -6054,6 +6184,22 @@ export const IlhaRua: React.FC = () => {
                           setPower('Aguarde concluir a construção antes de mover')
                           return
                         }
+                        if (PARTIDA.construcaoManual.ativo) {
+                          if ((obraPainel.relocacaoCooldown ?? 0) > 0) {
+                            setPower(`Aguarde ${Math.ceil(obraPainel.relocacaoCooldown ?? 0)}s para mover esta obra novamente`)
+                            return
+                          }
+                          if (obraPainel.hp < obraPainel.maxHp * PARTIDA.construcaoManual.hpMinimoRelocacaoFator) {
+                            setPower('Repare a obra (acima de 50% HP) antes de movê-la')
+                            return
+                          }
+                          const custoMad = custoMadeiraRelocacao(obraPainel.nivel)
+                          if (sim.current.madeira < custoMad) {
+                            setPower(`Precisa ${custoMad} madeira(s) para desmontar e remontar esta obra`)
+                            return
+                          }
+                          if (!garantirConstrutorParaEdicao()) return
+                        }
                         painelObraRef.current = null
                         obraBlocoAlvoIdRef.current = null
                         setPainelObraId(null)
@@ -6071,10 +6217,18 @@ export const IlhaRua: React.FC = () => {
                         publicar(definirOlhar(sim.current, 'imperio'))
                         document.exitPointerLock?.()
                         setFerramenta(`Mover ${META_INTENCOES[obraPainel.tipo].titulo} · clique no chão`)
-                        setPower('Clique em um terreno livre para mover (Esc cancela)')
+                        setPower(
+                          PARTIDA.construcaoManual.ativo
+                            ? `Clique em um terreno livre para desmontar e remontar (${custoMadeiraRelocacao(obraPainel.nivel)} mad · ${tempoRelocacaoObra(obraPainel.tipo)}s)`
+                            : 'Clique em um terreno livre para mover (Esc cancela)',
+                        )
                       }}
                     >
-                      Mover
+                      {PARTIDA.construcaoManual.ativo
+                        ? (obraPainel.relocacaoCooldown ?? 0) > 0
+                          ? `Mover (${Math.ceil(obraPainel.relocacaoCooldown ?? 0)}s)`
+                          : `Mover (${custoMadeiraRelocacao(obraPainel.nivel)} mad · ${tempoRelocacaoObra(obraPainel.tipo)}s)`
+                        : 'Mover'}
                     </button>
                     <button
                       type="button"

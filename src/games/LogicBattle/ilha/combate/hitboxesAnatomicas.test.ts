@@ -128,7 +128,7 @@ export function run(): void {
   }
   st = {
     ...st,
-    heroi: { ...st.heroi, yaw: 0, pitch: 0, shootCooldown: 0 },
+    heroi: { ...st.heroi, classe: 'ataque', yaw: 0, pitch: 0, shootCooldown: 0 },
     unidades: [...st.unidades.filter((u) => u.lado !== 'inimigo'), dragao],
   }
   const [, syDragao, szDragao] = perfilVisualDaUnidade('inimigo', 'dragao', false).escala

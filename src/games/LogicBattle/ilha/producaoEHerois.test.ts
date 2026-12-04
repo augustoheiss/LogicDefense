@@ -24,10 +24,11 @@ function assert(condicao: unknown, mensagem: string): asserts condicao {
 }
 
 export function run(): void {
-  // 1) Limite de heróis por nível do Núcleo: 1 (Nv1-2) -> 2 (Nv3-4) -> 3 (Nv5)
-  assert(limiteHeroisPorNivelNucleo(1) === 1 && limiteHeroisPorNivelNucleo(2) === 1, 'herois: Nv1-2 permite 1')
-  assert(limiteHeroisPorNivelNucleo(3) === 2 && limiteHeroisPorNivelNucleo(4) === 2, 'herois: Nv3-4 permite 2')
-  assert(limiteHeroisPorNivelNucleo(5) === 3, 'herois: Nv5 permite 3')
+  // 1) Limite de heróis por nível do Núcleo: 1 (sem Núcleo) -> 2 (Nv1-2) -> 3 (Nv3-4) -> 4 (Nv5)
+  assert(limiteHeroisPorNivelNucleo(0) === 1, 'herois: sem Núcleo permite 1 (Construtor inicial)')
+  assert(limiteHeroisPorNivelNucleo(1) === 2 && limiteHeroisPorNivelNucleo(2) === 2, 'herois: Nv1-2 permite 2')
+  assert(limiteHeroisPorNivelNucleo(3) === 3 && limiteHeroisPorNivelNucleo(4) === 3, 'herois: Nv3-4 permite 3')
+  assert(limiteHeroisPorNivelNucleo(5) === 4, 'herois: Nv5 permite 4')
 
   // 2) Fila de produção do Quartel respeita cooldown, marcha ao Rally Point e reembolsa 100% ao cancelar
   {
@@ -61,35 +62,43 @@ export function run(): void {
     assert(tropas[0].ordem?.tipo === 'mover' && Math.round(tropas[0].ordem.x) === 10, 'rally: tropa recém-nascida marcha ao Rally Point')
   }
 
-  // 3) Treinamento dos 3 Heróis no Núcleo Nv5 + redução de dano do Tanque + coleta/reparo do Construtor
+  // 3) Treinamento dos Heróis (partindo do Construtor inicial) + redução do Tanque + coleta/reparo do Construtor
   {
     let s = fundar({ ...createPartida(0, 0), unidades: [], credito: 20, ouro: 20, madeira: 20 }, 'nucleo', -14, -14)
     const nuc = s.obras.find((o) => o.tipo === 'nucleo' && o.lado === 'nosso')!
+    assert(s.heroi.classe === 'construtor', 'herois: partida inicia com Herói Construtor')
 
-    // No Nv1, tentar enfileirar 2º herói é recusado
-    const recusadoNv1 = enfileirarHeroi(s, nuc.id, 'tanque')
-    assert(recusadoNv1 === s, 'herois: Nv1 recusa treinar 2º herói')
-
-    // Sobe Núcleo para Nv3 -> permite treinar Tanque (2º herói)
-    s = {
-      ...s,
-      obras: s.obras.map((o) => (o.id === nuc.id ? { ...o, nivel: 3 } : o)),
-    }
+    // No Nv1, aceita treinar 2º herói (Tanque) e recusa 3º herói
     s = enfileirarHeroi(s, nuc.id, 'tanque')
-    assert(s.obras.find((o) => o.id === nuc.id)!.filaProducao?.length === 1, 'herois: Nv3 aceita treinar Tanque')
-    // No Nv3, 3º herói ainda é recusado
-    assert(enfileirarHeroi(s, nuc.id, 'construtor') === s, 'herois: Nv3 recusa 3º herói')
+    assert(s.obras.find((o) => o.id === nuc.id)!.filaProducao?.length === 1, 'herois: Nv1 aceita treinar Tanque (2º herói)')
+    const recusadoNv1 = enfileirarHeroi(s, nuc.id, 'ataque')
+    assert(recusadoNv1 === s, 'herois: Nv1 recusa treinar 3º herói')
 
     // Avança 10.5s para Tanque nascer
     for (let k = 0; k < 210; k += 1) {
       s = stepPartida(s, INPUT_PARADO, 0.05)
     }
-    const heroisNv3 = listarHerois(s).filter((h) => h.vivo)
-    assert(heroisNv3.length === 2, 'herois: Tanque nasceu e totaliza 2 heróis')
-    const tanque = heroisNv3.find((h) => h.classe === 'tanque')!
+    const heroisNv1 = listarHerois(s).filter((h) => h.vivo)
+    assert(heroisNv1.length === 2, 'herois: Tanque nasceu e totaliza 2 heróis')
+    const tanque = heroisNv1.find((h) => h.classe === 'tanque')!
     assert(tanque.army === SPEC_HEROI.tanque.hpBase, 'herois: Tanque nasce com HP base 30')
 
-    // Sobe Núcleo para Nv5 -> permite treinar Construtor (3º herói)
+    // Sobe Núcleo para Nv3 -> permite treinar Herói Ataque (3º herói) e recusa 4º
+    s = {
+      ...s,
+      obras: s.obras.map((o) => (o.id === nuc.id ? { ...o, nivel: 3 } : o)),
+    }
+    s = enfileirarHeroi(s, nuc.id, 'ataque')
+    assert(s.obras.find((o) => o.id === nuc.id)!.filaProducao?.length === 1, 'herois: Nv3 aceita treinar Ataque')
+    assert(enfileirarHeroi(s, nuc.id, 'construtor') === s, 'herois: Nv3 recusa 4º herói')
+
+    for (let k = 0; k < 200; k += 1) {
+      s = stepPartida(s, INPUT_PARADO, 0.05)
+    }
+    const heroisNv3 = listarHerois(s).filter((h) => h.vivo)
+    assert(heroisNv3.length === 3, 'herois: Nv3 suporta 3 heróis simultâneos (Construtor, Tanque, Ataque)')
+
+    // Sobe Núcleo para Nv5 -> permite treinar 2º Construtor (4º herói)
     s = {
       ...s,
       obras: s.obras.map((o) => (o.id === nuc.id ? { ...o, nivel: 5 } : o)),
@@ -99,7 +108,7 @@ export function run(): void {
       s = stepPartida(s, INPUT_PARADO, 0.05)
     }
     const heroisNv5 = listarHerois(s).filter((h) => h.vivo)
-    assert(heroisNv5.length === 3, 'herois: Nv5 suporta os 3 heróis simultâneos (Ataque, Tanque, Construtor)')
+    assert(heroisNv5.length === 4, 'herois: Nv5 suporta 4 heróis simultâneos (2 Construtores, Tanque, Ataque)')
 
     // Testa redução de dano do Tanque (toma 55% do dano da horda -> ceil(3 * 0.55) = 2 em vez de 3)
     const tanqueAtivo = selecionarHeroiAtivo(s, tanque.id)
@@ -133,6 +142,9 @@ export function run(): void {
     const madAntes = s.madeira
     s = {
       ...s,
+      ...(construtor.id === (s.heroiAtivoId ?? 0)
+        ? { heroi: { ...s.heroi, x: arvore.x + 0.5, z: arvore.z } }
+        : {}),
       herois: listarHerois(s).map((h) => (h.id === construtor.id ? { ...h, x: arvore.x + 0.5, z: arvore.z } : h)),
     }
     s = ordenarConstrutorColetar(s, construtor.id, arvore.id)
@@ -149,6 +161,9 @@ export function run(): void {
     const hpDanif = s.obras.find((o) => o.id === nuc.id)!.hp
     s = {
       ...s,
+      ...(construtor.id === (s.heroiAtivoId ?? 0)
+        ? { heroi: { ...s.heroi, x: nucDanificado.x + 4.0, z: nucDanificado.z } }
+        : {}),
       herois: listarHerois(s).map((h) => (h.id === construtor.id ? { ...h, x: nucDanificado.x + 4.0, z: nucDanificado.z } : h)),
     }
     s = ordenarConstrutorReparar(s, construtor.id, nuc.id)
@@ -205,9 +220,12 @@ export function run(): void {
       ...s,
       obras: s.obras.map((o) => (o.id === nuc.id ? { ...o, nivel: 3 } : o)),
     }
+    s = enfileirarHeroi(s, nuc.id, 'ataque')
     s = enfileirarHeroi(s, nuc.id, 'tanque')
-    for (let k = 0; k < 210; k += 1) s = stepPartida(s, INPUT_PARADO, 0.05)
+    for (let k = 0; k < 420; k += 1) s = stepPartida(s, INPUT_PARADO, 0.05)
+    const ataqueH = listarHerois(s).find((h) => h.classe === 'ataque')!
     const tanque = listarHerois(s).find((h) => h.classe === 'tanque')!
+    s = selecionarHeroiAtivo(s, ataqueH.id)
 
     const alvoPos = { x: s.heroi.x, z: s.heroi.z + 12 }
     const cenaAtaque = {

@@ -104,7 +104,7 @@ export function run(): void {
     for (const d of [8, 12, 13, 15, 17, 18]) {
       const torre: Obra = { id: 900, lado: 'inimigo', tipo: 'torre', x: 20, z: 30, nivel: 1, hp: 50, maxHp: 50, gateApplied: false, cooldown: 0 }
       const base = CAMPO()
-      const s0: PartidaState = { ...base, obras: [{ ...inimigoNucleo, x: 40, z: 40, cooldown: 1e9 }, torre], heroi: { ...base.heroi, x: 20, z: 30 - d, yaw: 0, pitch: 0, army: 100 } }
+      const s0: PartidaState = { ...base, obras: [{ ...inimigoNucleo, x: 40, z: 40, cooldown: 1e9 }, torre], heroi: { ...base.heroi, classe: 'ataque', x: 20, z: 30 - d, yaw: 0, pitch: 0, army: 100 } }
       const herFere = atirar(s0).obras.find((o) => o.id === 900)!.hp < 50
       let s = s0
       for (let k = 0; k < 40; k += 1) s = stepPartida(s, INPUT_PARADO, 0.05)
@@ -125,7 +125,7 @@ export function run(): void {
     for (const nivel of [1, 3, 5]) {
       const torre: Obra = { id: 902, lado: 'inimigo', tipo: 'torre', x: 20, z: 30, nivel, hp: 50, maxHp: 50, gateApplied: false, cooldown: 0 }
       const b = CAMPO()
-      const s0: PartidaState = { ...b, obras: [{ ...inimigoNucleo, x: 40, z: 40, cooldown: 1e9 }, torre], heroi: { ...b.heroi, x: 20, z: 30 - 10, yaw: 0, pitch: 0, army: 1000 } }
+      const s0: PartidaState = { ...b, obras: [{ ...inimigoNucleo, x: 40, z: 40, cooldown: 1e9 }, torre], heroi: { ...b.heroi, classe: 'ataque', x: 20, z: 30 - 10, yaw: 0, pitch: 0, army: 1000 } }
       const depois = stepPartida(s0, INPUT_PARADO, 0.05)
       // A vida do herói é INTEIRA: o dano de 13,5 (nível 3) tira 14, nunca 13 (a regra `ceil` está dita em voz alta no `partidaSim`)
       const tirou = 1000 - depois.heroi.army

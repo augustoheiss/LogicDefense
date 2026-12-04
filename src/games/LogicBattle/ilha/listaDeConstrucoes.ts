@@ -16,6 +16,7 @@ export interface ObraDaLista {
   readonly hp: number
   readonly maxHp: number
   readonly construindoRestante?: number
+  readonly construtoresAtivos?: number
 }
 
 export interface RecursosDaLista {
@@ -93,7 +94,16 @@ export function linhasDaLista(obras: readonly ObraDaLista[], recursos: RecursosD
       const pagaPorRecursos = preco !== null && madeira >= preco.madeira && ouro >= preco.ouro
       const podeEvoluir = !nivelMaximo && !emConstrucao && (pagaPorLicenca || pagaPorRecursos)
       let motivo: string | undefined
-      if (!nivelMaximo && !podeEvoluir) motivo = emConstrucao ? 'Aguarde concluir a construção' : 'Falta licença ou recursos'
+      if (!nivelMaximo && !podeEvoluir) {
+        if (emConstrucao) {
+          motivo =
+            obra.construtoresAtivos === 0
+              ? '⏸ Pausada — envie um Construtor'
+              : 'Aguarde concluir a construção'
+        } else {
+          motivo = 'Falta licença ou recursos'
+        }
+      }
       return {
         id: obra.id,
         tipo: obra.tipo,

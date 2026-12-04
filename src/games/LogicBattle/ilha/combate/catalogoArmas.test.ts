@@ -48,7 +48,7 @@ export function run(): void {
   }
   base = {
     ...base,
-    heroi: { ...base.heroi, yaw: 0, pitch: 0, shootCooldown: 0 },
+    heroi: { ...base.heroi, classe: 'ataque', yaw: 0, pitch: 0, shootCooldown: 0 },
     unidades: [...base.unidades.filter((u) => u.lado !== 'inimigo'), alvoPerto],
   }
   const raioPeito: Raio3D = {

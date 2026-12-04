@@ -3045,3 +3045,22 @@
     padding: 3px 8px;
   }
 }
+
+.ilha-canteiro-tag {
+  pointer-events: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid #f59e0b;
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.ilha-canteiro-tag.pausada {
+  border-color: #ef4444;
+  color: #fecaca;
+  background: rgba(69, 10, 10, 0.9);
+}

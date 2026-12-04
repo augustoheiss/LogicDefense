@@ -186,8 +186,13 @@ export function run(): void {
     const tFino = sFino.obras.find((o) => o.id === torre.id)!
     assert(tFino.x === 8.5 && tFino.z === 30, 'moverObra: atualiza x e z no ajuste fino')
 
-    // Evoluir ate Nv 5 e mover com blocosNv5 preservados
-    let s5 = sFino
+    // Evoluir ate Nv 5 e mover com blocosNv5 preservados (conclui remontagem e cooldown do ajuste fino antes)
+    let s5: PartidaState = {
+      ...sFino,
+      obras: sFino.obras.map((o) =>
+        o.id === torre.id ? { ...o, construindoRestante: 0, relocacaoCooldown: undefined } : o,
+      ),
+    }
     for (let i = 0; i < 4; i += 1) s5 = evoluir(s5, torre.id)
     const t5Antes = s5.obras.find((o) => o.id === torre.id)!
     assert(t5Antes.nivel === 5 && Boolean(t5Antes.blocosNv5), 'pre-condicao: torre Nv5 tem blocosNv5')
@@ -237,7 +242,7 @@ export function run(): void {
       ],
     }
     const sPosArvore = moverObra(sArvore, torre.id, 15, 22)
-    assert(sPosArvore.madeira === 12, `anti-exploit arvore: mover torre nao da madeira extra (veio ${sPosArvore.madeira})`)
+    assert(sPosArvore.madeira === 11, `anti-exploit arvore: mover torre cobra 1 madeira e nao da madeira extra (veio ${sPosArvore.madeira})`)
     assert(sPosArvore.recursos[0].hp === 0, 'moverObra: derruba arvore no local de destino')
   }
 

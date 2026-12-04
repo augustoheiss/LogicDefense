@@ -59,14 +59,17 @@ export function run(): void {
   )
   let atlasPreserva = definirPoliticaMinimapas(criarAtlas(), 'atual')
   atlasPreserva = escreverFicha(atlasPreserva, 4, 0, { ...comNossaBase, semCorpo: true }, 'cheio')
-  const comBloco = editarBlocoMundo(
-    { ...createPartida(5, 0, false), semCorpo: true, madeira: 5, obras: [], unidades: [] },
-    6,
-    0,
-    6,
-    'adicionar',
-    'madeira',
-  )
+  const comBloco = {
+    ...editarBlocoMundo(
+      { ...createPartida(5, 0, false), madeira: 5, obras: [], unidades: [] },
+      6,
+      0,
+      6,
+      'adicionar',
+      'madeira',
+    ),
+    semCorpo: true,
+  }
   assert(Object.keys(comBloco.blocosMapa).length === 1, 'arranjo: bloco livre colocado em (5,0)')
   atlasPreserva = escreverFicha(atlasPreserva, 5, 0, comBloco, 'cheio')
   for (let idx = 6; idx <= 16; idx += 1) {
