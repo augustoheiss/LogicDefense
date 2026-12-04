@@ -19,6 +19,7 @@ try {
     '/src/games/LogicBattle/ilha/relevo/springArm3p.test.ts',
     '/src/games/LogicBattle/ilha/visual/cicloDiaNoite.test.ts',
     '/src/games/LogicBattle/ilha/combate/faunaNoturna.test.ts',
+    '/src/games/LogicBattle/ilha/construcaoManual.test.ts',
   ]
   for (const suite of suites) {
     const mod = await server.ssrLoadModule(suite)

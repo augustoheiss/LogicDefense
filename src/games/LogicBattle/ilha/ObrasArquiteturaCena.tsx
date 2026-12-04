@@ -1,3 +1,4 @@
+import { Html } from '@react-three/drei'
 import type { ThreeEvent } from '@react-three/fiber'
 import React, { useLayoutEffect, useMemo, useRef } from 'react'
 import type { Group, InstancedMesh, Mesh, MeshStandardMaterial } from 'three'
@@ -1009,26 +1010,52 @@ export const ObraArquiteturaMesh: React.FC<{
         />
       </group>
       {/* Andaimes visuais ancorados até o chão durante a fase de construção */}
-      {construindo && (
-        <group>
-          {([-dim[0] * 0.56, dim[0] * 0.56] as const).map((px) =>
-            ([-dim[2] * 0.56, dim[2] * 0.56] as const).map((pz) => (
-              <mesh key={`and-${px}-${pz}`} position={[px, (dim[1] - 0.45) * 0.5, pz]} raycast={semRaycast}>
-                <cylinderGeometry args={[0.055, 0.065, dim[1] + 0.45, 6]} />
-                <meshStandardMaterial color="#92400e" roughness={0.9} />
-              </mesh>
-            )),
-          )}
-          <mesh position={[0, dim[1] * 0.45, dim[2] * 0.56]} raycast={semRaycast}>
-            <boxGeometry args={[dim[0] * 1.18, 0.08, 0.08]} />
-            <meshStandardMaterial color="#d97706" roughness={0.85} />
-          </mesh>
-          <mesh position={[0, dim[1] * 0.45, -dim[2] * 0.56]} raycast={semRaycast}>
-            <boxGeometry args={[dim[0] * 1.18, 0.08, 0.08]} />
-            <meshStandardMaterial color="#d97706" roughness={0.85} />
-          </mesh>
-        </group>
-      )}
+      {construindo && (() => {
+        const ehNossa = obra.lado !== 'inimigo'
+        const qtdConstr = obra.construtoresAtivos ?? 0
+        const pausadaSemConstrutor = ehNossa && PARTIDA.construcaoManual.ativo && qtdConstr === 0
+        const pct = Math.min(99, Math.max(1, Math.round((1 - (obra.construindoRestante ?? 0) / total) * 100)))
+        const faltaSeg = Math.max(1, Math.ceil(obra.construindoRestante ?? 0))
+        return (
+          <group>
+            {([-dim[0] * 0.56, dim[0] * 0.56] as const).map((px) =>
+              ([-dim[2] * 0.56, dim[2] * 0.56] as const).map((pz) => (
+                <mesh key={`and-${px}-${pz}`} position={[px, (dim[1] - 0.45) * 0.5, pz]} raycast={semRaycast}>
+                  <cylinderGeometry args={[0.055, 0.065, dim[1] + 0.45, 6]} />
+                  <meshStandardMaterial color={pausadaSemConstrutor ? '#78350f' : '#92400e'} roughness={0.9} />
+                </mesh>
+              )),
+            )}
+            <mesh position={[0, dim[1] * 0.45, dim[2] * 0.56]} raycast={semRaycast}>
+              <boxGeometry args={[dim[0] * 1.18, 0.08, 0.08]} />
+              <meshStandardMaterial
+                color={pausadaSemConstrutor ? '#ef4444' : '#d97706'}
+                emissive={pausadaSemConstrutor ? '#dc2626' : '#000000'}
+                emissiveIntensity={pausadaSemConstrutor ? 0.55 : 0}
+                roughness={0.85}
+              />
+            </mesh>
+            <mesh position={[0, dim[1] * 0.45, -dim[2] * 0.56]} raycast={semRaycast}>
+              <boxGeometry args={[dim[0] * 1.18, 0.08, 0.08]} />
+              <meshStandardMaterial
+                color={pausadaSemConstrutor ? '#ef4444' : '#d97706'}
+                emissive={pausadaSemConstrutor ? '#dc2626' : '#000000'}
+                emissiveIntensity={pausadaSemConstrutor ? 0.55 : 0}
+                roughness={0.85}
+              />
+            </mesh>
+            {ehNossa && PARTIDA.construcaoManual.ativo && (
+              <Html position={[0, dim[1] + 0.65, 0]} center sprite style={{ pointerEvents: 'none' }} zIndexRange={[2, 0]}>
+                <div className={pausadaSemConstrutor ? 'ilha-canteiro-tag pausada' : 'ilha-canteiro-tag'}>
+                  {pausadaSemConstrutor
+                    ? `⏸ Aguardando Construtor (${pct}%)`
+                    : `🔨 ${pct}% · ${faltaSeg}s${qtdConstr > 1 ? ` · ${qtdConstr}×` : ''}`}
+                </div>
+              </Html>
+            )}
+          </group>
+        )
+      })()}
     </group>
   )
 }

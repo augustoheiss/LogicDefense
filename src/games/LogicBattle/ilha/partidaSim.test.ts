@@ -124,7 +124,7 @@ export function run(): void {
   const chao = mira(inicio, 0, -10)
   assert(chao.heroi.pitch === PARTIDA.pitchMin, 'pitch no chão')
 
-  let perto = inicio
+  let perto: PartidaState = { ...inicio, heroi: { ...inicio.heroi, classe: 'ataque' } }
   for (let i = 0; i < 40 && perto.heroi.z < 30; i++) perto = anda(perto, 0.1)
   const ceu = atirar(mira(perto, 0, 1.2))
   assert(ceu.unidades.every((unidade) => unidade.hp > 0 || unidade.papel !== 'horda'), 'céu não mata')
@@ -699,7 +699,8 @@ export function run(): void {
   // o inimigo evolui num mapa onde ninguem seu fundou base, e quando o heroi chega encontra uma base maior e um exercito. A SAIDA da base aponta para quem ha no mapa: nucleo seu → heroi →
   // tropa → centro do mapa. COM nucleo seu o comportamento e IDENTICO ao de antes (a invariante: nada muda para quem ja tinha base).
   {
-    const semBase = createPartida() // base inimiga viva, nenhum nucleo seu, heroi em (0, 0)
+    const baseM1 = createPartida()
+    const semBase: PartidaState = { ...baseM1, heroi: { ...baseM1.heroi, classe: 'ataque' } } // base inimiga viva, nenhum nucleo seu, heroi em (0, 0)
     const nucleoInim = semBase.obras.find((o) => o.lado === 'inimigo' && o.tipo === 'nucleo')!
     assert(nucleoInim.hp > 0 && !semBase.obras.some((o) => o.lado !== 'inimigo'), 'M1: cenario = base inimiga viva e nenhuma obra nossa (controle do cenario)')
     const sitiantes = (s: PartidaState): number => s.unidades.filter((u) => u.papel === 'sitiante' && u.hp > 0).length
@@ -1195,7 +1196,7 @@ export function run(): void {
   assert(folgaDoTiro(4) > folgaDoTiro(48) + 0.8, 'folga encolhe com a distância')
   const umInimigo = (x: number, z: number): PartidaState => ({
     ...createPartida(),
-    heroi: { ...createPartida().heroi, yaw: 0, pitch: 0, shootCooldown: 0 },
+    heroi: { ...createPartida().heroi, classe: 'ataque', yaw: 0, pitch: 0, shootCooldown: 0 },
     unidades: [
       {
         id: 900,
@@ -1362,7 +1363,7 @@ export function run(): void {
 
   const naMargem = {
     ...saida,
-    heroi: { ...saida.heroi, x: 0, z: 55.65, yaw: 0, pitch: 0, shootCooldown: 0 },
+    heroi: { ...saida.heroi, classe: 'ataque' as const, x: 0, z: 55.65, yaw: 0, pitch: 0, shootCooldown: 0 },
     unidades: [{ ...inimigoUniao, id: 85, z: 70 }],
   }
   assert(atirar(naMargem).unidades.find((unidade) => unidade.id === 85)?.hp === 12, 'além do disco não fere')
@@ -1415,7 +1416,12 @@ export function run(): void {
   assert(ordenarHeroi(vigiaParado, { tipo: 'mover', x: 10, z: 10 }) === vigiaParado && ordenarHeroi(vigiaParado, { tipo: 'atacar', alvoId: 990 }) === vigiaParado, 'herói ausente não recebe ordens')
 
   const obraCerco = { ...baseInicial, id: 2000, x: 0, z: 8, hp: 100, maxHp: 100 }
-  const cerco: PartidaState = { ...inicio, obras: [obraCerco], unidades: [] }
+  const cerco: PartidaState = {
+    ...inicio,
+    heroi: { ...inicio.heroi, classe: 'ataque' },
+    obras: [obraCerco],
+    unidades: [],
+  }
   for (const olhar of ['primeira', 'terceira'] as const) {
     const disparo = atirar(definirOlhar(cerco, olhar))
     assert(disparo.obras[0].hp === 88 && disparo.heroi.shootCooldown === 0.45, `cerco manual em ${olhar}`)
@@ -1494,7 +1500,7 @@ export function run(): void {
     ...cantoBase,
     unidades: [],
     obras: [{ ...nucleoCanto, x: 42, z: 42, hp: 100 }],
-    heroi: { ...cantoBase.heroi, x: 40, z: 40, yaw: yawCanto, pitch: 0, shootCooldown: 0 },
+    heroi: { ...cantoBase.heroi, classe: 'ataque' as const, x: 40, z: 40, yaw: yawCanto, pitch: 0, shootCooldown: 0 },
   }
   assert(atirar(mirandoCanto).obras[0].hp === 88, 'canto: o tiro tira 12 do núcleo')
   const vistoInteiro = { ...cantoBase, chaoVisto: new Uint8Array(cantoBase.chaoVisto.length).fill(1) }
@@ -1639,7 +1645,7 @@ export function run(): void {
   // Fase 1 — Tempo de Construção Frágil (1-Hit Scaffold) + Cerco Simétrico Total
   let obraFraca = iniciarObra(fundar(createPartida(), 'nucleo', 0, -10), 'torre', 0, 6)
   const torreFraca = obraFraca.obras.find((o) => o.tipo === 'torre' && o.lado === 'nosso')!
-  assert(obraEmConstrucao(torreFraca) && (torreFraca.construindoRestante ?? 0) === 5, 'torre nasce em construção de 5s')
+  assert(obraEmConstrucao(torreFraca) && (torreFraca.construindoRestante ?? 0) === 15, 'torre nasce em construção de 15s (3x com 1 Construtor)')
   const inimigoPerto = {
     id: 901,
     lado: 'inimigo' as const,
@@ -1658,10 +1664,12 @@ export function run(): void {
   assert(torreApos1Golpe.hp === 0 && !obraEmConstrucao(torreApos1Golpe), 'um único ataque destrói construção em andaime')
   assert(umAtaqueDerruba.unidades[0].hp === 30, 'torre em construção não atira antes de ficar pronta')
 
-  obraFraca = stepPartida({ ...obraFraca, unidades: [] }, INPUT_PARADO, 2.5)
-  obraFraca = stepPartida(obraFraca, INPUT_PARADO, 2.6)
+  obraFraca = { ...obraFraca, unidades: [] }
+  for (let sSeg = 0; sSeg < 17; sSeg += 1) {
+    obraFraca = stepPartida(obraFraca, INPUT_PARADO, 1)
+  }
   const torrePronta = obraFraca.obras.find((o) => o.id === torreFraca.id)!
-  assert(!obraEmConstrucao(torrePronta) && torrePronta.hp === 50, 'torre conclui construção após 5s')
+  assert(!obraEmConstrucao(torrePronta) && torrePronta.hp === 50, 'torre conclui construção manual com Construtor após 15s')
 
   // Tiro do herói destrói obra inimiga em andaime com 1 único disparo (mesmo com 50 HP)
   const andaimeInimigo: PartidaState = {
@@ -2276,7 +2284,7 @@ function vigiaDeVerdade() {
     olhar: 'primeira' as const,
     obras: createPartida().obras.filter((obra) => obra.lado !== 'inimigo'),
     unidades: [] as PartidaState['unidades'],
-    heroi: { ...createPartida().heroi, x: 0, z: 0, y: 0, yaw: Math.PI, pitch: 0, shootCooldown: 0, army: 10 },
+    heroi: { ...createPartida().heroi, classe: 'ataque' as const, x: 0, z: 0, y: 0, yaw: Math.PI, pitch: 0, shootCooldown: 0, army: 10 },
   }
   const hordaTiro = {
     id: 501,
@@ -2752,7 +2760,7 @@ function vigiaDeVerdade() {
     unidades: [hordaDoTiro],
     blocosMapa: {},
     heroiOrdem: ordem,
-    heroi: { ...createPartida().heroi, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, shootCooldown: 0, army: 10 },
+    heroi: { ...createPartida().heroi, classe: 'ataque', x: 0, y: 0, z: 0, yaw: 0, pitch: 0, shootCooldown: 0, army: 10 },
   })
   // 20 passos de 0,05 s = 1 s. Medido: os tiros saem nos passos 1, 11 e 21, de 10 em 10. A recarga de 0,45 s escrita
   // no passo do tiro só é descontada no FIM do mesmo passo (`passoCurto` desconta depois de `passoHeroi`), então o

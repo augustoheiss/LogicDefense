@@ -47,6 +47,15 @@ import { Bloqueio, encaixarLivre, encontrarCaminho, Marco } from './caminho'
 import { applyGateWithRemainder } from './armyMath'
 import { aplicarFatorAoBuff, fatorDoBuff } from './buffPorErro'
 import {
+  armaEfetivaParaClasse,
+  classeInicialHeroi,
+  custoMadeiraRelocacao,
+  distanciaAoPerimetroObra,
+  ehClasseConstrutor,
+  taxaConstrucaoPorConstrutores,
+  tempoRelocacaoObra,
+} from './construcaoManual'
+import {
   acertouAutoImperio,
   danoAutoImperio,
   pontoDesvioErro,
@@ -167,6 +176,7 @@ export interface Heroi {
 export type TarefaConstrutor =
   | { readonly tipo: 'coletar'; readonly recursoId: number }
   | { readonly tipo: 'reparar'; readonly obraId: number }
+  | { readonly tipo: 'construir'; readonly obraId: number }
 
 export interface HeroiEntidade extends Heroi {
   readonly id: number
@@ -202,6 +212,10 @@ export interface Obra {
   cooldown: number
   construindoRestante?: number
   construindoTotal?: number
+  /** Quantos Construtores aliados estão trabalhando neste canteiro agora (0 = pausada). */
+  construtoresAtivos?: number
+  /** Cooldown restante (s) antes de poder mover esta obra novamente. */
+  relocacaoCooldown?: number
   blocosNv5?: Uint8Array
   blocosLivres?: BlocoMundo[]
   estornosMadeiraRestantes?: number
@@ -416,6 +430,7 @@ function heroiInicial(): Heroi {
     army: 10,
     shootCooldown: 0,
     carregandoKg: 0,
+    classe: classeInicialHeroi(),
   }
 }
 
@@ -921,7 +936,8 @@ export function definirOlhar(state: PartidaState, olhar: Olhar): PartidaState {
 
 export function definirArmaAtiva(state: PartidaState, arma: TipoArma): PartidaState {
   if (!PARTIDA.combate.arsenalAtivo) return state
-  const valida = armaValida(arma)
+  const pedida = armaValida(arma)
+  const valida = armaEfetivaParaClasse(state.heroi.classe, pedida)
   if ((state.armaAtiva ?? 'carabina') === valida) return state
   return {
     ...state,
@@ -1190,9 +1206,12 @@ export function podeFundarEm(
   tipo: PecaId,
   x: number,
   z: number,
-  opcoes?: { cobrarRecursos?: boolean; exigirRevelado?: boolean },
+  opcoes?: { cobrarRecursos?: boolean; exigirRevelado?: boolean; exigirConstrutor?: boolean },
 ): { ok: boolean; motivo?: string } {
   if (state.derrota) return { ok: false, motivo: 'Partida encerrada' }
+  if (opcoes?.exigirConstrutor && PARTIDA.construcaoManual.ativo && !temConstrutorVivoNoMapa(state)) {
+    return { ok: false, motivo: 'Precisa de um Herói Construtor vivo neste mapa para construir' }
+  }
   if (!Number.isFinite(x) || !Number.isFinite(z) || !dentroDoMapa(x, z)) {
     return { ok: false, motivo: 'Fora dos limites do mapa' }
   }
@@ -1233,9 +1252,16 @@ export function fundar(
   tipo: PecaId,
   x: number,
   z: number,
-  opcoes?: { emConstrucao?: boolean; cobrarRecursos?: boolean },
+  opcoes?: { emConstrucao?: boolean; cobrarRecursos?: boolean; exigirConstrutor?: boolean },
 ): PartidaState {
-  if (!podeFundarEm(state, tipo, x, z, { cobrarRecursos: opcoes?.cobrarRecursos }).ok) return state
+  if (
+    !podeFundarEm(state, tipo, x, z, {
+      cobrarRecursos: opcoes?.cobrarRecursos,
+      exigirConstrutor: opcoes?.exigirConstrutor,
+    }).ok
+  ) {
+    return state
+  }
 
   let madeira = state.madeira
   let credito = state.credito
@@ -1294,7 +1320,16 @@ export function fundar(
 }
 
 export function iniciarObra(state: PartidaState, tipo: PecaId, x: number, z: number): PartidaState {
-  return fundar(state, tipo, x, z, { emConstrucao: true, cobrarRecursos: true })
+  const novaId = state.nextId
+  let prox = fundar(state, tipo, x, z, { emConstrucao: true, cobrarRecursos: true, exigirConstrutor: true })
+  if (prox === state) return state
+  if (PARTIDA.construcaoManual.ativo) {
+    const construtor = escolherConstrutorParaObra(prox, x, z)
+    if (construtor) {
+      prox = ordenarConstrutorConstruir(prox, construtor.id, novaId)
+    }
+  }
+  return prox
 }
 
 function afastarDaObra(
@@ -1473,6 +1508,21 @@ export function podeMoverObraEm(
   if (!obra || obra.hp <= 0 || !nossa(obra)) return { ok: false, motivo: 'Obra não encontrada' }
   if (obra.tipo === 'nucleo') return { ok: false, motivo: 'O Núcleo não pode ser movido' }
   if (obraEmConstrucao(obra)) return { ok: false, motivo: 'Aguarde concluir a construção antes de mover' }
+  if (PARTIDA.construcaoManual.ativo) {
+    if (!temConstrutorVivoNoMapa(state)) {
+      return { ok: false, motivo: 'Precisa de um Herói Construtor vivo para mover obras' }
+    }
+    if ((obra.relocacaoCooldown ?? 0) > 0) {
+      return { ok: false, motivo: `Aguarde ${Math.ceil(obra.relocacaoCooldown ?? 0)}s para mover esta obra novamente` }
+    }
+    if (obra.hp < obra.maxHp * PARTIDA.construcaoManual.hpMinimoRelocacaoFator) {
+      return { ok: false, motivo: 'Repare a obra (acima de 50% HP) antes de movê-la' }
+    }
+    const custoMad = custoMadeiraRelocacao(obra.nivel)
+    if (custoMad > 0 && state.madeira < custoMad) {
+      return { ok: false, motivo: `Precisa ${custoMad} madeira(s) para desmontar e remontar esta obra` }
+    }
+  }
   if (!Number.isFinite(x) || !Number.isFinite(z) || !dentroDoMapa(x, z)) {
     return { ok: false, motivo: 'Fora dos limites do mapa' }
   }
@@ -1548,12 +1598,22 @@ export function moverObra(
     return { ...rec, hp: 0, regeneraEm: PARTIDA.rebroteArvoreSeg }
   })
 
+  const custoMadReloc = custoMadeiraRelocacao(alvo.nivel)
+  const tempoRemontagem = tempoRelocacaoObra(alvo.tipo)
   const obras = state.obras.map((item) => {
     if (item.id !== obraId) return item
     return {
       ...item,
       x: destX,
       z: destZ,
+      ...(PARTIDA.construcaoManual.ativo
+        ? {
+            construindoRestante: tempoRemontagem,
+            construindoTotal: tempoRemontagem,
+            construtoresAtivos: 0,
+            relocacaoCooldown: PARTIDA.construcaoManual.cooldownRelocacaoSeg,
+          }
+        : {}),
       ...(item.blocosLivres?.length
         ? {
             blocosLivres: item.blocosLivres.map((b) => ({
@@ -1583,8 +1643,9 @@ export function moverObra(
     })
   }
 
-  return marcarChao({
+  let resultado = marcarChao({
     ...state,
+    madeira: Math.max(0, state.madeira - custoMadReloc),
     recursos: limpouTerreno ? recursos : state.recursos,
     versaoRecursos: limpouTerreno ? state.versaoRecursos + 1 : state.versaoRecursos,
     obras,
@@ -1592,6 +1653,13 @@ export function moverObra(
     unidades,
     versaoSolidos: state.versaoSolidos + 1,
   })
+  if (PARTIDA.construcaoManual.ativo) {
+    const construtor = escolherConstrutorParaObra(resultado, destX, destZ)
+    if (construtor) {
+      resultado = ordenarConstrutorConstruir(resultado, construtor.id, obraId)
+    }
+  }
+  return resultado
 }
 
 /**
@@ -1677,6 +1745,20 @@ export function evoluir(state: PartidaState, obraId: number): PartidaState {
   }
 }
 
+export function podeUsarModoMinecraft(state: PartidaState): { ok: boolean; motivo?: string } {
+  if (state.derrota) return { ok: false, motivo: 'Partida encerrada' }
+  if (!PARTIDA.construcaoManual.ativo || !PARTIDA.construcaoManual.exigirConstrutorNoMinecraft) {
+    return { ok: true }
+  }
+  if (state.semCorpo) {
+    return { ok: false, motivo: 'Traga o Herói Construtor para este mapa para usar o Modo Blocos' }
+  }
+  if (state.heroi.army <= 0 || !ehClasseConstrutor(state.heroi.classe)) {
+    return { ok: false, motivo: 'Apenas o Herói Construtor pode ativar o Modo Blocos (Minecraft)' }
+  }
+  return { ok: true }
+}
+
 export function editarBlocoObra(
   state: PartidaState,
   obraId: number,
@@ -1685,7 +1767,7 @@ export function editarBlocoObra(
   bz: number,
   acao: 'adicionar' | 'remover',
 ): PartidaState {
-  if (state.derrota) return state
+  if (!podeUsarModoMinecraft(state).ok) return state
   if (!state.semCorpo && state.heroi.y < -0.9) return state
   if (acao === 'adicionar' && state.madeira < 1) return state
   const obra = state.obras.find(
@@ -1737,6 +1819,7 @@ export function celulaColideObraExistente(state: PartidaState, gx: number, gy: n
 }
 
 export function podeColocarBlocoMundoEm(state: PartidaState, gx: number, gy: number, gz: number): boolean {
+  if (!podeUsarModoMinecraft(state).ok) return false
   if (!dentroLimiteBlocoMundo(gx, gy, gz)) return false
   const c = blocoMundoParaCentro(gx, gy, gz)
   if (PARTIDA.nuvem && !chaoRevelado(state, c.x, c.z)) return false
@@ -1756,7 +1839,7 @@ export function editarBlocoMundo(
   acao: 'adicionar' | 'remover',
   material: BlocoMaterial = 'madeira',
 ): PartidaState {
-  if (state.derrota) return state
+  if (!podeUsarModoMinecraft(state).ok) return state
   if (!state.semCorpo && state.heroi.y < -0.9) return state
   const k = chaveBlocoMundo(gx, gy, gz)
   if (acao === 'remover') {
@@ -1811,7 +1894,7 @@ export function construirLinhaBlocos(
   altura: 1 | 2 | 3 = PARTIDA.alturaLinhaPadrao,
   material: BlocoMaterial = PARTIDA.materialBlocoPadrao,
 ): PartidaState {
-  if (state.derrota) return state
+  if (!podeUsarModoMinecraft(state).ok) return state
   if (!state.semCorpo && state.heroi.y < -0.9) return state
   const plano = planejarLinhaNoEstado(state, x0, z0, x1, z1, altura, material)
   if (plano.celulas.length === 0) return state
@@ -1837,7 +1920,8 @@ export function podeConsagrarEm(
   gz: number,
   tipo: PecaId,
 ): { ok: boolean; motivo?: string; totalBlocos?: number; altura?: number } {
-  if (state.derrota) return { ok: false, motivo: 'Partida encerrada' }
+  const checkMc = podeUsarModoMinecraft(state)
+  if (!checkMc.ok) return { ok: false, motivo: checkMc.motivo }
   if (!state.semCorpo && state.heroi.y < -0.9) return { ok: false, motivo: 'Volte à superfície para consagrar' }
   if (tipo === 'nucleo' && nucleoNosso(state.obras, false)) {
     return { ok: false, motivo: 'Já existe um Núcleo aliado neste mapa' }
@@ -1942,7 +2026,7 @@ export function editarBlocoObraLivre(
   acao: 'adicionar' | 'remover',
   material: BlocoMaterial = 'madeira',
 ): PartidaState {
-  if (state.derrota) return state
+  if (!podeUsarModoMinecraft(state).ok) return state
   if (!state.semCorpo && state.heroi.y < -0.9) return state
   const obra = state.obras.find(
     (item) => item.id === obraId && nossa(item) && item.hp > 0 && !obraEmConstrucao(item) && Boolean(item.blocosLivres?.length),
@@ -2245,7 +2329,7 @@ export function criarTropa(state: PartidaState, obraId: number): PartidaState {
 
 function heroisGarantidos(state: PartidaState): HeroiEntidade[] {
   if (state.herois && state.herois.length > 0) return state.herois
-  const classe = state.heroi.classe ?? 'ataque'
+  const classe = state.heroi.classe ?? classeInicialHeroi()
   return [
     {
       ...state.heroi,
@@ -2293,12 +2377,15 @@ export function selecionarHeroiAtivo(state: PartidaState, heroiId: number): Part
   if (!alvo) return state
   const atualId = state.heroiAtivoId ?? 0
   if (atualId === heroiId && state.herois) return state
+  const armaCompat = armaEfetivaParaClasse(alvo.classe, armaValida(state.armaAtiva ?? 'carabina'))
   return {
     ...state,
     herois: lista,
     heroiAtivoId: alvo.id,
     heroiOrdem: alvo.ordem ?? null,
     heroiPostura: alvo.postura ?? 'vigia',
+    armaAtiva: armaCompat,
+    sniperAdsAtivo: armaCompat === 'sniper' ? state.sniperAdsAtivo : false,
     heroi: {
       x: alvo.x,
       z: alvo.z,
@@ -2331,6 +2418,17 @@ function tropasEmFilaTotal(state: PartidaState): number {
     if (!nossa(o) || o.hp <= 0 || !o.filaProducao) continue
     for (const item of o.filaProducao) {
       if (item.categoria === 'tropa') total += 1
+    }
+  }
+  return total
+}
+
+function totalHeroisAtivosOuEmFila(state: PartidaState): number {
+  let total = listarHerois(state).filter((h) => h.vivo && h.army > 0).length
+  for (const o of state.obras) {
+    if (!nossa(o) || o.hp <= 0 || !o.filaProducao) continue
+    for (const item of o.filaProducao) {
+      if (item.categoria === 'heroi' && item.classeHeroi) total += 1
     }
   }
   return total
@@ -2417,8 +2515,10 @@ export function enfileirarHeroi(
   if (filaAtual.length >= PARTIDA.maxFilaProducao) return state
 
   const limite = limiteHeroisPorNivelNucleo(maiorNivelNucleoNosso(state))
+  const totalHerois = totalHeroisAtivosOuEmFila(state)
   const classesAtivas = classesHeroiEmFilaOuVivas(state)
-  if (classesAtivas.size >= limite || classesAtivas.has(classe)) return state
+  const permiteMultiplos = PARTIDA.construcaoManual.ativo && classe === 'construtor'
+  if (totalHerois >= limite || (!permiteMultiplos && classesAtivas.has(classe))) return state
 
   const podeCredito = state.credito >= PARTIDA.heroiCustoCredito
   const podeRecursos = state.ouro >= PARTIDA.heroiCustoOuro && state.madeira >= PARTIDA.heroiCustoMadeira
@@ -2493,6 +2593,61 @@ export function ordenarConstrutorColetar(state: PartidaState, heroiId: number, r
     herois: lista.map((h) =>
       h.id === heroiId
         ? { ...h, tarefaConstrutor: { tipo: 'coletar', recursoId }, ordem: null }
+        : h,
+    ),
+  }
+}
+
+export function temConstrutorVivoNoMapa(state: PartidaState): boolean {
+  if (state.semCorpo) return false
+  return listarHerois(state).some((h) => h.vivo && h.army > 0 && ehClasseConstrutor(h.classe))
+}
+
+export function escolherConstrutorParaObra(
+  state: PartidaState,
+  x: number,
+  z: number,
+): HeroiEntidade | null {
+  if (state.semCorpo) return null
+  const ativoId = state.heroiAtivoId ?? 0
+  const vivos = listarHerois(state).filter((h) => h.vivo && h.army > 0 && ehClasseConstrutor(h.classe))
+  if (vivos.length === 0) return null
+  const ativoOcioso = vivos.find((h) => h.id === ativoId && !h.tarefaConstrutor)
+  if (ativoOcioso) return ativoOcioso
+  const ociosos = vivos
+    .filter((h) => !h.tarefaConstrutor)
+    .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
+  if (ociosos.length > 0) return ociosos[0]
+  return [...vivos].sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]
+}
+
+export function contarConstrutoresNaObra(state: PartidaState, obra: Obra): number {
+  if (state.semCorpo || !nossa(obra) || !obraEmConstrucao(obra)) return 0
+  const raio = PARTIDA.construcaoManual.raioTrabalhoConstrutor
+  let total = 0
+  for (const h of listarHerois(state)) {
+    if (!h.vivo || h.army <= 0 || !ehClasseConstrutor(h.classe) || h.y < -0.9) continue
+    const dist = distanciaAoPerimetroObra(obra, h.x, h.z)
+    if (dist <= raio || emContatoComObra(h.x, h.z, obra)) {
+      total += 1
+    }
+  }
+  return total
+}
+
+export function ordenarConstrutorConstruir(state: PartidaState, heroiId: number, obraId: number): PartidaState {
+  const obra = state.obras.find((o) => o.id === obraId && nossa(o) && obraEmConstrucao(o))
+  if (!obra) return state
+  const lista = listarHerois(state)
+  const alvo = lista.find((h) => h.id === heroiId && h.vivo && h.army > 0 && SPEC_HEROI[h.classe].capacidadeConstrutor)
+  if (!alvo) return state
+  const ativoId = state.heroiAtivoId ?? lista[0]?.id ?? 0
+  return {
+    ...state,
+    ...(heroiId === ativoId ? { heroiOrdem: null } : {}),
+    herois: lista.map((h) =>
+      h.id === heroiId
+        ? { ...h, tarefaConstrutor: { tipo: 'construir', obraId }, ordem: null }
         : h,
     ),
   }
@@ -2586,6 +2741,50 @@ function executarTarefaConstrutor(
         acaoCooldown: PARTIDA.construtorColetaCooldownSeg,
         tarefaConstrutor: novoHp <= 0 ? null : tarefa,
       },
+    }
+  }
+
+  if (tarefa.tipo === 'construir') {
+    const obra = state.obras.find((o) => o.id === tarefa.obraId && nossa(o) && obraEmConstrucao(o))
+    if (!obra) {
+      return { state, construtor: { ...atualizado, tarefaConstrutor: null } }
+    }
+    const distPerimetro = distanciaAoPerimetroObra(obra, atualizado.x, atualizado.z)
+    const raioChegada = PARTIDA.construcaoManual.raioTrabalhoConstrutor * 0.65
+    if (distPerimetro > raioChegada && !emContatoComObra(atualizado.x, atualizado.z, obra)) {
+      const peri = aproximacaoDaObra(obra, atualizado.x, atualizado.z)
+      const dx = peri.x - atualizado.x
+      const dz = peri.z - atualizado.z
+      const dist = Math.hypot(dx, dz)
+      if (dist > 0.05) {
+        const passo = Math.min(PARTIDA.heroSpeed * dt, dist)
+        const prox = escorrega(
+          atualizado.x,
+          atualizado.z,
+          atualizado.x + (dx / dist) * passo,
+          atualizado.z + (dz / dist) * passo,
+          state.obras,
+          PARTIDA.atlas === 'grade',
+          atualizado.y,
+          state.recursos,
+          state.subsoloCentro,
+          state.blocosMapa,
+          campoRelevoAtivo(state),
+        )
+        return {
+          state,
+          construtor: {
+            ...atualizado,
+            x: prox.x,
+            z: prox.z,
+            yaw: yawAte(atualizado.x, atualizado.z, obra.x, obra.z),
+          },
+        }
+      }
+    }
+    return {
+      state,
+      construtor: { ...atualizado, yaw: yawAte(atualizado.x, atualizado.z, obra.x, obra.z) },
     }
   }
 
@@ -3470,6 +3669,7 @@ function dispararDoAtor(
     readonly forcarAcertoAuto?: boolean
     readonly precisaoAnatomica?: boolean
     readonly atiradorId: number
+    readonly podeColherRecursos?: boolean
   },
   gasto: PartidaState,
 ): PartidaState {
@@ -3806,7 +4006,7 @@ function dispararDoAtor(
     }
   }
 
-  if (!acertouAlgumBalim && !ator.modoAutoImperio) {
+  if (!acertouAlgumBalim && !ator.modoAutoImperio && ator.podeColherRecursos !== false) {
     const colheita = atingirRecursoNoTiro(
       proximoEstado.recursos,
       ator.x,
@@ -3860,16 +4060,18 @@ export function atirar(state: PartidaState, opcoes?: OpcoesTiro): PartidaState {
         adsAtivo: opcoes?.adsAtivo,
         precisaoAnatomica: opcoes?.precisaoAnatomica,
         atiradorId: tropaPos.id,
+        podeColherRecursos: false,
       },
       gasto,
     )
   }
   if (state.semCorpo || state.heroi.army <= 0 || state.heroi.shootCooldown > 0) return state
-  const arma: TipoArma = opcoes?.modoAutoImperio
+  const armaPedida: TipoArma = opcoes?.modoAutoImperio
     ? 'carabina'
     : PARTIDA.combate.arsenalAtivo
       ? armaValida(opcoes?.armaOverride ?? state.armaAtiva ?? 'carabina')
       : 'carabina'
+  const arma: TipoArma = armaEfetivaParaClasse(state.heroi.classe, armaPedida)
   const specArma = SPEC_ARMA[arma]
   const gasto: PartidaState = {
     ...state,
@@ -3880,6 +4082,10 @@ export function atirar(state: PartidaState, opcoes?: OpcoesTiro): PartidaState {
       ? alcanceDoTiro(state.heroi.x, state.heroi.z, state.heroi.yaw, state.heroi.classe)
       : specArma.alcanceMax
   const danoHeroi = danoBaseArmaParaHeroi(arma, state.heroi.classe)
+  const podeColher =
+    !PARTIDA.construcaoManual.ativo ||
+    !PARTIDA.construcaoManual.exigirConstrutorNaColeta ||
+    ehClasseConstrutor(state.heroi.classe)
   return dispararDoAtor(
     state,
     {
@@ -3891,13 +4097,14 @@ export function atirar(state: PartidaState, opcoes?: OpcoesTiro): PartidaState {
       alcance,
       dano: danoHeroi,
       arma,
-      rotuloAtacante: SPEC_HEROI[state.heroi.classe ?? 'ataque'].tituloPt,
+      rotuloAtacante: SPEC_HEROI[state.heroi.classe ?? classeInicialHeroi()].tituloPt,
       raioCamera: opcoes?.raioCamera,
       adsAtivo: opcoes?.adsAtivo ?? state.sniperAdsAtivo,
       modoAutoImperio: opcoes?.modoAutoImperio,
       forcarAcertoAuto: opcoes?.forcarAcertoAuto,
       precisaoAnatomica: opcoes?.precisaoAnatomica,
       atiradorId: 0,
+      podeColherRecursos: podeColher,
     },
     gasto,
   )
@@ -4874,14 +5081,36 @@ function passoUnidades(state: PartidaState, dt: number): PartidaState {
   const bloqueios = bloqueiosDe(state)
   const versao = state.versaoSolidos
   const campo = campoRelevoAtivo(state)
-  let obras: Obra[] = state.obras.map((obra) => ({
-    ...obra,
-    cooldown: Math.max(0, obra.cooldown - dt),
-    construindoRestante:
-      obra.hp > 0 && (obra.construindoRestante ?? 0) > 0
-        ? Math.max(0, (obra.construindoRestante ?? 0) - dt)
-        : 0,
-  }))
+  let obras: Obra[] = state.obras.map((obra) => {
+    const emObra = obra.hp > 0 && (obra.construindoRestante ?? 0) > 0
+    if (emObra) {
+      if (nossa(obra) && PARTIDA.construcaoManual.ativo) {
+        const qtdConstr = contarConstrutoresNaObra(state, obra)
+        const avanco = dt * taxaConstrucaoPorConstrutores(qtdConstr)
+        const restante = Math.max(0, (obra.construindoRestante ?? 0) - avanco)
+        return {
+          ...obra,
+          cooldown: Math.max(0, obra.cooldown - dt),
+          construindoRestante: restante,
+          construtoresAtivos: restante > 0 ? qtdConstr : 0,
+        }
+      }
+      return {
+        ...obra,
+        cooldown: Math.max(0, obra.cooldown - dt),
+        construindoRestante: Math.max(0, (obra.construindoRestante ?? 0) - dt),
+        construtoresAtivos: 0,
+      }
+    }
+    const relocCd = (obra.relocacaoCooldown ?? 0) > 0 ? Math.max(0, (obra.relocacaoCooldown ?? 0) - dt) : 0
+    return {
+      ...obra,
+      cooldown: Math.max(0, obra.cooldown - dt),
+      construindoRestante: 0,
+      construtoresAtivos: 0,
+      ...(obra.relocacaoCooldown !== undefined ? { relocacaoCooldown: relocCd > 0 ? relocCd : undefined } : {}),
+    }
+  })
   let unidades = state.unidades.map((unidade) => ({ ...unidade, cooldown: Math.max(0, unidade.cooldown - dt) }))
   let army = state.heroi.army
   let blocosMapa = state.blocosMapa

@@ -207,12 +207,13 @@ export const SPEC_TROPA_ALIADA: Readonly<Record<TipoTropaAliada, SpecTropaAliada
 
 /**
  * Limite de heróis simultâneos de acordo com o maior nível de Núcleo aliado vivo:
- * Nv 1–2 = 1 herói; Nv 3–4 = 2 heróis; Nv 5 = 3 heróis.
+ * Sem Núcleo (0) = 1 (Construtor inicial); Nv 1–2 = 2; Nv 3–4 = 3; Nv 5 = 4.
  */
 export function limiteHeroisPorNivelNucleo(nivelMaxNucleo: number): number {
-  if (!Number.isFinite(nivelMaxNucleo) || nivelMaxNucleo <= 2) return 1
-  if (nivelMaxNucleo <= 4) return 2
-  return 3
+  if (!Number.isFinite(nivelMaxNucleo) || nivelMaxNucleo <= 0) return 1
+  if (nivelMaxNucleo <= 2) return 2
+  if (nivelMaxNucleo <= 4) return 3
+  return 4
 }
 export type Postura = 'ordens' | 'automatico' | 'vigia' | 'noLugar' | 'calado'
 export type PecaId = 'nucleo' | 'torre' | 'portao' | 'quartel' | 'britador' | 'serraria' | 'mina' | 'fogueira'
@@ -233,14 +234,14 @@ export const DIMENSOES_OBRA: Record<PecaId, [number, number, number]> = {
 }
 
 export const TEMPO_CONSTRUCAO: Record<PecaId, number> = {
-  nucleo: 6,
-  torre: 5,
-  portao: 4,
-  quartel: 6,
-  britador: 5,
-  serraria: 5,
-  mina: 6,
-  fogueira: 3,
+  nucleo: 18,
+  torre: 15,
+  portao: 12,
+  quartel: 18,
+  britador: 15,
+  serraria: 15,
+  mina: 18,
+  fogueira: 9,
 }
 
 export interface OrdemMover {
@@ -406,6 +407,19 @@ export const PARTIDA = {
     lobo: true as boolean,
     urso: true as boolean,
     raioSeguroFogueira: 18,
+  },
+  // CONSTRUÇÃO MANUAL, HERÓI CONSTRUTOR INICIAL, MODO MINECRAFT EXCLUSIVO & REALOCAÇÃO TÁTICA (01/12/2026):
+  construcaoManual: {
+    ativo: true as boolean,
+    raioTrabalhoConstrutor: 3.8,
+    bonusConstrutorExtra: 0.65,
+    fatorTempoRelocacao: 1.0,
+    cooldownRelocacaoSeg: 30,
+    custoMadeiraRelocacaoBase: 1,
+    custoMadeiraRelocacaoAvancada: 2,
+    hpMinimoRelocacaoFator: 0.5,
+    exigirConstrutorNoMinecraft: true as boolean,
+    exigirConstrutorNaColeta: true as boolean,
   },
   qualidadeGraficaPadrao: 'auto' as QualidadeGraficaPreset,
   capacidadePoolBiomasGpu: 2,

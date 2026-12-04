@@ -1,6 +1,6 @@
 {
   "versao": 1,
-  "geradoEmIso": "2026-11-30T21:49:25.253Z",
+  "geradoEmIso": "2026-12-04T06:29:10.730Z",
   "totalAulas": 1452,
   "totalChunks": 57,
   "totaisPorExame": {
@@ -14,144 +14,144 @@
       "provaCodigo": "2009",
       "url": "/aulas/enem/2009.json",
       "totalItens": 45,
-      "bytesCru": 285113,
-      "bytesGzip": 93708
+      "bytesCru": 694953,
+      "bytesGzip": 235835
     },
     {
       "exame": "enem",
       "provaCodigo": "2010",
       "url": "/aulas/enem/2010.json",
       "totalItens": 45,
-      "bytesCru": 266396,
-      "bytesGzip": 88541
+      "bytesCru": 680576,
+      "bytesGzip": 231030
     },
     {
       "exame": "enem",
       "provaCodigo": "2011",
       "url": "/aulas/enem/2011.json",
       "totalItens": 45,
-      "bytesCru": 281845,
-      "bytesGzip": 93649
+      "bytesCru": 682176,
+      "bytesGzip": 232321
     },
     {
       "exame": "enem",
       "provaCodigo": "2012",
       "url": "/aulas/enem/2012.json",
       "totalItens": 45,
-      "bytesCru": 330397,
-      "bytesGzip": 112380
+      "bytesCru": 648408,
+      "bytesGzip": 223186
     },
     {
       "exame": "enem",
       "provaCodigo": "2013",
       "url": "/aulas/enem/2013.json",
       "totalItens": 45,
-      "bytesCru": 292148,
-      "bytesGzip": 98296
+      "bytesCru": 669620,
+      "bytesGzip": 226915
     },
     {
       "exame": "enem",
       "provaCodigo": "2014",
       "url": "/aulas/enem/2014.json",
       "totalItens": 45,
-      "bytesCru": 299074,
-      "bytesGzip": 100891
+      "bytesCru": 681374,
+      "bytesGzip": 232390
     },
     {
       "exame": "enem",
       "provaCodigo": "2015",
       "url": "/aulas/enem/2015.json",
       "totalItens": 45,
-      "bytesCru": 287290,
-      "bytesGzip": 96245
+      "bytesCru": 697117,
+      "bytesGzip": 236567
     },
     {
       "exame": "enem",
       "provaCodigo": "2016",
       "url": "/aulas/enem/2016.json",
       "totalItens": 45,
-      "bytesCru": 291575,
-      "bytesGzip": 97911
+      "bytesCru": 690539,
+      "bytesGzip": 235769
     },
     {
       "exame": "enem",
       "provaCodigo": "2017",
       "url": "/aulas/enem/2017.json",
       "totalItens": 45,
-      "bytesCru": 306438,
-      "bytesGzip": 104628
+      "bytesCru": 692496,
+      "bytesGzip": 234443
     },
     {
       "exame": "enem",
       "provaCodigo": "2018",
       "url": "/aulas/enem/2018.json",
       "totalItens": 44,
-      "bytesCru": 295064,
-      "bytesGzip": 100340
+      "bytesCru": 680828,
+      "bytesGzip": 231484
     },
     {
       "exame": "enem",
       "provaCodigo": "2019",
       "url": "/aulas/enem/2019.json",
       "totalItens": 45,
-      "bytesCru": 311741,
-      "bytesGzip": 105541
+      "bytesCru": 689302,
+      "bytesGzip": 233701
     },
     {
       "exame": "enem",
       "provaCodigo": "2020",
       "url": "/aulas/enem/2020.json",
       "totalItens": 44,
-      "bytesCru": 262886,
-      "bytesGzip": 89609
+      "bytesCru": 678250,
+      "bytesGzip": 230149
     },
     {
       "exame": "enem",
       "provaCodigo": "2021",
       "url": "/aulas/enem/2021.json",
       "totalItens": 44,
-      "bytesCru": 292307,
-      "bytesGzip": 98899
+      "bytesCru": 668227,
+      "bytesGzip": 229330
     },
     {
       "exame": "enem",
       "provaCodigo": "2022",
       "url": "/aulas/enem/2022.json",
       "totalItens": 44,
-      "bytesCru": 264137,
-      "bytesGzip": 90607
+      "bytesCru": 684131,
+      "bytesGzip": 233320
     },
     {
       "exame": "enem",
       "provaCodigo": "2023",
       "url": "/aulas/enem/2023.json",
       "totalItens": 44,
-      "bytesCru": 264919,
-      "bytesGzip": 91128
+      "bytesCru": 681947,
+      "bytesGzip": 231773
     },
     {
       "exame": "enem",
       "provaCodigo": "2024",
       "url": "/aulas/enem/2024.json",
       "totalItens": 45,
-      "bytesCru": 267842,
-      "bytesGzip": 91986
+      "bytesCru": 694814,
+      "bytesGzip": 235333
     },
     {
       "exame": "enem",
       "provaCodigo": "2025",
       "url": "/aulas/enem/2025.json",
       "totalItens": 44,
-      "bytesCru": 302466,
-      "bytesGzip": 100642
+      "bytesCru": 683698,
+      "bytesGzip": 233218
     },
     {
       "exame": "enem",
       "provaCodigo": "2026",
       "url": "/aulas/enem/2026.json",
       "totalItens": 44,
-      "bytesCru": 293010,
-      "bytesGzip": 97996
+      "bytesCru": 674703,
+      "bytesGzip": 229292
     },
     {
       "exame": "etec",
