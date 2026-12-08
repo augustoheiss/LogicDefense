@@ -258,7 +258,7 @@ export function Home() {
             </footer>
           </blockquote>
           <p className="diario-home-teaser">
-            <Link to="/diario/automatizar-o-tempo-de-verdade">Último registro do diário de bordo →</Link>
+            <Link to="/diario/eu-sou-um-viciado">Último registro do diário de bordo →</Link>
           </p>
         </div>
       </section>
