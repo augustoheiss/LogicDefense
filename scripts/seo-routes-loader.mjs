@@ -486,6 +486,32 @@ export const STATIC_ROUTES_META = [
     ],
   },
   {
+    path: '/diario/eu-sou-um-viciado',
+    title: 'Eu sou um viciado · Brainrot, Wanting e o Piloto Automático | Heiss-Lab',
+    description:
+      'Diário #004, 8 de dezembro de 2026. Sobre brainrot, Wanting vs. Liking, cassinos de bolso e como recuperar o freio do próprio cérebro.',
+    keywords:
+      'brainrot, wanting vs liking, dopamina, vício digital, redes sociais, neurociência, Matthew Perry, Henry David Thoreau, diário de bordo Heiss Lab, Augusto Heiss',
+    badge: 'DIÁRIO #004 · 08 DEZ 2026',
+    cardSubtitle:
+      'Sobre brainrot, Wanting vs. Liking, cassinos de bolso e como recuperar o freio do próprio cérebro.',
+    emoji: '🧠',
+    accentColor: '#ffd700',
+    secondaryColor: '#38bdf8',
+    iconPath: '/icons/icon-diario-004.png',
+    ogImagePath: '/og/diario-004.png',
+    ogType: 'article',
+    schemaType: 'WebPage',
+    sitemapPriority: 0.75,
+    changefreq: 'yearly',
+    includeInSitemap: true,
+    highlights: [
+      'Dopamina não é prazer: é Wanting (busca) sem Liking (gostar)',
+      'Trabalhar no computador ≠ fritar o cérebro no feed infinito',
+      'Toda coisa grave começa pequena: a saída é achar a raiz',
+    ],
+  },
+  {
     path: '/repositorio',
     title: 'Repositório Didático Aberto · Aulas de Matemática em LaTeX, PDFs e Vídeos | Heiss-Lab',
     description:
