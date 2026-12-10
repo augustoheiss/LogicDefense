@@ -5,6 +5,7 @@ import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
 import { cleanRichContent } from '../../data/content'
+import { LESSON_ANSWER_KEYS } from '../../data/lessonAnswerKeys'
 import type { TopicItem } from '../../data/topics'
 
 interface LessonContentProps {
@@ -99,6 +100,7 @@ export function LessonContent({ item }: LessonContentProps) {
   }
   const icon = SUBJECT_ICONS[lesson.subject] ?? '📄'
   const cleanContent = cleanRichContent(lesson.richContent)
+  const answerKey = LESSON_ANSWER_KEYS[lesson.slug]
   const shareUrl = `https://heisslab.com.br/repositorio/${lesson.slug}`
 
   function handleCopyShareLink() {
@@ -165,6 +167,48 @@ export function LessonContent({ item }: LessonContentProps) {
           {cleanContent}
         </ReactMarkdown>
       </article>
+
+      {/* ── Collapsible Zero-Spoiler Answer Key ── */}
+      {answerKey && (
+        <details
+          key={`answer-${lesson.slug}`}
+          style={{
+            marginTop: 28,
+            marginBottom: 24,
+            borderRadius: 12,
+            border: '1px solid rgba(56, 189, 248, 0.28)',
+            background: 'rgba(15, 23, 42, 0.65)',
+            padding: '14px 18px',
+          }}
+        >
+          <summary
+            style={{
+              cursor: 'pointer',
+              fontWeight: 700,
+              fontSize: '1.02rem',
+              color: '#38bdf8',
+              listStyle: 'none',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}
+          >
+            <span>🔑 Gabarito Comentado (Zero-Spoiler — tente resolver antes de abrir!)</span>
+            <span style={{ fontSize: '0.82rem', color: '#94a3b8', fontWeight: 500 }}>
+              Clique para expandir / recolher
+            </span>
+          </summary>
+          <div className="lesson-prose" style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid rgba(148, 163, 184, 0.16)' }}>
+            <ReactMarkdown
+              remarkPlugins={[remarkMath]}
+              rehypePlugins={[rehypeKatex]}
+            >
+              {cleanRichContent(answerKey)}
+            </ReactMarkdown>
+          </div>
+        </details>
+      )}
 
       {/* ── PDF CTA ── */}
       {lesson.available && (
