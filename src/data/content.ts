@@ -364,13 +364,25 @@ export const lessonPlans: LessonPlan[] = [
     richContent: String.raw`
 ## O Segredo da Balança: A Filosofia do Sinal de Igual
 
-Esqueça tudo o que você acha que sabe sobre o sinal de igual ($=$). Desde que você era criança, talvez tenham te ensinado que o sinal de igual é um botão de "ação", como a tecla "Enter" da calculadora, que diz: "Me dê o resultado da conta!". Isso é uma mentira.
+Esqueça tudo o que você acha que sabe sobre o sinal de igual ($=$). Desde cedo, muita gente aprendeu a enxergar o sinal de igual como a tecla **Enter** da calculadora — um botão imperativo que ordena: *"Me dê o resultado agora!"*. Pesquisas em ciência cognitiva mostram que esse hábito (chamado de **visão operacional**) faz estudantes travarem até em igualdades simples como $8 + 4 = \text{\_\_} + 5$, respondendo $12$ por reflexo em vez de $7$.
 
-O sinal de igual não é uma máquina de resultados. Ele é uma balança perfeita. Quando escrevemos $A = B$, estamos dizendo ao universo que o peso do que está do lado esquerdo é exatamente o mesmo peso do que está do lado direito. Não importa se um lado parece uma bagunça de números e letras e o outro é apenas um número simples. A balança está em perfeito equilíbrio.
+O sinal de igual **não** é uma máquina de cuspir resultados. Ele é uma **balança perfeita** (visão **relacional**). Quando escrevemos $A = B$, estamos afirmando uma simetria exata: o peso do lado esquerdo é rigorosamente idêntico ao peso do lado direito, mesmo que um lado pareça uma bagunça de letras e números e o outro seja um único valor.
 
-O nosso objetivo na álgebra não é "fazer a conta". O nosso objetivo é ser o guardião da balança. Nós podemos fazer qualquer coisa com os números: podemos somar, subtrair, multiplicar e dividir. Temos infinitas possibilidades! Mas existe uma única regra sagrada: tudo o que você fizer de um lado da balança, você precisa fazer do outro lado. Se você tira 5 quilos da esquerda, tem que tirar 5 quilos da direita. Se a balança pender para um lado, o processo não vale mais nada, e a verdade se perde.
+### De Bagdá às Linhas Gêmeas: a História que a Escola Escondeu
 
-O seu processo, a forma como você resolve o problema, é tão importante quanto o resultado final. Vamos treinar a arte do equilíbrio. Encontre o valor do número desconhecido (que chamaremos de $x$, a nossa "caixa misteriosa") mantendo a balança sempre reta!
+* **A Álgebra que Cura Ossos (Bagdá, século IX):** A palavra *álgebra* vem do árabe **al-jabr**, eternizada pelo matemático **Al-Khwārizmī** na Casa da Sabedoria. Na medicina da época, *al-jabr* significava *"restaurar um osso quebrado ou deslocado"* — e na Espanha medieval os cirurgiões de ossos eram chamados de *algebristas*! Resolver uma equação é exatamente isso: **restaurar o que está faltando (*al-jabr*)** e **equilibrar termos iguais nos dois pratos (*al-muqābala*)**.
+* **Por que o sinal $=$ tem duas linhas paralelas? (1557):** Antes do século XVI, matemáticos escreviam equações por extenso em prosa pura (exigindo uma memória de trabalho feroz!). Em 1557, o médico e matemático galês **Robert Recorde** criou o símbolo **$=$** no livro *The Whetstone of Witte* dizendo que nada no universo poderia ser mais igual do que *"um par de linhas paralelas gêmeas do mesmo comprimento"*.
+
+### Caixa de Vidro vs. Truques Mágicos (Autópsia do "Passa pro Outro Lado")
+
+Na escola tradicional, muita gente decora o famoso **"Portal Mágico"**: *"passa pro outro lado trocando o sinal"*. Isso transforma a álgebra em uma **caixa preta** sem sentido. Nenhum número "pula" de lado magicamente! O que acontece de verdade é **equilíbrio honesto**:
+
+> **Regra sagrada do Guardião da Balança:** você pode somar, subtrair, multiplicar ou dividir qualquer valor — desde que faça **exatamente a mesma ação nos dois pratos da balança**.
+>
+> Exemplo em caixa de vidro: em $x + 4 = 12$, não "jogamos o $4$ pro outro lado". Nós **retiramos $4$ do prato esquerdo e retiramos $4$ do prato direito**:
+> $$x + 4 - 4 = 12 - 4 \implies x = 8$$
+
+O seu processo — auditar cada passo com clareza, como quem observa uma caixa de vidro translúcida — importa tanto quanto a resposta final. Vamos treinar a arte do equilíbrio encontrando o valor de $x$ (nossa "caixa misteriosa") mantendo a balança sempre reta!
 
 ### PARTE 1: O Aprendiz da Balança (Equações já montadas)
 
@@ -417,47 +429,51 @@ Agora não há mais rodinhas de treinamento. Leia o problema, traduza o texto pa
     richContent: String.raw`
 ## A Balança da Vida: Toda Ação Tem Uma Reação
 
-Vamos continuar na amplificação da nossa balança para o bem do nosso aprendizado. Essa é uma regra que devemos sempre levar para a vida: toda ação tem uma reação[cite: 72]. Muitas vezes, quando algo dá errado, é fácil apontar o dedo[cite: 73]. Mas a verdade é que nós devemos carregar a nossa parte dessa responsabilidade. A culpa não é só dos outros. Precisamos começar a processar os nossos erros segundo a segundo[cite: 74, 75].
+Vamos ampliar a nossa balança para equações de **duas etapas** — aquelas em que o $x$ sofre duas transformações seguidas. Na vida e na matemática, toda ação tem uma reação reversível. Quando um problema parece grande demais, a mente não entra em pânico: ela **desmonta o processo camada por camada**, sem orgulho e sem medo de errar.
 
-Se o problema parece grande, nós podemos fracionar (dividir) o processo para produzir um resultado útil. Até de um grande erro nós podemos extrair algo positivo, desde que a gente processe as falhas com facilidade e sem orgulho[cite: 77]. Se for preciso, a gente fraciona o problema para deixar o resultado final equilibrado[cite: 78]. O universo vai equilibrar a balança de qualquer forma, mas você não precisa usar uma balança quebrada pelo orgulho ou pelo medo de errar[cite: 79]. A sua balança pode e deve estar sempre equilibrada e harmoniosa! [cite: 80]
+No Japão, a arte do *Kintsugi* restaura cerâmicas quebradas com ouro, tratando a fissura como parte valiosa da história da peça. Em matemática é igual: errar um passo na folha de rascunho não é sentença de fracasso — é **informação diagnóstica** mostrando exatamente onde a balança inclinou.
 
-### Dicas Rápidas: A Máquina do Tempo
+### A Máquina do Tempo: Como Desembrulhar o $x$ (Sem Decorar Regras)
 
-Para achar o valor do $x$, nós vamos fazer o processo de voltar no tempo. Pense o seguinte: antes de eu pagar uma conta, ou ganhar um dinheiro, o que aconteceu primeiro? [cite: 83]
+Pense em se vestir de manhã: primeiro você coloca a **meia**, depois o **sapato**. Na hora de tirar à noite, você **desfaz na ordem inversa** — primeiro tira o sapato (a última camada colocada), depois a meia!
 
-* **PASSO 1: Desfaça as ações mais recentes!** Faça o processo da adição ou da subtração primeiro. Tire o peso extra da balança ou devolva o que foi tirado.
-* **PASSO 2: O Jogo da Tabuada!** Agora chegou a vez da multiplicação e da divisão. Olhe para a balança limpa e tente entender no português: "Que número vezes 3 dá 15?" [cite: 86] Ou "Qual número dividido por 2 dá 10?"[cite: 87].
-* **PASSO 3: Escreva!** Depois de entender na cabeça, escreva como você faria o processo matemático passo a passo para chegar nessa balança equilibrada.
+Numa equação como $3x - 5 = 31$, aconteceu a mesma coisa com o $x$: primeiro ele foi multiplicado por $3$, e **por último** tiraram $5$. Para voltar no tempo mantendo a balança reta:
+
+* **PASSO 1 — Desfaça a camada externa (Adição / Subtração):** Para anular o $-5$, somamos $5$ nos dois pratos da balança: $3x - 5 + 5 = 31 + 5 \implies 3x = 36$.
+* **PASSO 2 — Desfaça a camada interna (Multiplicação / Divisão):** Agora divida os dois pratos por $3$ (ou pergunte em bom português: *"Qual número multiplicado por $3$ dá $36$?"*): $\frac{3x}{3} = \frac{36}{3} \implies x = 12$.
+* **PASSO 3 — Faça a Prova Real (Auditoria):** Substitua $x = 12$ de volta na equação original: $3 \cdot 12 - 5 = 36 - 5 = 31$. Prato esquerdo igual ao prato direito — **você mesmo se tornou o seu próprio corretor!**
+
+> **Nota histórica:** No século XVI, antes de qualquer calculadora, matemáticos italianos como **Tartaglia**, **Cardano** e **Ferrari** travavam duelos públicos em Veneza resolvendo equações cúbicas inteiramente na força da lógica e da memória de trabalho. O nosso cérebro tem exatamente a mesma arquitetura biológica deles — o que faz diferença é trocar a pressa mecânica pela lucidez passo a passo.
 
 ### PARTE 1: O Viajante do Tempo (Equações Montadas)
 
-O universo já traduziu o problema[cite: 89]. Lembre-se: desfaça a adição/subtração primeiro, e depois resolva a multiplicação/divisão! [cite: 90]
+O universo já traduziu o problema. Lembre-se: desfaça a camada de adição/subtração nos dois pratos primeiro, e depois desfaça a multiplicação/divisão!
 
-* **1. O Triplo do Esforço:** O triplo da idade do meu irmão ($3x$) menos 5 anos de desconto, resulta em 31 anos na balança[cite: 91]. Qual é a idade verdadeira dele? Equação: $$3x - 5 = 31$$ [cite: 92]
-* **2. A Metade do Tesouro:** Um pirata pegou a metade das moedas do baú ($\frac{x}{2}$) e depois encontrou mais 10 moedas caídas no chão[cite: 93]. Agora ele tem 40 moedas. Quantas moedas o baú tinha no começo? Equação: $$\frac{x}{2} + 10 = 40$$ [cite: 94]
-* **3. O Motorista Estrategista:** Um motorista fez 4 corridas com o mesmo valor ($4x$)[cite: 95]. No caminho, ele gastou 20 reais almoçando. No final, sobraram 60 reais de lucro livre[cite: 96]. Qual foi o valor de cada corrida? Equação: $$4x - 20 = 60$$ [cite: 97]
-* **4. A Fornada Gigante:** A padeira assou pães e guardou a terça parte ($\frac{x}{3}$) na vitrine[cite: 98]. Depois, ela colocou mais 15 pães de queijo junto. A vitrine ficou com 35 itens[cite: 99]. Quantos pães ela assou no total? Equação: $$\frac{x}{3} + 15 = 35$$ [cite: 100]
-* **5. O Jogo de Videogame:** No jogo, o dobro da sua pontuação ($2x$), mais um bônus de 50 pontos, fez você atingir a marca de 250 pontos na fase[cite: 101]. Qual era a sua pontuação antes do bônus? Equação: $$2x + 50 = 250$$ [cite: 102]
-* **6. O Mistério do Caderno:** Eu peguei o número de páginas em branco ($x$), dividi por 4 para dar aos meus amigos ($\frac{x}{4}$), e uma página rasgou (menos 1)[cite: 103]. Sobraram 9 páginas boas para cada um. Quantas páginas em branco existiam? Equação: $$\frac{x}{4} - 1 = 9$$ [cite: 104]
-* **7. Caixas de Suprimento:** Cinco caixas misteriosas de itens ($5x$) mais 12 itens soltos no chão somam 72 itens no total[cite: 105]. Quantos itens vêm dentro de cada caixa? Equação: $$5x + 12 = 72$$ [cite: 106]
-* **8. A Viagem de Van:** O custo do aluguel da van foi dividido por 5 pessoas ($\frac{x}{5}$)[cite: 107]. Cada pessoa teve que pagar mais 15 reais de pedágio. No fim, cada um gastou 65 reais[cite: 108]. Qual era o valor do aluguel da van? Equação: $$\frac{x}{5} + 15 = 65$$ [cite: 109]
-* **9. A Velocidade do Processador:** O sêxtuplo (6 vezes) da velocidade de processamento de um computador ($6x$) menos 10 segundos de atraso dá exatamente 50 segundos[cite: 110]. Qual é a velocidade base? Equação: $$6x - 10 = 50$$ [cite: 111]
-* **10. A Construção Voluntária:** A metade dos sacos de cimento ($\frac{x}{2}$) mais 7 pás de areia rendeu 22 baldes de massa perfeita[cite: 112]. Quantos sacos de cimento tínhamos no total? Equação: $$\frac{x}{2} + 7 = 22$$ [cite: 113]
+* **1. O Triplo do Esforço:** O triplo da idade do meu irmão ($3x$) menos 5 anos de desconto resulta em 31 anos na balança. Qual é a idade verdadeira dele? Equação: $$3x - 5 = 31$$
+* **2. A Metade do Tesouro:** Um pirata pegou a metade das moedas do baú ($\frac{x}{2}$) e depois encontrou mais 10 moedas caídas no chão. Agora ele tem 40 moedas. Quantas moedas o baú tinha no começo? Equação: $$\frac{x}{2} + 10 = 40$$
+* **3. O Motorista Estrategista:** Um motorista fez 4 corridas com o mesmo valor ($4x$). No caminho, ele gastou 20 reais almoçando. No final, sobraram 60 reais de lucro livre. Qual foi o valor de cada corrida? Equação: $$4x - 20 = 60$$
+* **4. A Fornada Gigante:** A padeira assou pães e guardou a terça parte ($\frac{x}{3}$) na vitrine. Depois, ela colocou mais 15 pães de queijo junto. A vitrine ficou com 35 itens. Quantos pães ela assou no total? Equação: $$\frac{x}{3} + 15 = 35$$
+* **5. O Jogo de Videogame:** No jogo, o dobro da sua pontuação ($2x$), mais um bônus de 50 pontos, fez você atingir a marca de 250 pontos na fase. Qual era a sua pontuação antes do bônus? Equação: $$2x + 50 = 250$$
+* **6. O Mistério do Caderno:** Eu peguei o número de páginas em branco ($x$), dividi por 4 para dar aos meus amigos ($\frac{x}{4}$), e uma página rasgou (menos 1). Sobraram 9 páginas boas para cada um. Quantas páginas em branco existiam? Equação: $$\frac{x}{4} - 1 = 9$$
+* **7. Caixas de Suprimento:** Cinco caixas misteriosas de itens ($5x$) mais 12 itens soltos no chão somam 72 itens no total. Quantos itens vêm dentro de cada caixa? Equação: $$5x + 12 = 72$$
+* **8. A Viagem de Van:** O custo do aluguel da van foi dividido por 5 pessoas ($\frac{x}{5}$). Cada pessoa teve que pagar mais 15 reais de pedágio. No fim, cada um gastou 65 reais. Qual era o valor do aluguel da van? Equação: $$\frac{x}{5} + 15 = 65$$
+* **9. A Velocidade do Processador:** O sêxtuplo (6 vezes) da velocidade de processamento de um computador ($6x$) menos 10 segundos de atraso dá exatamente 50 segundos. Qual é a velocidade base? Equação: $$6x - 10 = 50$$
+* **10. A Construção Voluntária:** A metade dos sacos de cimento ($\frac{x}{2}$) mais 7 pás de areia rendeu 22 baldes de massa perfeita. Quantos sacos de cimento tínhamos no total? Equação: $$\frac{x}{2} + 7 = 22$$
 
 ### PARTE 2: O Guardião da Balança (Monte e Resolva)
 
-A rodinha da bicicleta saiu! [cite: 114] Leia o problema em português, monte a sua equação da balança e faça a viagem no tempo para encontrar o $x$[cite: 115].
+A rodinha da bicicleta saiu! Leia o problema em português, monte a sua equação da balança e faça a viagem no tempo para encontrar o $x$.
 
-* **11.** O dobro de um número misterioso, somado com 14, deixa a balança cravada em 50. Que número é esse? [cite: 116]
-* **12.** A metade dos alunos de uma sala de aula, menos 3 alunos que faltaram hoje, resulta em 17 alunos presentes[cite: 117]. Quantos alunos essa sala tem no total? [cite: 118]
-* **13.** Pensei em um número. Multipliquei esse número por 4, gastei 20 e ainda me sobraram 60. Qual foi o número que eu pensei? [cite: 119]
-* **14.** A terça parte da distância de uma viagem, mais 10 quilômetros rodados de bônus, é igual a 30 quilômetros. Qual é a distância total da viagem? [cite: 120, 121]
-* **15.** Se eu multiplicar a força de um robô por 5 e depois adicionar 100 pontos de energia, ele fica com 600 pontos de força total[cite: 122]. Qual é a força base do robô? [cite: 123]
-* **16.** A idade de uma pessoa multiplicada por 3, menos 8 anos, é igual a 34 anos[cite: 124]. Descubra a idade dessa pessoa[cite: 125].
-* **17.** O dobro da capacidade de um tanque de água, mais 15 litros da chuva, totaliza 95 litros[cite: 126]. Quantos litros cabem no tanque inteiro? [cite: 127]
-* **18.** A quarta parte dos blocos de montar, menos 5 blocos que vieram quebrados, resultam em 20 blocos perfeitos[cite: 128]. Quantos blocos vieram na caixa original? [cite: 129]
-* **19.** Sete vezes um número mágico, somado a 3, deixa a balança equilibrada no número 73. Encontre o número mágico[cite: 130].
-* **20. DESAFIO FINAL:** A metade das páginas de um livro, somada com 15 páginas que eu já tinha lido ontem, resulta em 65 páginas[cite: 131]. Quantas páginas tem o livro inteiro? [cite: 132]
+* **11.** O dobro de um número misterioso, somado com 14, deixa a balança cravada em 50. Que número é esse?
+* **12.** A metade dos alunos de uma sala de aula, menos 3 alunos que faltaram hoje, resulta em 17 alunos presentes. Quantos alunos essa sala tem no total?
+* **13.** Pensei em um número. Multipliquei esse número por 4, gastei 20 e ainda me sobraram 60. Qual foi o número que eu pensei?
+* **14.** A terça parte da distância de uma viagem, mais 10 quilômetros rodados de bônus, é igual a 30 quilômetros. Qual é a distância total da viagem?
+* **15.** Se eu multiplicar a força de um robô por 5 e depois adicionar 100 pontos de energia, ele fica com 600 pontos de força total. Qual é a força base do robô?
+* **16.** A idade de uma pessoa multiplicada por 3, menos 8 anos, é igual a 34 anos. Descubra a idade dessa pessoa.
+* **17.** O dobro da capacidade de um tanque de água, mais 15 litros da chuva, totaliza 95 litros. Quantos litros cabem no tanque inteiro?
+* **18.** A quarta parte dos blocos de montar, menos 5 blocos que vieram quebrados, resultam em 20 blocos perfeitos. Quantos blocos vieram na caixa original?
+* **19.** Sete vezes um número mágico, somado a 3, deixa a balança equilibrada no número 73. Encontre o número mágico.
+* **20. DESAFIO FINAL:** A metade das páginas de um livro, somada com 15 páginas que eu já tinha lido ontem, resulta em 65 páginas. Quantas páginas tem o livro inteiro?
 `
   },
 
@@ -472,11 +488,30 @@ A rodinha da bicicleta saiu! [cite: 114] Leia o problema em português, monte a 
     pages: 2,
     available: true,
     richContent: String.raw`
-## Operações Aritméticas com Frações! A Minha Paixão!
+## Operações Aritméticas com Frações: A Arquitetura do Número Quebrado
 
-A essência dos raciocínios impressos nas funções e papéis das coisas. Sem resolver esse tipo de operação, a gente não entende nada; somos vítimas de nossos próprios sentimentos, sem entender a eternidade das coisas, ou a eternidade do sistema em que estamos, enquanto ainda estamos nele.
+A palavra **fração** vem do latim *fractus* — **"quebrado"**. Mas o número quebrado não é um defeito: ele é a linguagem exata que a humanidade criou quando percebeu que a realidade real (terra, pão, música, engenharia, código) quase nunca cabe em números inteiros.
 
-Frações! Razões e Proporções! A soma e a subtração das partes de diferentes razões. Fazer contas nunca foi tão fascinante. Quando operamos com razões e proporções, iniciamos a construção da balança perfeita. É a arte de pegar o que está quebrado, o que é apenas uma parte, e encontrar o seu lugar no todo.
+### Do Olho de Hórus às Pontes de Pedra
+
+Há quase quatro mil anos, no Antigo Egito, escribas registravam no **Papiro de Rhind** a divisão justa de pães, grãos e lotes após as cheias do Nilo usando quase exclusivamente **frações unitárias** ($\frac{1}{2}, \frac{1}{3}, \frac{1}{4}\dots$). No famoso símbolo do **Olho de Hórus**, cada pedaço valia metade do anterior:
+
+$$\frac{1}{2} + \frac{1}{4} + \frac{1}{8} + \frac{1}{16} + \frac{1}{32} + \frac{1}{64} = \frac{63}{64}$$
+
+Faltava exatamente $\frac{1}{64}$ — e a tradição dizia que essa última lasca era completada pela sabedoria. Muito antes das planilhas digitais, nossos ancestrais usavam a mesma arquitetura cerebral que temos hoje para erguer pirâmides, afinar cordas musicais (Pitágoras: $\frac{2}{1}$, $\frac{3}{2}$, $\frac{4}{3}$) e medir o mundo com rigor absoluto.
+
+### Por Que a "Pizza" Atrasa e a Reta Numérica Liberta
+
+A maior armadilha ao aprender frações é o **Viés do Número Inteiro** (*Whole Number Bias*): o cérebro, acostumado a ver $5 > 3$, acha por impulso que $\frac{1}{5}$ é maior que $\frac{1}{3}$ — ou soma direto $\frac{1}{2} + \frac{1}{3} = \frac{2}{5}$!
+
+* **Troque a pizza pela régua (reta numérica):** na régua entre $0$ e $1$, fica visível que dividir o mesmo trecho em $5$ passos torna cada passo **menor** do que dividir em $3$ passos. O denominador (embaixo) diz o **tamanho da régua**; o numerador (em cima) diz **quantos passos você deu**.
+* **Por que precisamos de denominador comum para somar?** Porque $\frac{1}{2}$ e $\frac{1}{3}$ estão em **réguas incompatíveis** (como tentar somar $1$ real com $1$ dólar sem converter a moeda!). Ao reescrever $\frac{1}{2} = \frac{3}{6}$ e $\frac{1}{3} = \frac{2}{6}$, ambos passam a falar a língua dos **sextos** — e aí sim $\frac{3}{6} + \frac{2}{6} = \frac{5}{6}$.
+* **O operador "DE" é multiplicação:** quando um problema diz *"$\frac{3}{5}$ do restante"* ou *"$\frac{1}{8}$ de $800$ litros"*, a preposição **"de"** significa multiplicar a fração pelo valor de referência.
+* **O fim do mistério de "conserva a primeira e multiplica pelo inverso":** por que dividir por $\frac{1}{4}$ é o mesmo que multiplicar por $4$? Pergunte em português (divisão quotativa): *"Quantos pedaços de $\frac{1}{4}\text{ kg}$ cabem dentro de $1\text{ kg}$?"* Cabem **$4$**! E algebricamente, multiplicar cima e baixo pelo inverso transforma o denominador em $1$:
+
+$$\frac{\frac{a}{b}}{\frac{c}{d}} = \frac{\frac{a}{b} \cdot \frac{d}{c}}{\frac{c}{d} \cdot \frac{d}{c}} = \frac{\frac{a}{b} \cdot \frac{d}{c}}{1} = \frac{a}{b} \cdot \frac{d}{c}$$
+
+> **Dica de ouro para os problemas abaixo:** sempre que o enunciado disser *"e sobraram $X$ unidades"*, descubra **que fração corresponde ao que sobrou**, ache o valor de **1 única fatia** ($\frac{1}{n}$) e multiplique pelo total de fatias ($n$). Sem susto e sem fórmula decorada!
 
 ### Exercícios Práticos
 
@@ -536,55 +571,53 @@ Frações! Razões e Proporções! A soma e a subtração das partes de diferent
     richContent: String.raw`
 ## O Infinito na Palma da Mão: O Segredo das Dízimas Periódicas
 
-Você já parou para pensar por que algumas frações representam números decimais infinitos, que não acabam nunca?  Qual é a função desse tipo de número na matemática e no universo?
+Você já parou para pensar por que $\frac{1}{4} = 0{,}25$ termina limpinho, enquanto $\frac{1}{3} = 0{,}333\dots$ e $\frac{1}{7} = 0{,}142857142857\dots$ nunca chegam ao fim? Não é defeito da matemática — é consequência direta da **engrenagem da base 10**!
 
-Quando nós estudamos o principal desses números — a dízima completa —, nós encontramos a mecânica perfeita de como o infinito funciona. Mas por que nós temos um certo "medo" das grandezas matemáticas? Quando nos deparamos com muitos noves no denominador (como 9, 99 ou 999), nós logo nos perguntamos: "Mas pode isso? Fica repetindo nove no denominador para sempre? Eu sei que funciona só com um nove, mas a regra vale para infinitos noves para representar dízimas diferentes?"
+### Por Que Algumas Frações Viram Infinitas? (O Filtro dos Primos $2$ e $5$)
 
-Sim, minha joia, vale! E a mecânica ajuda a explicar perfeitamente essa função. Nós só ficamos surpresos com essas coisas grandiosas porque, no fundo, somos todos primatas curiosos. Nosso instinto acha que coisas grandiosas ou infinitas são sempre mais difíceis de explicar. Mas a verdade é que o infinito tem um padrão.
+A nossa base decimal é construída a partir do número $10 = 2 \times 5$. Portanto:
+* Se o denominador de uma fração simplificada só tiver fatores primos **$2$** e/ou **$5$** (como $4 = 2^2$, $8 = 2^3$, $20 = 2^2 \times 5$), a divisão sempre zera o resto e gera um **decimal exato**.
+* Se aparecer **qualquer outro fator primo** no denominador ($3, 7, 11, 13\dots$), nenhuma potência de $10$ será divisível por ele. O algoritmo da divisão entra em ciclo de restos repetidos — nasce a **dízima periódica**!
 
-Vamos para a mecânica de como engarrafar o infinito!
+Nosso cérebro vive num mundo físico finito e costuma enxergar a dízima como um filme que desenrola no tempo (**infinito potencial**), mas a matemática nos permite segurar essa sequência inteira na palma da mão como um objeto acabado (**infinito atual**): a **fração geratriz**.
 
-Imagine o número decimal infinito:
-$$0,111111111\dots$$
+### A Mecânica de Engarrafar o Infinito (Usando a Balança, Sem "Passa Dividindo")
 
-Nós não sabemos que fração ele é, então vamos chamá-lo de $x$.
+Imagine a dízima periódica simples:
 
-$$x = 0,111111111\dots$$
+$$x = 0{,}111111\dots$$
 
-Se a gente multiplicar esse valor por 10, a vírgula anda para o lado:
+Multiplicando os **dois pratos da balança** por $10$, deslocamos a vírgula exatamente uma casa para a direita — puxando um ciclo do período para a parte inteira sem alterar a cauda infinita:
 
-$$10x = 1,111111111\dots$$
+$$10x = 1{,}111111\dots$$
 
-Agora a mágica acontece: vamos tirar apenas um $x$ (que vale $0,1111\dots$) dessa conta gigante. Se de $10x$ eu tiro $1x$, me sobram $9x$. Do outro lado, se de $1,1111\dots$ eu tiro a parte infinita ($0,1111\dots$), me sobra apenas o número 1 inteiro. 
+Agora subtraímos a primeira igualdade da segunda. As caudas infinitas se alinham e se anulam com precisão cirúrgica:
 
-Ficamos com: 
+$$10x - x = 1{,}111111\dots - 0{,}111111\dots \implies 9x = 1$$
 
-$$10x - x = 1,1111\dots - 0,1111\dots$$
-
-$$9x = 1$$
-
-O 9 que está multiplicando passa dividindo:
+Dividindo os **dois lados por $9$** para manter a balança reta, descobrimos a fração geratriz exata:
 
 $$x = \frac{1}{9}$$
 
-"Ah, mas isso vale para coisas mais grandiosas?" Sim, minha joia! Pense agora no número:
+E se o período tiver **dois algarismos** repetindo, como $x = 0{,}121212\dots$? Multiplicamos os dois pratos por $100$ ($10^2$) para deslocar o bloco completo:
 
-$$0,1212121212\dots$$
+$$100x = 12{,}121212\dots \implies 100x - x = 12 \implies 99x = 12 \implies x = \frac{12}{99} = \frac{4}{33}$$
 
-Como são DOIS algarismos se repetindo, vamos multiplicar esse $x$ por 100:
+> **Por que $0{,}999\dots = 1$ (e não "quase $1$")?**
+> 1. **Pela álgebra:** $x = 0{,}999\dots \implies 10x = 9{,}999\dots \implies 9x = 9 \implies x = 1$.
+> 2. **Pelas frações:** sabemos que $\frac{1}{3} = 0{,}333\dots$. Multiplicando os dois lados por $3$, temos $\frac{3}{3} = 0{,}999\dots$, logo $1 = 0{,}999\dots$.
+> 3. **Pela densidade dos números reais:** se dois números fossem diferentes, existiria sempre um número no meio deles (a média). Tente encontrar um número real entre $0{,}999\dots$ e $1$ — não cabe nem um grão de poeira!
 
-$$100x = 12,1212121212\dots$$
+### Duas Curiosidades Que Fazem a Mente Acordar
 
-Vamos tirar somente o primeiro $x$ ($0,1212\dots$) dessa conta: De $100x$ tira $1x$, sobram $99x$. Da parte dos números, tira o infinito, sobra o 12 perfeito.
-$$99x = 12$$
+* **A Roda Mágica do $7$ (Número Cíclico $142857$):** $\frac{1}{7} = 0{,}\overline{142857}$. Multiplique $142857$ por $2, 3, 4, 5$ e $6$: você obtém **$285714$**, **$428571$**, **$571428$**, **$714285$** e **$857142$** — exatamente os mesmos seis dígitos girando em círculo sem mudar de ordem! E por $7$? Dá **$999999$**!
+* **Quando um Arredondamento Vira Catástrofe Real:** Em computadores (padrão binário **IEEE 754**), o inocente número $0{,}1$ vira uma **dízima periódica binária infinita**! Em 1991, um truncamento minúsculo de $0{,}1$ segundo no relógio de um sistema de defesa **Patriot** acumulou erro ao longo de 100 horas e causou falha real de interceptação. Entender frações exatas versus aproximações truncadas não é detalhe de prova — é engenharia de precisão.
 
-$$x = \frac{12}{99}$$
-
-Essa regra vale sempre! O número de algarismos que se repete é a quantidade exata de noves que você vai colocar no denominador. O instinto primata se acalma, e a lógica domina. Vamos praticar e engarrafar nossos próprios infinitos!
+Agora é a sua vez de engarrafar seus próprios infinitos!
 
 ### PARTE 1: O Domador de Noves (Repetição de 1 algarismo)
 
-A regra é simples: coloque o algarismo que se repete na parte de cima (numerador) e um único 9 na parte de baixo (denominador).
+A regra nasce direto do equilíbrio acima: coloque o algarismo que se repete no numerador e um único $9$ no denominador.
 
 * $0,222\dots = \frac{\quad}{\quad}$
 
@@ -602,14 +635,14 @@ A regra é simples: coloque o algarismo que se repete na parte de cima (numerado
 
 * $0,666\dots = \frac{\quad}{\quad}$ (Dica de Ouro: Simplifique por 3 também!)
 
-* $0,999\dots = \frac{\quad}{\quad}$ (Desafio: escreva a fração e divida na calculadora para ver a mágica suprema do universo!)
+* $0,999\dots = \frac{\quad}{\quad}$ (Desafio: escreva a fração e prove por que ela é exatamente igual a $1$!)
 
-* $1,222\dots = \frac{\quad}{\quad}$ (Dica: Pense que é o número 1 inteiro + a fração do 222...)
+* $1,222\dots = \frac{\quad}{\quad}$ (Dica: Pense que é o número 1 inteiro + a fração do $0,222\dots$)
 
 
 ### PARTE 2: O Desafio dos Noventa e Nove (Repetição de 2 algarismos)
 
-Se dois algarismos formam o padrão infinito, o nosso escudo será o número 99.
+Se dois algarismos formam o padrão infinito, o nosso escudo será o número $99$ ($10^2 - 1$).
 
 * $0,151515\dots = \frac{\quad}{\quad}$
 * $0,232323\dots = \frac{\quad}{\quad}$
@@ -622,9 +655,9 @@ Se dois algarismos formam o padrão infinito, o nosso escudo será o número 99.
 * $0,121212\dots = \frac{\quad}{\quad}$
 * $2,151515\dots = \frac{\quad}{\quad}$ (Lembre-se: são 2 inteiros acompanhados da fração do 15)
 
-### PARTE 3: O Monstro do 999 (Repetição de 3 algarismos)
+### PARTE 3: O Gigante do 999 (Repetição de 3 algarismos)
 
-O instinto primata pode até tremer quando vê uma repetição tripla, mas a regra não falha: 3 algarismos repetindo = 999 no denominador!
+Mesmo quando o período cresce para três algarismos, a mecânica de deslocar por $10^3 = 1000$ não falha nunca: 3 algarismos repetindo geram $999$ no denominador!
 
 * $0,123123\dots = \frac{\quad}{\quad}$
 * $0,456456\dots = \frac{\quad}{\quad}$
@@ -639,7 +672,7 @@ O instinto primata pode até tremer quando vê uma repetição tripla, mas a reg
 
 ### PARTE 4: A Viagem de Volta (Da Fração para o Infinito)
 
-Agora eu te dou a fração mágica pronta e equilibrada. O seu trabalho é soltar o infinito! Escreva qual é o número decimal que ela gera (não esqueça de colocar as reticências "..." no final).
+Agora eu te dou a fração equilibrada. O seu trabalho é soltar o infinito! Escreva qual é o número decimal que ela gera (não esqueça das reticências "..." no final).
 * $\frac{5}{9} =$ _______________
 * $\frac{8}{9} =$ _______________
 * $\frac{25}{99} =$ _______________
@@ -650,11 +683,11 @@ Agora eu te dou a fração mágica pronta e equilibrada. O seu trabalho é solta
 * $\frac{505}{999} =$ _______________
 * $\frac{42}{99} =$ _______________
 
-O Grande Salto: $\frac{1}{3} =$ _______________ (Dica final: Multiplique o topo e a base da fração por 3 para fazer o 9 aparecer no denominador, e só então solte o infinito!)`,
+O Grande Salto: $\frac{1}{3} =$ _______________ (Dica final: Multiplique numerador e denominador por 3 para fazer o 9 aparecer na base, e só então solte o infinito!)`,
   },
 
   {
-    id: 'plan-8',
+    id: 'plan-5',
     slug: 'magica-porcentagem',
     title: 'O Universo em 100 Partes: A Mágica da Porcentagem',
     subject: 'Matemática',
@@ -664,21 +697,35 @@ O Grande Salto: $\frac{1}{3} =$ _______________ (Dica final: Multiplique o topo 
     pages: 2,
     available: true,
     richContent: String.raw`
-## O Universo em 100 Partes: A Mágica da Porcentagem
+## O Universo em 100 Partes: Por Que a Porcentagem Linear Te Engana
 
-Vamos dar mais um passo na nossa jornada de decifrar o mundo. Hoje, vamos falar de representações e grandezas. Como nós podemos comparar o tamanho de um planeta com o tamanho de uma formiga? Como sabemos o quanto evoluímos em um projeto? A resposta é uma só: dividindo o universo em 100 partes iguais!
+Como podemos comparar o tamanho de um planeta com o de uma formiga, ou o orçamento de uma padaria com o de um país? A resposta nasceu ainda na Roma Antiga — com o imposto *centesima rerum venalium* ($1$ parte em cada $100$) — e virou a nossa régua universal: **dividir qualquer todo em 100 partes iguais** ("por cento" = $\frac{1}{100}$).
 
-A porcentagem (por cento, ou seja, dividido por 100) é a nossa lente de aumento mágica. Ela nos ajuda a entender a representação de diferentes valores, seja em decimal, em fração ou em porcentagem. Qualquer valor pode representar uma porcentagem de outro valor!
+Um fio de cabelo parece finíssimo, certo? Mas um nanofio usado em processadores de IA é cerca de $10.000$ vezes menor: se o fio de cabelo fosse $100\%$, o nanofio representaria apenas $0{,}01\%$!
 
-Pense no incrível mundo microscópico: um fio de cabelo é muito fino, certo? Mas um nanofio (usado em chips de computador e inteligência artificial) é cerca de 10.000 vezes menor que um fio de cabelo. Se o fio de cabelo fosse o nosso 100%, o nanofio representaria apenas 0,01% do tamanho dele! 
+### A Armadilha Que Derruba Até Adultos: O Paradoxo dos 60%
 
-Qualquer fração representa uma porcentagem. Se fizermos bem esses cálculos, nós seremos capazes de calcular porcentagens de absolutamente qualquer valor no universo, seja ele do tamanho de uma galáxia ou de um átomo. Não importa o tamanho do desafio, se você dividi-lo em 100 pedaços, ele fica fácil de resolver!
+A porcentagem parece linear, mas **a realidade é multiplicativa**. Veja o golpe clássico do mercado e das notícias:
 
-### Dicas Rápidas: Os 3 Caminhos da Porcentagem
+> Se um investimento (ou um preço) **cai $40\%$**, ele precisa subir $40\%$ para voltar ao valor original? **NÃO!**
+>
+> * Começando em $100$ reais, uma queda de $40\%$ leva você para **$60$ reais** ($\frac{3}{5}$ do inicial).
+> * Agora a **base mudou**! Subir $40\%$ em cima de $60$ soma só $24$ reais, levando você a $84$ — ainda longe de $100$.
+> * Para recuperar os $40$ reais faltantes a partir de $60$, você precisa de um ganho de $\frac{40}{60} = \frac{2}{3} \approx \mathbf{66{,}67\%}$!
 
-* **Caminho 1 (A Fração):** Lembre-se que 50% é a mesma coisa que a metade ($\frac{1}{2}$). 25% é a mesma coisa que dividir por 4 ($\frac{1}{4}$). 10% é só dividir por 10!
-* **Caminho 2 (Multiplica e Corta Zeros):** Para achar 20% de 80, multiplique os números ($20 \times 80 = 1600$) e depois divida por 100 (corte dois zeros) = 16. Fácil!
-* **Caminho 3 (O Caminho Inverso):** Quando a pergunta for "Quantos porcento representa?", monte uma fração com o menor em cima e o maior embaixo, e multiplique por 100. Exemplo: 2 é quantos % de 10? Fazemos $2 \div 10 = 0,2$ e multiplicamos por $100 = 20\%$!
+A assimetria é ainda mais cruel quanto maior a queda:
+* **Caiu $20\%$** (sobrou $80\%$) $\implies$ precisa subir **$25\%$** para empatar.
+* **Caiu $40\%$** (sobrou $60\%$) $\implies$ precisa subir **$66{,}67\%$**.
+* **Caiu $50\%$** (sobrou metade) $\implies$ precisa subir **$100\%$** (dobrar!).
+* **Caiu $90\%$** (sobrou um décimo) $\implies$ precisa subir **$900\%$** (multiplicar por $10$!).
+
+**E cuidado com descontos em cascata:** *"30% de desconto + 20% extra no PIX"* **não** dá $50\%$! Você paga $70\%$ e depois $80\%$ do que restou ($0{,}70 \times 0{,}80 = 0{,}56$), ou seja, o desconto real é de **$44\%$**. Na engenharia e na vida, o mesmo princípio aparece nas engrenagens e no parafuso: nunca existe ganho mágico — tudo obedece a razões exatas.
+
+### Dicas Rápidas: Os 3 Caminhos Mentais da Porcentagem
+
+* **Caminho 1 (Âncoras de Fração):** $50\%$ é metade ($\div 2$); $25\%$ é um quarto ($\div 4$); $10\%$ é dividir por $10$; $1\%$ é dividir por $100$. Com essas 4 peças você monta qualquer porcentagem de cabeça (ex.: $15\% = 10\% + 5\%$; $75\% = 50\% + 25\%$).
+* **Caminho 2 (Multiplica e Corta Dois Zeros):** Para achar $20\%$ de $80$, multiplique $20 \times 80 = 1600$ e divida por $100$ (corte dois zeros) $= 16$. E lembre da **simetria oculta**: $a\%$ de $b$ é **sempre igual** a $b\%$ de $a$ (ex.: $12\%$ de $50$ = $50\%$ de $12 = 6$!).
+* **Caminho 3 (O Caminho Inverso):** Quando a pergunta for *"Quantos por cento representa?"*, monte a fração $\frac{\text{parte}}{\text{todo}}$ e multiplique por $100$. Exemplo: $2$ de $10 \implies \frac{2}{10} = 0{,}2 \implies 20\%$.
 
 ---
 
@@ -807,13 +854,17 @@ D) O que as respostas A, B e C têm em comum? ___
     richContent: String.raw`
 ## O Segredo dos Números: Por Que o Mundo é Dividido Assim?
 
-Você já parou para pensar que muitos números que usamos no nosso dia a dia não foram escolhidos por acaso? A forma como medimos o tempo, o espaço e até as formas geométricas tem tudo a ver com um superpoder matemático: os divisores! 
+Você já parou para pensar que muitos números que governam o nosso relógio, o nosso calendário e os nossos mapas não foram escolhidos por sorteio? Eles são herança direta da **engenharia mental babilônica e egípcia** — e tudo gira em torno de um superpoder matemático: **os divisores**!
 
-Por que um dia tem 24 horas, e cada hora tem 60 minutos? Por que não usamos 100 minutos? Simples: imagine se uma hora tivesse 100 minutos e o dia fosse dividido em 10 partes... nosso dia teria 8,64 horas! Não daria para dividir direito! O número 60 é incrível porque ele aceita ser dividido por muitos números sem deixar sobras. Ele é amigável!
+### A Genialidade da Base 60 (Suméria e Babilônia, há 4.000 anos)
 
-E o círculo? Uma volta completa tem 360 graus. Por que 360? Porque ele é um dos campeões absolutos de divisores! Dá para dividir um círculo na metade, em três partes, em quatro, em cinco, em seis... E a lista continua! 
+Há mais de quatro mil anos, os escribas da Mesopotâmia — operando com a mesma arquitetura cerebral que temos hoje, sem calculadoras — escolheram a **base 60 (sexagesimal)** por uma razão brilhante: o $60$ é um **número altamente composto** que combina os três menores fatores primos ($60 = 2^2 \times 3 \times 5$). Por isso ele aceita ser dividido igualmente por $2, 3, 4, 5, 6, 10, 12, 15, 20$ e $30$ sem deixar restos!
 
-A base 10, que usamos para o nosso dinheiro e para contar (afinal, temos 10 dedos), é muito fácil para multiplicar, mas será que ela é tão boa assim para dividir? Elementar, meu caro Watson! Vamos investigar! 
+* **Por que o dia tem 24 horas e a hora tem 60 minutos?** Se a hora tivesse $100$ minutos, dividir uma hora em $3$ partes iguais daria $33{,}333\dots$ minutos (uma dízima infinita!). Com $60$ minutos, um terço de hora é exatamente $20$ minutos, um quarto é $15$, um sexto é $10$!
+* **Por que o círculo tem 360 graus?** Porque $360 = 2^3 \times 3^2 \times 5$ tem **24 divisores exatos** — permitindo dividir o horizonte e a bússola em metades, terços, quartos, quintos, sextos, oitavos e décimos sem quebrar a geometria.
+* **E a Base 10?** Usamos base $10$ porque contamos nos $10$ dedos; ela é ótima para multiplicar, mas pobre para dividir ($10 = 2 \times 5$ só tem 4 divisores!). É exatamente por falta do fator $3$ na base $10$ que frações simples como $\frac{1}{3}$ viram dízimas periódicas infinitas.
+
+Elementar, meu caro investigador! Vamos desvendar os divisores nas 4 missões abaixo.
 
 ### Missão 1: Os Senhores do Tempo (24 e 60)
 
@@ -870,72 +921,57 @@ Nem todo número quer ser dividido. Alguns são solitários, outros são perfeit
     richContent: String.raw`
 ## Recuperação: Matemática Elegante e Cálculo Mental
 
-**Objetivo:** Não faça contas enormes! Use a fatoração, a simplificação e a lógica para resolver. [cite: 336]
+**Objetivo:** Não faça contas enormes armadas no piloto automático! Use a **fatoração**, a **propriedade distributiva** e a **diferença de quadrados** para desmontar cada número como um quebra-cabeça lógico.
 
-1. Calcule $12 \times 25$ transformando o 12 em $(3 \times 4)$. [cite: 337]
+### Por Que "Quebrar o Número" Vence a Conta Armada?
 
-2. Resolva $32 \times 125$ fatorando o 32 para encontrar um 8 (lembre que $8 \times 125 = 1000$). [cite: 338]
+Quando você arma $12 \times 25$ no papel sem pensar, executa passos mecânicos pesados para a memória de trabalho. Quando você enxerga a **estrutura interna** dos números — exatamente como os calculistas antigos faziam sem calculadora —, a conta colapsa em um segundo:
 
-3. Use a técnica de "dobrar e meiar" para resolver $14 \times 50$. [cite: 339]
+* **Caça aos pares $10$, $100$ e $1000$:** $2 \times 5 = 10$, $4 \times 25 = 100$, $8 \times 125 = 1000$. Em $12 \times 25$, separe o $12$ em $3 \times 4$: o $4$ abraça o $25$ e vira $100$, sobrando $3 \times 100 = 300$!
+* **Fator Comum (Distributiva ao contrário):** Em $23 \times 7 + 23 \times 3$, você tem $7$ grupos de $23$ somados a $3$ grupos de $23$ — ao todo, $10$ grupos de $23 = 230$.
+* **Diferença de Quadrados ($a^2 - b^2 = (a+b)(a-b)$):** Sempre que dois números forem simétricos em torno de uma dezena redonda — como $19 \times 21 = (20-1)(20+1)$ —, a resposta é simplesmente $20^2 - 1^2 = 400 - 1 = 399$!
 
-4. Calcule $44 \times 5$ (Lembre-se: multiplicar por 5 é igual a dividir por 2 e multiplicar por 10). [cite: 340]
+Resolva os 20 desafios abaixo **sem calculadora** e depois abra o **Gabarito Comentado** no final da página para conferir cada raciocínio.
 
-5. Simplifique a expressão usando fator comum: $23 \times 7 + 23 \times 3$. [cite: 341]
+1. Calcule $12 \times 25$ transformando o 12 em $(3 \times 4)$.
 
-6. Simplifique a expressão usando fator comum: $45 \times 18 - 45 \times 8$. [cite: 342]
+2. Resolva $32 \times 125$ fatorando o 32 para encontrar um 8 (lembre que $8 \times 125 = 1000$).
 
-7. Calcule a distância total de uma viagem feita a $84 \text{ km/h}$ em 5 horas $(84 \times 5)$ usando a metade e o zero. [cite: 343]
+3. Use a técnica de "dobrar e meiar" para resolver $14 \times 50$.
 
-8. Simplifique a fração antes de multiplicar: $\frac{24 \times 15}{12 \times 5}$. [cite: 344]
+4. Calcule $44 \times 5$ (Lembre-se: multiplicar por 5 é igual a dividir por 2 e multiplicar por 10).
 
-9. Simplifique a fração cortando os fatores comuns: $\frac{36 \times 21}{7 \times 9}$. [cite: 345]
+5. Simplifique a expressão usando fator comum: $23 \times 7 + 23 \times 3$.
 
-10. Se 5 camisas custam 150, quanto custam 8? (Dica: ache o valor de uma primeiro: $150 \div 5$). [cite: 346]
+6. Simplifique a expressão usando fator comum: $45 \times 18 - 45 \times 8$.
 
-11. Calcule rapidamente $880 \div 5$ (Dica: dobre o número e corte um zero, ou divida por 10 e dobre). [cite: 347]
+7. Calcule a distância total de uma viagem feita a $84 \text{ km/h}$ em 5 horas $(84 \times 5)$ usando a metade e o zero.
 
-12. Resolva usando a diferença de quadrados: $19 \times 21$ (Pense em: $(20 - 1) \times (20 + 1)$ (Use a regra: $a^2 - b^2 = (a + b)(a - b)$)). [cite: 348]
+8. Simplifique a fração antes de multiplicar: $\frac{24 \times 15}{12 \times 5}$.
 
-13. Resolva usando a diferença de quadrados: $48 \times 52$. [cite: 349]
+9. Simplifique a fração cortando os fatores comuns: $\frac{36 \times 21}{7 \times 9}$.
 
-14. Quanto é $53^2 - 47^2$? (Use a regra: $a^2 - b^2 = (a + b)(a - b)$). [cite: 350]
+10. Se 5 camisas custam 150 reais, quanto custam 8? (Dica: ache o valor de uma primeiro: $150 \div 5$).
 
-15. Calcule $101 \times 65$ usando a propriedade distributiva $(65 \times 100 + 65 \times 1)$. [cite: 351]
+11. Calcule rapidamente $880 \div 5$ (Dica: dobre o número e corte um zero, ou divida por 10 e dobre).
 
-16. Calcule $99 \times 34$ (Pense em $100 - 1$). [cite: 352]
+12. Resolva usando a diferença de quadrados: $19 \times 21$ (Pense em $(20 - 1) \times (20 + 1)$ e use $a^2 - b^2 = (a + b)(a - b)$).
 
-17. Calcule $11 \times 43$ usando a regra da soma dos dígitos (Abre o 4 e o 3 e soma no meio). [cite: 353]
+13. Resolva usando a diferença de quadrados: $48 \times 52$.
 
-18. Inverta a lógica da porcentagem: Quanto é 120% de 50? (Dica: É o mesmo que 50% de 120). [cite: 354]
+14. Quanto é $53^2 - 47^2$? (Use a regra $a^2 - b^2 = (a + b)(a - b)$).
 
-19. Resolva a conta: $(10 \times 20) \div 12$ simplificando por 4 antes de dividir. [cite: 355]
+15. Calcule $101 \times 65$ usando a propriedade distributiva $(65 \times 100 + 65 \times 1)$.
 
-20. Qual o resultado de $(84 \times 5) \div 12$? (Simplifique o 84 com o 12 antes de multiplicar). [cite: 356]
+16. Calcule $99 \times 34$ (Pense em $100 - 1$).
 
----
+17. Calcule $11 \times 43$ usando a regra da soma dos dígitos (abra o 4 e o 3 e soma no meio).
 
-### Gabarito Rápido [cite: 358]
+18. Inverta a lógica da porcentagem: Quanto é 120% de 50? (Dica: é o mesmo que 50% de 120).
 
-* **1.** 300 [cite: 359]
-* **2.** 4000 [cite: 360]
-* **3.** 700 [cite: 361]
-* **4.** 220 [cite: 362]
-* **5.** 230 [cite: 363]
-* **6.** 450 [cite: 364]
-* **7.** 420 km [cite: 365]
-* **8.** 6 [cite: 366]
-* **9.** 12 [cite: 367]
-* **10.** 240 reais[cite: 368]
-* **11.** 176 [cite: 369]
-* **12.** 399 [cite: 370]
-* **13.** 2496 [cite: 371]
-* **14.** 600 [cite: 372]
-* **15.** 6565 [cite: 373]
-* **16.** 3366 [cite: 374]
-* **17.** 473 [cite: 375]
-* **18.** 60 [cite: 376]
-* **19.** Aprox. 16,6 (ou 50/3) [cite: 377]
-* **20.** 35 [cite: 378]
+19. Resolva a conta: $(10 \times 20) \div 12$ simplificando por 4 antes de dividir.
+
+20. Qual o resultado de $(84 \times 5) \div 12$? (Simplifique o 84 com o 12 antes de multiplicar).
 `
   },
 
@@ -952,9 +988,13 @@ Nem todo número quer ser dividido. Alguns são solitários, outros são perfeit
     richContent: String.raw`
 ## Super Lista: Aritmética Elegante e Truques Matemáticos (Parte 1)
 
-**Regra de Ouro:** Tente não armar a conta. Use as dicas para fatorar, simplificar e resolver com raciocínio lógico.
+**Regra de Ouro:** Não arme a conta no papel! Pense como um engenheiro de área e um escriba antigo: **dobrar e meiar** preserva o produto exatamente porque você está conservando a área de um retângulo — se você dobra a largura e corta a altura pela metade, a área interna permanece idêntica:
 
-### BLOCO 1: Dobrar e Meiar (E outros truques de multiplicação) 
+$$a \times b = \left(\frac{a}{2}\right) \times (2b)$$
+
+Da mesma forma, a **propriedade distributiva** ($a \cdot (b + c) = ab + ac$) é o que explica por que multiplicar por $11$ funciona "somando no meio": $35 \times 11 = 35 \times (10 + 1) = 350 + 35 = 385$. Nenhum "truque" aqui é mágica — todos são arquitetura pura!
+
+### BLOCO 1: Dobrar e Meiar (E outros truques de multiplicação)
 
 * 1. Calcule $14 \times 5$ (Dica: Divida o 14 por 2 e multiplique o 5 por 10).
 * 2. Calcule $18 \times 15$ (Dica: Tire metade de 18 [que é 9] e dobre o 15 [que é 30]. Faça $9 \times 30$).
@@ -995,7 +1035,12 @@ Nem todo número quer ser dividido. Alguns são solitários, outros são perfeit
     richContent: String.raw`
 ## Super Lista: Aritmética Elegante e Truques Matemáticos (Parte 2)
 
-**Regra de Ouro:** Tente não armar a conta. Use as dicas para fatorar, simplificar e resolver com raciocínio lógico.
+**Regra de Ouro:** Tente não armar a conta! Enxergue a geometria escondida em cada expressão antes de multiplicar:
+
+* **Por que $a^2 - b^2 = (a+b)(a-b)$?** Imagine um quadrado de lado $a$ do qual você recorta, no canto, um quadradinho de lado $b$. A peça em "L" que sobra pode ser cortada e reencaixada formando um retângulo exato de largura $(a+b)$ e altura $(a-b)$! Por isso $39 \times 41 = (40-1)(40+1) = 40^2 - 1^2 = 1599$ em um piscar de olhos.
+* **Por que todo quadrado terminado em $5$ acaba em $25$?** Todo número terminado em $5$ tem a forma $(10n + 5)$. Elevando ao quadrado: $(10n + 5)^2 = 100n^2 + 100n + 25 = 100 \cdot n(n+1) + 25$. É pura álgebra — por isso $35^2$ começa com $3 \times 4 = 12$ e termina em $25$ ($1225$)!
+
+Use essa lente estrutural para resolver os 20 desafios abaixo e confira o **Gabarito Comentado** no final da página.
 
 ### BLOCO 3: Diferença de Quadrados e Potências 
 
@@ -1036,8 +1081,14 @@ Nem todo número quer ser dividido. Alguns são solitários, outros são perfeit
     pages: 1,
     available: true,
     richContent: String.raw`
-## Parte 1: O Poder da Diferença de Quadrados e Fator Comum 
-**Objetivo:** Não faça contas enormes! Use a fatoração, a simplificação e a lógica para resolver.
+## Parte 1: O Poder da Diferença de Quadrados e Fator Comum
+
+**Objetivo — A Lente do Algebrista:** Não faça contas enormes! Antes de multiplicar um único dígito, procure **quadrados escondidos** ($4 = 2^2$, $1 = 1^2$) e **fatores comuns** prontos para entrar em evidência.
+
+* Em $(98^2 - 4) / 96$, o algebrista não calcula $98^2$: ele enxerga $(98^2 - 2^2) / 96 = (98+2)(98-2) / 96 = 100 \times 96 / 96 = 100$!
+* Em $37 \times 12 + 37 \times 88$, o $37$ se repete nos dois blocos — basta somar $12 + 88 = 100$ e multiplicar uma única vez: $3700$.
+
+Resolva os 20 desafios abaixo de cabeça e confira cada passo no **Gabarito Comentado** ao final da página.
 
 * 1. Calcule mentalmente: $55^2 - 45^2$.
 * 2. Resolva usando fatoração: $37 \times 12 + 37 \times 88$.
@@ -1073,9 +1124,13 @@ Nem todo número quer ser dividido. Alguns são solitários, outros são perfeit
     pages: 1,
     available: true,
     richContent: String.raw`
-## Parte 2: Quadrados Perfeitos e Ajustes Finos 
+## Parte 2: Quadrados Perfeitos e Ajustes Finos
 
-**Objetivo:** Não faça contas enormes! Use a fatoração, a simplificação e a lógica para resolver.
+**Objetivo — O Modelo de Área dos Quadrados Perfeitos:** Por que $(100 + 3)^2$ **nunca** é igual a $100^2 + 3^2$? Imagine um quadrado de lado $100$ que você expande $3$ unidades para a direita e $3$ unidades para baixo. Além do quadrado grande ($100^2$) e do quadradinho do canto ($3^2$), surgem **duas faixas retangulares idênticas** de área $100 \times 3$:
+
+$$(a + b)^2 = a^2 + 2ab + b^2 \qquad \text{e} \qquad (a - b)^2 = a^2 - 2ab + b^2$$
+
+Sem essas duas faixas ($2ab$), falta um pedaço inteiro do quadrado! Use essa geometria mental, o agrupamento e a técnica de dobrar/meiar nos 20 desafios finais — e valide seu raciocínio no **Gabarito Comentado** abaixo.
 
 * 21. Calcule usando o quadrado da soma: $103^2$ (Pense: $(100+3)^2$).
 * 22. Calcule usando o quadrado da diferença: $99^2$ (Pense: $(100-1)^2$).
@@ -1124,6 +1179,20 @@ Acreditar que o progresso ignora a comunicação seria o mesmo que defender que 
 
 Introduzir e debater diferentes ferramentas matemáticas ainda na escola serve justamente para sedimentar essa base. Devemos nos preocupar incessantemente em fortalecer a nossa fundação intelectual — lógica e linguística —, pois não existe absolutamente nada mais importante para a construção do pensamento humano do que a solidez dessa base.
 
+### Da Rota da Seda ao "Valor de UM": Como Pensar Sem Decoreba
+
+Muito antes de virar exercício escolar, a Regra de Três era chamada na Índia antiga de ***Trairāśika*** (descrita por Aryabhata e Brahmagupta) e na Europa renascentista de ***Regula Aurea*** — literalmente, a **Regra de Ouro** dos mercadores da Rota da Seda (registrada em manuais como a *Pratica della Mercatura* de Pegolotti e no *Liber Abaci* de Fibonacci). Com a mesma arquitetura cerebral que temos hoje, mercadores convertiam moedas, especiarias e sedas sem calculadora usando pura proporção.
+
+* **A Armadilha da "Multiplicação Cruzada Cega":** O educador matemático Richard Skemp mostrou a diferença entre *entendimento instrumental* (decorar "multiplica em cruz" sem saber por quê) e *entendimento relacional* (enxergar a proporção real). Multiplicar em cruz sem pensar quebra completamente na proporção inversa!
+* **A Arma Mais Limpa — Taxa Unitária (o "Valor de UM"):** Antes de montar qualquer $x$, pergunte: *"Quanto vale UMA unidade?"* Se $3$ camisas usam $4{,}5\text{ m}$ de tecido, **$1$ camisa** usa $4{,}5 \div 3 = 1{,}5\text{ m}$; logo, $10$ camisas usam $15\text{ m}$. Ou olhe o **fator de escala**: de $3.000$ para $9.000$ passos, você triplicou ($\times 3$), então a distância também triplica!
+* **Alerta de Engenharia — A Ilusão da Linearidade:** Nem tudo no universo obedece à Regra de Três! Se você dobra o diâmetro de uma pizza, a área dela **não** dobra — ela **quadruplica** ($2^2 = 4$). Antes de aplicar proporção direta, faça sempre o teste da realidade: *"Se uma grandeza dobra, a outra realmente dobra — e quando uma é zero, a outra também é zero?"*
+
+---
+
+### Hora de Praticar: 20 Desafios de Proporção Direta
+
+Resolva cada problema buscando o **valor de um** ou o **fator de escala**, e depois confira o **Gabarito Comentado** ao final da página.
+
 * **A Proporção do Doce:** Se com 4 reais é possível comprar exatamente 1 doce, qual é o valor necessário para adquirir 15 doces mantendo a mesma proporção de preço?
 * **Ritmo de Caminhada:** Uma pessoa descobre que precisa dar 3.000 passos para percorrer 2,4 km. Quantos quilômetros ela terá percorrido se atingir rigorosamente a sua meta de 9.000 passos no dia?
 * **Trabalho Voluntário:** Para preparar uma massa de argamassa perfeita em uma obra, utilizam-se 4 baldes de areia para cada saco de cimento. Quantos baldes de areia serão necessários para acompanhar 7 sacos de cimento?
@@ -1142,7 +1211,7 @@ Introduzir e debater diferentes ferramentas matemáticas ainda na escola serve j
 * **Colheita Agrícola:** Uma máquina colheitadeira consegue processar 3 hectares de plantação em 2 horas. Quanto tempo será necessário para que ela processe uma fazenda de 15 hectares?
 * **Mensalidade Proporcional:** O plano de assinatura de um servidor em nuvem custa 180 reais por 3 meses de uso. Se o usuário quiser garantir o serviço por 8 meses, quanto ele deverá pagar?
 * **O Peso da Lógica:** Em uma balança universal, 5 blocos de metal maciço pesam 12 kg. Qual seria o peso exato de 18 desses mesmos blocos?
-* **Tradução de Idiomas:** Um tradutor profissional consegue verter 4 pages de um texto do inglês para o português em 1 hora e meia. Quantas horas ele precisará para traduzir um artigo de 20 páginas?
+* **Tradução de Idiomas:** Um tradutor profissional consegue verter 4 páginas de um texto do inglês para o português em 1 hora e meia. Quantas horas ele precisará para traduzir um artigo de 20 páginas?
 * **Geração de Energia:** Um painel solar específico gera 150 kWh de energia em 5 dias de sol intenso. Quantos kWh esse mesmo painel gerará ao longo de 30 dias com as mesmas condições climáticas?
 `
   },
@@ -1168,6 +1237,21 @@ Nós podemos visualizar isso na própria geometria. Imagine que você tem uma á
 Mas a beleza real desse cálculo está na colaboração. Se uma torneira enche um tanque em 2 horas, adicionar uma segunda torneira trabalhando junto fará com que o tanque encha muito mais rápido. O volume de água necessário não mudou, mas porque as forças se uniram, o esforço individual e o tempo de espera diminuíram. A regra de três inversa é, no fundo, a matemática do trabalho em equipe: quando dividimos o peso de um problema, multiplicamos o nosso tempo livre.
 
 Ao aprendermos a manipular as frações e a observar os números de ângulos diferentes, dominaremos não apenas uma ferramenta matemática, mas uma nova forma de enxergar o mundo. É um processo contínuo de descobertas. Nós sempre encontraremos caminhos novos para resolver o mesmo problema — e lembre-se: cada erro que cometemos no papel é um passo vital e necessário nessa busca pela resposta certa.
+
+### A Lei do Produto Constante (e Por Que "Multiplicar em Cruz" Quebra Aqui)
+
+Na proporção **direta**, a *razão* ($\frac{y}{x}$) fica constante. Na proporção **inversa**, o que permanece fixo é o **produto total** — a carga inteira de trabalho, a distância total da viagem, o volume do tanque ou o estoque de comida:
+
+$$x_1 \cdot y_1 = x_2 \cdot y_2 = k \quad (\text{trabalho ou estoque constante})$$
+
+* **Por que a cruz cega te sabota:** Se $4$ pessoas limpam uma praça em $6$ horas e você multiplicar em cruz para $8$ pessoas, a conta absurda diz que **mais gente levaria $12$ horas**! Na proporção inversa, você **nunca multiplica em cruz**: você multiplica **em linha reta** para achar a constante ($4 \times 6 = 24\text{ horas-pessoa}$) e divide pelo novo time ($24 \div 8 = 3\text{ horas}$).
+* **O Golpe Clássico de Leitura ("+2 amigos"):** Antes de jogar os números na equação, leia com lupa! *"1 programador convidou mais 2 amigos"* significa um total de **$3$ pessoas**, não $2$. *"8 amigos + 2 de última hora"* significa **$10$ pessoas**. Conte sempre a equipe total!
+
+---
+
+### Hora de Praticar: 20 Desafios de Proporção Inversa
+
+Encontre primeiro o **produto constante ($k$)** em cada problema e depois abra o **Gabarito Comentado** no final da página para conferir.
 
 * **Download do Jogo:** Uma atualização pesada de um jogo de videogame demora 40 minutos para ser baixada a uma velocidade de conexão de 15 Mbps. Se o estudante usar o cabo de rede e a internet subir para 60 Mbps, em quantos minutos a atualização estará pronta para jogar?
 * **Maratona de Série:** Um grupo de amigos decidiu maratonar um anime. Assistindo 3 episódios por dia, eles terminarão a temporada em 12 dias. Se a ansiedade bater e eles passarem a assistir 4 episódios por dia, em quantos dias terminarão a temporada?
@@ -1207,10 +1291,17 @@ Ao aprendermos a manipular as frações e a observar os números de ângulos dif
 
 Aprender matemática não precisa ser um processo chato. Ficar confuso ao ver sinais de mais e menos misturados é super normal. É o seu cérebro suando e criando novas conexões. Quebrar a cabeça com um problema e sentir aquele alívio quando finalmente entende é o que constrói a sua inteligência de verdade. As operações com números inteiros não são só regrinhas decoradas; elas descrevem a vida real: nossos ganhos, dívidas, quedas e superações.
 
+### Como os Antigos Dominaram os Negativos (Muito Antes da Europa Aceitá-los)
+
+* **Varetas Vermelhas e Pretas na China (séc. II a.C.):** No tratado clássico *Os Nove Capítulos da Arte Matemática*, os matemáticos chineses já resolviam sistemas com números negativos usando varetas vermelhas para créditos (*cheng*) e pretas para dívidas (*fu*).
+* **Brahmagupta na Índia (séc. VII):** Formalizou todas as regras dos inteiros tratando positivos como **bens (fortuna)** e negativos como **dívidas** — exatamente a contabilidade viva que você usa hoje.
+* **A Armadilha Geométrica Europeia:** Por mais de mil anos, matemáticos europeus rejeitaram os negativos como "números absurdos" porque estavam presos à geometria física: ninguém consegue desenhar um quadrado de lado $-3$! O bloqueio só caiu quando percebemos que o sinal não mede "coisas impossíveis" — ele mede **orientação, saldo e direção**.
+* **Os 3 Papéis do Sinal de Menos ($-$):** Muita confusão nasce porque o mesmo tracinho faz três trabalhos diferentes: (1) **subtrair** um valor de outro ($8 - 3$), (2) indicar um **estado negativo** ($-150$ de saldo), e (3) **inverter a direção / tomar o oposto** ($-(-150) = +150$).
+
 Para dominar os sinais, você precisa entender as regras do jogo:
 
 ### 1. A Regra do Deslocamento: O Tamanho do Salto
-Para calcular o deslocamento — seja de um objeto ou na vida —, a gente sempre faz a diferença entre onde você chegou (Final) e de onde você saiu (Inicial). A regra de ouro é: **Deslocamento = Final - Inicial.**
+Para calcular o deslocamento — seja de um objeto ou na vida —, a gente sempre faz a diferença entre onde você chegou (Final) e de onde você saiu (Inicial). A regra de ouro é: **Deslocamento = Final $-$ Inicial.**
 
 * **A Subida:** Se você entra no elevador no 2º subsolo ($-2$) e sobe até o 6º andar ($6$), qual foi o seu esforço? A conta é: $6 - (-2)$. O choque de sinais vira uma soma: $6 + 2 = 8$. Você se deslocou $8$ andares para cima!
 * **A Queda:** Se você está no 8º andar ($8$) e desce até o 3º subsolo ($-3$), a conta mostra a realidade: $-3 - 8 = -11$. O sinal negativo mostra que você desceu $11$ andares.
@@ -1223,9 +1314,9 @@ Na matemática financeira do dia a dia:
 
 A maior dúvida da galera: **o que acontece quando temos dois sinais de menos juntos?** Pense nisso como o "perdão de uma dívida".
 
-Imagine que você tem uma conta de luz atrasada de 150 reais(um peso de $-150$). De repente, a companhia avisa que errou e decide cancelar essa cobrança. Subtrair uma dívida — ou seja, fazer $- (-150)$ — é literalmente tirar um peso das costas! Ao invés de dever, o erro foi perdoado. Subtrair uma dor é somar um alívio ($+150$).
+Imagine que você tem uma conta de luz atrasada de $150$ reais (um peso de $-150$). De repente, a companhia avisa que errou e decide cancelar essa cobrança. Subtrair uma dívida — ou seja, fazer $-(-150)$ — é literalmente tirar um peso das costas! Ao invés de dever, o erro foi perdoado. Subtrair uma dor é somar um alívio ($+150$).
 
-As 20 missões a seguir são situações reais. Resolva cada uma e mostre que você domina as regras!
+As 20 missões a seguir são situações reais. Resolva cada uma e confira o passo a passo no **Gabarito Comentado** no final da página!
 
 ---
 
@@ -1241,34 +1332,34 @@ Calcule a distância percorrida. A conta é sempre: **Final - Inicial**
 ### Nível 2: O Peso dos Boletos (Somas e Subtrações)
 A vida cobra caro. Mostre que sabe fazer as contas do seu bolso.
 
-6. O banco mostra um saldo de $- 210$ reais. Você trabalha no fim de semana e ganha $ 350$ reais. Qual é o seu saldo final agora? Deu pra respirar?
-7. Você tinha $ 80$ reais na conta. Consertar a moto custou $- 250$ reais e o banco ainda cobrou uma taxa de $- 45$ reais. Como ficou o seu saldo depois dessa maré de azar?
-8. Uma empresa tem uma dívida trabalhista de $- 8.000$ reais. O dono vende o carro por $ 6.500$ reais e coloca o dinheiro na conta da empresa. A dívida acabou? Qual o saldo atual?
-9. Um aluno já deve $ 130$ reais para o irmão ($-130$). Ele pega mais $ 90$ reais emprestados com um amigo ($-90$). Qual é o tamanho do buraco em que ele se meteu?
-10. Você recebe um adiantamento de $ 400$ reais. Mas logo caem dois débitos na conta: o aluguel atrasado de $- 550$ reais e a conta de água de $- 120$ reais. Faça a conta inteira. Como ficou o seu saldo?
+6. O banco mostra um saldo de $-210$ reais. Você trabalha no fim de semana e ganha $350$ reais. Qual é o seu saldo final agora? Deu pra respirar?
+7. Você tinha $80$ reais na conta. Consertar a moto custou $-250$ reais e o banco ainda cobrou uma taxa de $-45$ reais. Como ficou o seu saldo depois dessa maré de azar?
+8. Uma empresa tem uma dívida trabalhista de $-8.000$ reais. O dono vende o carro por $6.500$ reais e coloca o dinheiro na conta da empresa. A dívida acabou? Qual o saldo atual?
+9. Um aluno já deve $130$ reais para o irmão ($-130$). Ele pega mais $90$ reais emprestados com um amigo ($-90$). Qual é o tamanho do buraco em que ele se meteu?
+10. Você recebe um adiantamento de $400$ reais. Mas logo caem dois débitos na conta: o aluguel atrasado de $-550$ reais e a conta de água de $-120$ reais. Faça a conta inteira. Como ficou o seu saldo?
 
 ### Nível 3: O Milagre do "Menos com Menos"
 Quando o cancelamento de uma dívida salva o seu dia.
 
-11. Seu saldo é de $- 600$ reais por causa de uma cobrança errada de $- 450$ reais. O banco reconhece o erro e cancela (subtrai) essa dívida da sua conta. Faça a conta: $-600 - (-450)$. Qual saldo sobrou?
-12. No videogame, seu personagem tomou uma maldição de $-60$ pontos de vida. O curandeiro do time usa uma magia que subtrai (tira) essa maldição: $- (-60)$. O que acontece com os seus pontos de vida?
-13. O dono da padaria está com o caixa em $- 380$ reais. Um fornecedor fica com pena e perdoa (subtrai) uma dívida antiga de $ 150$ reais que a padaria tinha com ele. Monte a equação do alívio: $-380 - (-150)$. Qual é a nova situação do caixa?
-14. Num jogo de tabuleiro, você está com saldo de $-30$ moedas. O líder do jogo te rouba mais $10$ moedas ($-10$). Na rodada seguinte, você usa uma carta que permite retirar a última ação de prejuízo: $- (-10)$. Você começou em $-30$, sofreu o roubo de $-10$, e depois o roubo foi cancelado. Com qual saldo você fica no final?
-15. Uma cliente tinha $- 1.200$ reais de saldo. O juiz obriga a operadora a subtrair (excluir) uma multa injusta de $- 800$ reais e ainda manda a empresa pagar uma indenização de $ 500$ reais para ela. Calcule passo a passo: $-1200 - (-800) + 500$. Ela terminou com dinheiro positivo na conta?
+11. Seu saldo é de $-600$ reais por causa de uma cobrança errada de $-450$ reais. O banco reconhece o erro e cancela (subtrai) essa dívida da sua conta. Faça a conta: $-600 - (-450)$. Qual saldo sobrou?
+12. No videogame, seu personagem tomou uma maldição de $-60$ pontos de vida. O curandeiro do time usa uma magia que subtrai (tira) essa maldição: $-(-60)$. O que acontece com os seus pontos de vida?
+13. O dono da padaria está com o caixa em $-380$ reais. Um fornecedor fica com pena e perdoa (subtrai) uma dívida antiga de $150$ reais que a padaria tinha com ele. Monte a equação do alívio: $-380 - (-150)$. Qual é a nova situação do caixa?
+14. Num jogo de tabuleiro, você está com saldo de $-30$ moedas. O líder do jogo te rouba mais $10$ moedas ($-10$). Na rodada seguinte, você usa uma carta que permite retirar a última ação de prejuízo: $-(-10)$. Você começou em $-30$, sofreu o roubo de $-10$, e depois o roubo foi cancelado. Com qual saldo você fica no final?
+15. Uma cliente tinha $-1.200$ reais de saldo. O juiz obriga a operadora a subtrair (excluir) uma multa injusta de $-800$ reais e ainda manda a empresa pagar uma indenização de $500$ reais para ela. Calcule passo a passo: $-1200 - (-800) + 500$. Ela terminou com dinheiro positivo na conta?
 
 ### Nível 4: O Teste de Fogo (Operações Mistas)
 Junte tudo e resolva os combos de uma vez só.
 
-16. Você acorda com a energia em $-15$. Um café te dá $+20$. O trânsito tira $-30$. O chefe cancela uma reunião chata, tirando um peso enorme das suas costas: $- (-40)$. Qual é o saldo exato da sua paciência?
-17. Um freezer estava a $-5^\circ\text{C}$. Dá um defeito e a temperatura sobe $+18^\circ\text{C}$. O técnico tenta consertar e a temperatura cai $-40^\circ\text{C}$ de uma vez. Para não congelar e estragar tudo, o sistema desfaz (subtrai) essa última queda exagerada: $- (-40)$. Qual foi a temperatura final?
-18. Um investidor começa o dia perdendo $-2$ milhões. Tenta recuperar e perde mais $-5$ milhões. A corretora bloqueia a operação e cancela (subtrai) a última perda: $- (-5)$. À tarde, ele acerta a mão e ganha $+8$ milhões. Ele fechou o dia no lucro ou no prejuízo?
-19. No RPG, você cai num buraco até o andar $-8$. Uma magia te empurra mais $-12$ andares para baixo. Um aliado te puxa $+30$ andares para cima. O mestre do jogo então decide cancelar (subtrair) aquela sua primeira queda do início: $- (-8)$. Em qual andar você parou?
+16. Você acorda com a energia em $-15$. Um café te dá $+20$. O trânsito tira $-30$. O chefe cancela uma reunião chata, tirando um peso enorme das suas costas: $-(-40)$. Qual é o saldo exato da sua paciência?
+17. Um freezer estava a $-5^\circ\text{C}$. Dá um defeito e a temperatura sobe $+18^\circ\text{C}$. O técnico tenta consertar e a temperatura cai $-40^\circ\text{C}$ de uma vez. Para não congelar e estragar tudo, o sistema desfaz (subtrai) essa última queda exagerada: $-(-40)$. Qual foi a temperatura final?
+18. Um investidor começa o dia perdendo $-2$ milhões. Tenta recuperar e perde mais $-5$ milhões. A corretora bloqueia a operação e cancela (subtrai) a última perda: $-(-5)$. À tarde, ele acerta a mão e ganha $+8$ milhões. Ele fechou o dia no lucro ou no prejuízo?
+19. No RPG, você cai num buraco até o andar $-8$. Uma magia te empurra mais $-12$ andares para baixo. Um aliado te puxa $+30$ andares para cima. O mestre do jogo então decide cancelar (subtrair) aquela sua primeira queda do início: $-(-8)$. Em qual andar você parou?
 20. **O Desafio Final:** Calcule o saldo desse dia conturbado:
-    * Acordou devendo $- 450$ reais.
-    * Fez um trabalho extra e ganhou $+ 600$ reais.
-    * A geladeira quebrou: prejuízo de $- 300$ reais.
-    * A companhia de água pediu desculpas por um erro e retirou (subtraiu) uma cobrança de $- 250$ reais da sua conta.
-    * O cachorro foi no veterinário: $- 150$ reais.
+    * Acordou devendo $-450$ reais.
+    * Fez um trabalho extra e ganhou $+600$ reais.
+    * A geladeira quebrou: prejuízo de $-300$ reais.
+    * A companhia de água pediu desculpas por um erro e retirou (subtraiu) uma cobrança de $-250$ reais da sua conta.
+    * O cachorro foi no veterinário: $-150$ reais.
 
     **Monte a conta:** $-450 + 600 - 300 - (-250) - 150$. Qual é o seu saldo no fim do dia?
 `
@@ -1297,15 +1388,22 @@ Fica muito mais fácil se você imaginar que matemática é dinheiro.
 
 * **Números positivos ($+$):** É o dinheiro que você tem no bolso (lucro).
 * **Números negativos ($-$):** É o dinheiro que você deve (dívida).
-* Se você tem $ 5$ reais e gasta $ 18$ reais ($5 - 18$), você fica com uma dívida de $-13$ reais.
+* Se você tem $5$ reais e gasta $18$ reais ($5 - 18$), você fica com uma dívida de $-13$ reais.
 
 ### 3. O Truque da Dupla Negação ("Menos com menos dá mais")
-Por que isso acontece? Imagine que você tem uma conta de luz atrasada de $ 150$ reais (uma dívida de $-150$ reais). Se a empresa de energia cometer um erro e decidir **retirar (subtrair)** essa dívida de você, o que acontece? Subtrair uma dívida tira um peso das suas costas. Então, $- (-150)$ vira um crédito de $+150$ na sua conta. Retirar uma dívida é o mesmo que ganhar dinheiro!
+Por que isso acontece? Imagine que você tem uma conta de luz atrasada de $150$ reais (uma dívida de $-150$ reais). Se a empresa de energia cometer um erro e decidir **retirar (subtrair)** essa dívida de você, o que acontece? Subtrair uma dívida tira um peso das suas costas. Então, $-(-150)$ vira um crédito de $+150$ na sua conta. Retirar uma dívida é o mesmo que ganhar dinheiro!
+
+### 4. Bônus de Engenharia: Por Que $(-3) \times (-4) = +12$? (A Reta de John Wallis)
+Em 1685, o matemático inglês John Wallis popularizou a **reta numérica** e resolveu de vez o mistério da multiplicação de negativos: cada sinal negativo na multiplicação funciona como uma **meia-volta de $180^\circ$**.
+
+* Multiplicar por $(-1)$ gira você $180^\circ$ (da frente para trás).
+* Multiplicar por $(-1)$ de novo gira mais $180^\circ$: $180^\circ + 180^\circ = 360^\circ$ — você volta a apontar **para frente (positivo)**! Por isso $(-3) \times (-4) = +12$.
+* **Cuidado com a pegadinha fatal da escola:** Isso vale na **multiplicação e divisão**! Quando você tem $-8 - 12$, **não há multiplicação nenhuma** — você só está somando duas dívidas, e o resultado é **$-20$** (nunca $+20$!).
 
 ---
 
 ## Hora de Praticar: Os 20 Desafios Simplificados
-Resolva os problemas abaixo usando as regrinhas do elevador, do dinheiro e da conta de luz.
+Resolva os problemas abaixo usando as regras do elevador, do dinheiro, da conta de luz e das rotações — e confira cada passo no **Gabarito Comentado** ao final da página.
 
 ### Nível 1: Entendendo a Lógica
 1. **Lucros e Dívidas:** Você tem $34$ dívidas ($-34$) e ganha $50$ moedas ($+50$). Qual é o seu saldo final?
@@ -1350,16 +1448,23 @@ $$ [(-6 \cdot -4) - (-12)] \div (-4) - (8 - 15) \cdot (-2) $$
     richContent: String.raw`
 ## Expressões Numéricas: A Trincheira de Defesa do Cérebro
 
-Expressões Numéricas não é uma 'decoreba de regras chatas'. É uma trincheira de defesa do seu cérebro. A matemática é a gramática da lógica humana:
+Expressões Numéricas não são uma "decoreba de regras chatas". São uma **trincheira de defesa do seu cérebro**. Dos entalhes do **Osso de Ishango** aos enigmas poéticos do *Lilavati* de Bhāskara II na Índia do século XII, a humanidade construiu a sintaxe simbólica para comprimir raciocínios complexos sem perder precisão — usando a mesma arquitetura cerebral que carregamos há 300 mil anos.
 
-* **A Ordem das Operações é a Sintaxe da Comunicação:** Por que resolvemos a multiplicação antes da soma? Não é para complicar sua vida. É porque a multiplicação é uma 'soma repetida', ela tem mais peso estrutural. Sem essa regra universal, uma mesma conta teria vários resultados e a comunicação lógica seria um caos.
-* **A Lógica do Livro-Caixa (Regra de Sinais):** Vamos jogar fora o decoreba cego de 'menos com menos dá mais'. Pensem como os antigos mercadores e como o gênio indiano Brahmagupta no século VII: O número positivo é um Crédito (seu dinheiro). O número negativo é uma Dívida.
-  * Se você soma dois números negativos ($-5 + (-8)$), você está apenas acumulando dívidas. O resultado é $-13$.
-  * E a subtração de um negativo? Pense: se o banco subtrai (retira, perdoa) uma dívida (negativo) do seu nome, o que acontece com a sua vida financeira? Você fica mais rico! Retirar uma dívida tem o exato mesmo impacto de adicionar dinheiro. Por isso $-(-5)$ vira $+5$. É pura lógica!
-* **Deslocamento Espacial:** Imagine uma linha no chão. Positivo olha para frente, negativo olha para trás. Subtrair é a ordem para 'andar de costas'. Se você olha para trás (negativo) e anda de costas (subtração), você fisicamente se desloca para a frente (positivo)!
-* **Divisão é Multiplicação Inversa:** Não trate a divisão como uma regra nova. Ela é apenas a pergunta: 'Qual número eu multiplico para chegar a esse valor?'.
+### A Anatomia Estrutural de $4 + 3 \times 5$: Falácia Linear vs. Par Ligado
 
-Nós vamos agora resolver aqueles 40 exercícios. **É terminantemente proibido o uso de calculadoras.** Vocês vão sentir a carga cognitiva, vão sentir o cérebro esquentar. Ao organizar os colchetes e administrar essas 'dívidas', vocês estarão religando as sinapses do córtex pré-frontal e recuperando a nossa herança intelectual. Peguem seus lápis. Vamos ao treino!
+Por que a expressão $4 + 3 \times 5$ vale **$19$**, e não $35$? Não é capricho de professor — é **arquitetura estrutural**:
+
+* **A Falácia Linear ($35$):** Quem lê a expressão como se fosse uma frase da esquerda para a direita faz $(4 + 3) = 7$ e depois $7 \times 5 = 35$, destruindo o significado do $3 \times 5$.
+* **O Par Ligado ($19$):** Multiplicação é **soma repetida comprimida** ($3 \times 5 = 5 + 5 + 5$). Portanto, $4 + 3 \times 5$ significa literalmente $4 + (5 + 5 + 5) = 19$. A prioridade da multiplicação nasce da **propriedade distributiva** e da estrutura hierárquica (a mesma *Árvore Sintática* que compiladores de código montam antes de rodar um programa). Sem essa gramática universal, dois engenheiros calculando a carga de uma mesma ponte chegariam a números diferentes!
+
+### Os 4 Pilares da Trincheira
+
+* **1. Barreiras de Agrupamento (De Dentro para Fora):** Primeiro parênteses $(\ )$, depois colchetes $[\ ]$, por fim chaves $\{\ \}$. Um sinal negativo imediatamente antes de um parêntese — como $-(-8 + 2)$ — **inverte o pacote inteiro** que está lá dentro.
+* **2. Hierarquia Estrutural (Sintaxe da Comunicação):** Potências e raízes $\to$ multiplicação e divisão (na ordem em que aparecem, da esquerda para a direita!) $\to$ adição e subtração.
+* **3. A Lógica do Livro-Caixa (Brahmagupta, séc. VII):** Positivo é **Crédito**; negativo é **Dívida**. Acumular duas dívidas ($-5 + (-8) = -13$) piora o saldo; **subtrair (perdoar) uma dívida** ($-(-5) = +5$) alivia o saldo. Na reta espacial, olhar para trás (negativo) e andar de costas (subtrair) desloca você para frente (positivo).
+* **4. Divisão é Multiplicação Inversa:** Não trate a divisão como regra alienígena — ela apenas pergunta *"qual número multiplicado pelo divisor gera o dividendo?"* (e herda exatamente a mesma regra de sinais).
+
+Nós vamos agora resolver os **40 exercícios** abaixo. **É terminantemente proibido o uso de calculadoras.** Vocês vão sentir a carga cognitiva, vão sentir o cérebro esquentar. Ao organizar os colchetes e administrar essas dívidas, estarão religando as sinapses do córtex pré-frontal contra a atrofia cognitiva moderna. Peguem seus lápis — e só abram o **Gabarito Comentado** no final da página depois de suar a camisa!
 
 ---
 
@@ -1476,77 +1581,89 @@ Nós vamos agora resolver aqueles 40 exercícios. **É terminantemente proibido 
     richContent: String.raw`
 ## A Magia do Cálculo Mental: 40 Desafios de Multiplicação
 
-### Estratégia 1: Multiplicar por 4 (O "Dobro do Dobro")
-**A Linguagem:** Em vez de armar uma conta vezes 4, simplesmente dobre o valor duas vezes seguidas. O cérebro humano é ótimo em calcular dobros! (Ex: 15 x 4 -> o dobro de 15 é 30; o dobro de 30 é 60).
+### Por Que Abandonar a Decoreba Cega da Tabuada?
 
-1. A entrada para o parque custa R$ 15,00. Um grupo de 4 amigos vai junto. Quanto eles vão pagar no total?
+A neurocientista **Sian Beilock** demonstrou que a ansiedade matemática não significa falta de inteligência: o medo de "esquecer a tabuada decorada" sequestra a **memória de trabalho** (o rascunho mental do cérebro). Quando você troca o decoreba frágil por **estratégias estruturais**, o pânico some — e você passa a calcular como os grandes engenheiros e escribas da história:
+
+* **Duplicação Binária Egípcia (Papiro de Rhind):** Quer calcular $13 \times 15$ usando **apenas dobros**? Como $13 = 8 + 4 + 1$, basta dobrar o $15$ ($1 \times 15 = 15$, $2 \times 15 = 30$, $4 \times 15 = 60$, $8 \times 15 = 120$) e somar as linhas escolhidas: $120 + 60 + 15 = 195$! É a mesma lógica binária que roda dentro dos computadores hoje.
+* **Modelo de Área (O Retângulo Fatiado):** Em vez de travar em $13 \times 14$, fatie o retângulo em dezenas e unidades: $(10 + 3) \times (10 + 4) = 100 + 40 + 30 + 12 = 182$. Até um "clássico temido" como $7 \times 8$ vira fácil: $7 \times 5 + 7 \times 3 = 35 + 21 = 56$.
+* **Cruzado Védico (*Urdhva-Tiryagbhyam*) e Grade *Gelosia*:** Na Índia clássica e nos portos renascentistas divulgados por Fibonacci, multiplicar números grandes significava organizar diagonais de dezenas e unidades sem jamais perder o controle do "vai um".
+
+Domine as **8 estratégias** abaixo, resolva os 40 desafios **de cabeça** e depois valide cada resultado no **Gabarito Comentado** no final da página!
+
+---
+
+### Estratégia 1: Multiplicar por 4 (O "Dobro do Dobro")
+**A Linguagem:** Em vez de armar uma conta vezes 4, simplesmente dobre o valor duas vezes seguidas. O cérebro humano é ótimo em calcular dobros! (Ex: $15 \times 4 \to$ o dobro de 15 é 30; o dobro de 30 é 60).
+
+1. A entrada para o parque custa 15,00 reais. Um grupo de 4 amigos vai junto. Quanto eles vão pagar no total?
 2. Uma volta na pista de corrida tem 25 metros. Se o piloto der 4 voltas completas, quantos metros ele correu?
 3. Para fazer uma receita, o padeiro usa 120 gramas de açúcar. Ele precisa fazer 4 receitas iguais. Quanto açúcar ele vai usar ao todo?
 4. Um episódio de série dura 45 minutos. Se você maratonar 4 episódios seguidos, quantos minutos passará na frente da TV?
 5. Cada aluno precisa trazer 35 tampinhas para um trabalho de artes. O grupo da Ana tem 4 alunos. Quantas tampinhas eles juntaram?
 
 ### Estratégia 2: Multiplicar por 5 (Vezes 10 e Corta ao Meio)
-**A Linguagem:** Multiplicar por 10 é muito fácil (é só colocar um zero no final). Como o 5 é a metade de 10, basta multiplicar por 10 e dividir o resultado pela metade. (Ex: 18 x 5 -> 18 x 10 = 180; a metade de 180 é 90).
+**A Linguagem:** Multiplicar por 10 é muito fácil (é só colocar um zero no final). Como o 5 é a metade de 10, basta multiplicar por 10 e dividir o resultado pela metade. (Ex: $18 \times 5 \to 18 \times 10 = 180$; a metade de 180 é 90).
 
 6. Um pacote de figurinhas especiais tem 18 cards. O Léo comprou 5 pacotes. Quantas figurinhas ele conseguiu?
-7. Uma corrida de aplicativo custou R$ 42,00. Se o motorista fizer 5 corridas com esse mesmo valor, quanto ele ganhará?
+7. Uma corrida de aplicativo custou 42,00 reais. Se o motorista fizer 5 corridas com esse mesmo valor, quanto ele ganhará?
 8. O carro da família faz 14 km com um litro de gasolina. Se eles colocarem 5 litros, quantos quilômetros o carro vai conseguir rodar?
 9. Um pedreiro assenta 36 tijolos por hora. Em 5 horas de trabalho, quantos tijolos ele terá colocado na parede?
-10. Uma lanchonete vende combos a R$ 64,00. Hoje à noite, eles venderam 5 combos. Qual foi o valor arrecadado?
+10. Uma lanchonete vende combos a 64,00 reais. Hoje à noite, eles venderam 5 combos. Qual foi o valor arrecadado?
 
 ### Estratégia 3: Multiplicar por 6 (Dobra e depois Triplica)
-**A Linguagem:** Multiplicar por 6 é a mesma coisa que dobrar o valor e, em seguida, pegar esse resultado e multiplicar por 3. (Ou multiplicar por 3 e depois dobrar!). (Ex: 15 x 6 -> o dobro de 15 é 30. O triplo de 30 é 90).
+**A Linguagem:** Multiplicar por 6 é a mesma coisa que dobrar o valor e, em seguida, pegar esse resultado e multiplicar por 3. (Ou multiplicar por 3 e depois dobrar!). (Ex: $15 \times 6 \to$ o dobro de 15 é 30. O triplo de 30 é 90).
 
-11. Um pacote de balas custa R$ 15,00. O mercadinho comprou 6 pacotes. Quanto eles pagaram?
+11. Um pacote de balas custa 15,00 reais. O mercadinho comprou 6 pacotes. Quanto eles pagaram?
 12. Uma impressora rápida imprime 12 páginas por minuto. Em 6 minutos, quantas páginas estarão prontas?
-13. O ingresso do cinema custa R$ 25,00. Uma família de 6 pessoas foi assistir a um filme. Qual o valor total dos ingressos?
+13. O ingresso do cinema custa 25,00 reais. Uma família de 6 pessoas foi assistir a um filme. Qual o valor total dos ingressos?
 14. A professora corrige 35 provas por hora. Em 6 horas de trabalho ininterrupto, quantas provas ela terá corrigido?
-15. A mensalidade da escolinha de futebol é R$ 45,00. O Marcos pagou 6 meses adiantados. Quanto ele pagou?
+15. A mensalidade da escolinha de futebol é 45,00 reais. O Marcos pagou 6 meses adiantados. Quanto ele pagou?
 
 ### Estratégia 4: O Truque do 15 (Vezes 10 + A sua Metade)
-**A Linguagem:** O 15 é a união do 10 com o 5. Para multiplicar rápido por 15, você multiplica o número por 10 e depois soma a metade desse valor. (Ex: 24 x 15 -> 24 x 10 = 240. A metade de 240 é 120. Logo, 240 + 120 = 360).
+**A Linguagem:** O 15 é a união do 10 com o 5. Para multiplicar rápido por 15, você multiplica o número por 10 e depois soma a metade desse valor. (Ex: $24 \times 15 \to 24 \times 10 = 240$. A metade de 240 é 120. Logo, $240 + 120 = 360$).
 
-16. A mensalidade do clube de leitura é R$ 24,00. O Pedro resolveu pagar 15 meses de uma vez. Quanto ele pagou?
+16. A mensalidade do clube de leitura é 24,00 reais. O Pedro resolveu pagar 15 meses de uma vez. Quanto ele pagou?
 17. O estacionamento tem 18 vagas em cada fileira. O pátio tem 15 fileiras. Quantos carros cabem lá dentro?
-18. A dona da confeitaria comprou 15 caixas de chocolate. Cada caixa custa R$ 42,00. Quanto ela gastou no total?
-19. Um trabalhador ganha R$ 16,00 por hora extra. Se ele fizer 15 horas extras no mês, qual será o seu pagamento adicional?
+18. A dona da confeitaria comprou 15 caixas de chocolate. Cada caixa custa 42,00 reais. Quanto ela gastou no total?
+19. Um trabalhador ganha 16,00 reais por hora extra. Se ele fizer 15 horas extras no mês, qual será o seu pagamento adicional?
 20. Uma partida de xadrez em um torneio durou exatos 22 minutos. Se rolaram 15 partidas com essa mesma duração, qual é o tempo total jogado?
 
 ### Estratégia 5: Aproximar e Tirar o Excesso (Final 9)
-**A Linguagem:** Quando um número está perto de uma dezena redonda (como 9, 19, 39, 49), é mais fácil arredondar para cima, multiplicar de cabeça e depois tirar o excesso. (Ex: 49 x 15 -> finja que é 50 x 15 = 750. Como você colocou "um a mais" 15 vezes, retire 15 no final: 750 - 15 = 735).
+**A Linguagem:** Quando um número está perto de uma dezena redonda (como 9, 19, 39, 49), é mais fácil arredondar para cima, multiplicar de cabeça e depois tirar o excesso. (Ex: $49 \times 15 \to$ finja que é $50 \times 15 = 750$. Como você colocou "um a mais" 15 vezes, retire 15 no final: $750 - 15 = 735$).
 
-21. Uma jaqueta custa R$ 49,00. O time de vôlei comprou 15 jaquetas iguais para o campeonato. Quanto o time gastou?
-22. O ingresso da roda-gigante custa R$ 19,00. Um grupo de 6 amigos foi brincar. Quanto pagaram no total? (Dica: Faça 20 x 6 e retire 6).
-23. Um pacote de canetas tem 39 unidades. A escola comprou 5 pacotes. Quantas canetas chegaram? (Dica: Faça 40 x 5 e retire 5).
+21. Uma jaqueta custa 49,00 reais. O time de vôlei comprou 15 jaquetas iguais para o campeonato. Quanto o time gastou?
+22. O ingresso da roda-gigante custa 19,00 reais. Um grupo de 6 amigos foi brincar. Quanto pagaram no total? (Dica: Faça $20 \times 6$ e retire 6).
+23. Um pacote de canetas tem 39 unidades. A escola comprou 5 pacotes. Quantas canetas chegaram? (Dica: Faça $40 \times 5$ e retire 5).
 24. O fazendeiro colheu 29 caixas de laranjas. Cada caixa pesa 8 quilos. Qual o peso total da colheita?
-25. Um livro de fantasia tem exatas 99 páginas por capítulo. A Maria leu 4 capítulos no fim de semana. Quantas páginas ela leu ao todo? (Dica: Faça 100 x 4 e retire 4).
+25. Um livro de fantasia tem exatas 99 páginas por capítulo. A Maria leu 4 capítulos no fim de semana. Quantas páginas ela leu ao todo? (Dica: Faça $100 \times 4$ e retire 4).
 
 ### Estratégia 6: Aproximar e Adicionar a Falta (Final 1)
-**A Linguagem:** O contrário da estratégia anterior! Se o número passou um pouquinho de uma dezena redonda (11, 21, 51), arredonde para baixo, multiplique e adicione a "sobra" no final. (Ex: 21 x 15 -> faça 20 x 15 = 300, e depois adicione mais uma vez o 15: 300 + 15 = 315).
+**A Linguagem:** O contrário da estratégia anterior! Se o número passou um pouquinho de uma dezena redonda (11, 21, 51), arredonde para baixo, multiplique e adicione a "sobra" no final. (Ex: $21 \times 15 \to$ faça $20 \times 15 = 300$, e depois adicione mais uma vez o 15: $300 + 15 = 315$).
 
-26. Um pacote de biscoitos custa R$ 11,00. A turma comprou 25 pacotes para a festa. Quanto custou tudo? (Dica: Faça 10 x 25 = 250, e depois some mais um pacote de 25).
+26. Um pacote de biscoitos custa 11,00 reais. A turma comprou 25 pacotes para a festa. Quanto custou tudo? (Dica: Faça $10 \times 25 = 250$, e depois some mais um pacote de 25).
 27. Uma van escolar consegue levar 21 pessoas. A prefeitura alugou 15 vans iguais. Quantas pessoas podem viajar ao mesmo tempo?
-28. Cada caixa de piso vem com 51 azulejos. O pedreiro usou 8 caixas completas. Quantos azulejos foram usados? (Dica: Faça 50 x 8 e some 8).
-29. Um relógio de parede custa R$ 31,00 no atacado. Um lojista comprou 12 relógios. Qual foi o total da compra?
+28. Cada caixa de piso vem com 51 azulejos. O pedreiro usou 8 caixas completas. Quantos azulejos foram usados? (Dica: Faça $50 \times 8$ e some 8).
+29. Um relógio de parede custa 31,00 reais no atacado. Um lojista comprou 12 relógios. Qual foi o total da compra?
 30. Um livro gigante tem 101 desafios. O professor comprou 6 livros iguais para a turma. Quantos desafios há no total?
 
 ### Estratégia 7: O Truque do 8 (Dobrar Três Vezes)
-**A Linguagem:** Se para multiplicar por 4 nós dobramos duas vezes, para multiplicar por 8 nós dobramos três vezes seguidas! (O dobro do dobro do dobro). (Ex: 15 x 8 -> 30 -> 60 -> 120).
+**A Linguagem:** Se para multiplicar por 4 nós dobramos duas vezes, para multiplicar por 8 nós dobramos três vezes seguidas! (O dobro do dobro do dobro). (Ex: $15 \times 8 \to 30 \to 60 \to 120$).
 
-31. Um passeio de barco custa R$ 15,00. Um grupo de 8 pessoas comprou ingressos. Quanto gastaram?
-32. A Júlia guarda R$ 25,00 da sua mesada todo mês. Quanto ela terá guardado após 8 meses?
+31. Um passeio de barco custa 15,00 reais. Um grupo de 8 pessoas comprou ingressos. Quanto gastaram?
+32. A Júlia guarda 25,00 reais da sua mesada todo mês. Quanto ela terá guardado após 8 meses?
 33. Um pacote de pães de queijo vem com 12 unidades. A padaria assou 8 pacotes na primeira fornada. Quantos pães de queijo foram assados?
 34. Uma professora leva 45 minutos para corrigir a prova de uma turma. Como ela tem 8 turmas, quantos minutos passará corrigindo no total?
 35. Uma pista infantil de atletismo tem 35 metros. A criança teve muita energia e deu 8 voltas. Quantos metros ela correu no total?
 
 ### Estratégia 8: A Arte de Desmontar (Propriedade Distributiva)
-**A Linguagem:** Quando o número parecer feio, desmonte-o em dezenas e unidades, multiplique separado e some no final. (Ex: 14 x 12 -> Desmonte o 12 em 10 + 2. Faça 14 x 10 = 140. Depois faça 14 x 2 = 28. Junte tudo: 140 + 28 = 168).
+**A Linguagem:** Quando o número parecer feio, desmonte-o em dezenas e unidades, multiplique separado e some no final. (Ex: $14 \times 12 \to$ Desmonte o 12 em $10 + 2$. Faça $14 \times 10 = 140$. Depois faça $14 \times 2 = 28$. Junte tudo: $140 + 28 = 168$).
 
 36. Um fazendeiro plantou 14 fileiras de macieiras. Em cada fileira, ele colocou 12 árvores. Quantas árvores foram plantadas no total?
-37. Um tênis esportivo é vendido parcelado em 13 vezes de R$ 25,00. Qual o valor total do tênis? (Dica: Faça 25 x 10 e some com 25 x 3).
-38. O carteiro entregou 15 correspondências em cada prédio. Ele passou por 14 prédios. Quantas cartas ele entregou no total? (Dica: Faça 15 x 10 e some com 15 x 4).
-39. Um ônibus viaja a uma velocidade de 82 km por hora. Em 12 horas de viagem na estrada, qual a distância percorrida? (Dica: Faça 82 x 10 e some com 82 x 2).
-40. Uma lanchonete encomendou 22 embalagens que contêm 15 pães cada. Quantos pães chegaram no total? (Dica: Desmonte o 22 em 20 + 2. Faça 20 x 15 e some com 2 x 15).
+37. Um tênis esportivo é vendido parcelado em 13 vezes de 25,00 reais. Qual o valor total do tênis? (Dica: Faça $25 \times 10$ e some com $25 \times 3$).
+38. O carteiro entregou 15 correspondências em cada prédio. Ele passou por 14 prédios. Quantas cartas ele entregou no total? (Dica: Faça $15 \times 10$ e some com $15 \times 4$).
+39. Um ônibus viaja a uma velocidade de 82 km por hora. Em 12 horas de viagem na estrada, qual a distância percorrida? (Dica: Faça $82 \times 10$ e some com $82 \times 2$).
+40. Uma lanchonete encomendou 22 embalagens que contêm 15 pães cada. Quantos pães chegaram no total? (Dica: Desmonte o 22 em $20 + 2$. Faça $20 \times 15$ e some com $2 \times 15$).
 `
   },
   {
@@ -1562,10 +1679,14 @@ Nós vamos agora resolver aqueles 40 exercícios. **É terminantemente proibido 
     richContent: String.raw`
 ## 📝 Lista de Exercícios: Os Desafios da Multiplicação
 
+**As 5 Faces da Multiplicação:** Muitos alunos acham que multiplicar é apenas "somar um número várias vezes". Essa é só a **primeira face**! Na prática, a multiplicação governa cinco estruturas completamente diferentes da realidade: (1) **grupos iguais**, (2) **áreas e grades** (linhas $\times$ colunas), (3) **árvores de combinações** (o princípio fundamental da contagem), (4) **comparações de escala** (dobro, triplo, quádruplo) e (5) **crescimento proporcional**.
+
+Enxergue qual face está operando em cada missão abaixo — e confira o **Gabarito Comentado** ao final da página.
+
 ### 📦 Missão 1: Grupos Iguais (A "Soma Rápida")
 **Dica:** Lembre-se de que aqui estamos lidando com coisas que se repetem sempre na mesma quantidade, como o nosso sistema de dinheiro ou compras.
 
-1. O Marcos ganha R$ 15,00 de mesada por semana. Ele decidiu não gastar nada para comprar um jogo novo. Quantos reais ele terá guardado no total após 4 semanas?
+1. O Marcos ganha 15,00 reais de mesada por semana. Ele decidiu não gastar nada para comprar um jogo novo. Quantos reais ele terá guardado no total após 4 semanas?
 2. A Sofia foi à banca e comprou 5 pacotinhos de figurinhas para o seu álbum de animais. Ela sabe que dentro de cada pacotinho vêm exatamente 8 figurinhas. Quantas figurinhas ela comprou ao todo?
 3. A professora de Artes comprou 6 caixas de lápis de cor para a turma usar durante o ano. Sabendo que cada caixa tem 12 lápis, qual é o total de lápis que a professora tem agora?
 4. Uma escola alugou 3 vans para levar as crianças ao zoológico. Se em cada van entraram exatamente 14 crianças, quantos alunos foram a esse passeio?
@@ -1592,7 +1713,7 @@ Nós vamos agora resolver aqueles 40 exercícios. **É terminantemente proibido 
 13. O cãozinho Max é pequeno e pesa 6 quilos. O cãozinho Thor, que é de uma raça maior, pesa o dobro do peso do Max. Quantos quilos o Thor pesa?
 14. A Mariana leu 20 páginas do seu livro favorito no sábado. O seu irmão mais velho ficou lendo até mais tarde e conseguiu ler o triplo de páginas da Mariana. Quantas páginas o irmão dela leu?
 15. O pai do Lucas disse uma charada: "Eu tenho o quádruplo da sua idade!". Sabendo que o Lucas tem 9 anos hoje, qual é a idade do pai dele?
-16. Um jogo de tabuleiro simples custa R$ 45,00 na loja de brinquedos. O videogame novo que o Pedro quer comprar custa o dobro desse valor. Qual é o preço do videogame?
+16. Um jogo de tabuleiro simples custa 45,00 reais na loja de brinquedos. O videogame novo que o Pedro quer comprar custa o dobro desse valor. Qual é o preço do videogame?
 
 ### ⚖️ Missão 5: Proporção e Escalas (Crescimento Justo)
 **Dica:** Se uma coisa cresce, a outra parte ligada a ela tem que crescer na mesma velocidade (muito usado em receitas, tempo e distância).
@@ -1667,7 +1788,7 @@ export const lessonCategories: LessonCategory[] = [
     icon: '✨',
     slugs: [
       'dizima',
-      'aritmetica-elegante-truques',
+      'matematica-elegante-recuperacao',
       'aritmetica-elegante-01',
       'aritmetica-elegante-02',
       'diferenca-quadrados-fator-comum',
