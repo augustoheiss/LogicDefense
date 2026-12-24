@@ -5,6 +5,7 @@
 
 validate_ssh_port() {
   local raw_port="${1:-22}"
+  raw_port="$(printf '%s' "${raw_port}" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
   if [ -z "${raw_port}" ]; then
     printf '22\n'
     return 0

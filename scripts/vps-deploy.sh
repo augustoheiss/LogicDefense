@@ -60,6 +60,7 @@ main() {
   cd /srv/logicdefense
 
   local compose_args=(
+    -p logicdefense
     -f deploy/docker-compose.prod.yml
     -f deploy/docker-compose.vps.yml
     --env-file deploy/.env
