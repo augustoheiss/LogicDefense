@@ -1,6 +1,6 @@
 /**
- * Especificação OpenAPI 3.1.0 completa do motor CV Maker 3.0 & Heiss-Lab Agent-Native Engine.
- * Sincronizada 1:1 com backend/routers/cv_router.py e vercel.json (/api/v1/cv/*).
+ * Especificação OpenAPI 3.1.0 completa do motor CV Maker 4.0 & Heiss-Lab Universal PDF Studio.
+ * Sincronizada 1:1 com backend/routers/cv_router.py, documents_router.py e vercel.json.
  */
 export function getOpenApiSpecJson(): string {
   return JSON.stringify(
@@ -34,8 +34,8 @@ export function getOpenApiSpecJson(): string {
       paths: {
         '/.well-known/agent.json': {
           get: {
-            summary: 'A2A Agent Card oficial de descoberta (capacidades, endpoints v3 e MCP)',
-            responses: { '200': { description: 'Manifesto JSON A2A do CV Maker 3.0' } },
+            summary: 'A2A Agent Card oficial de descoberta (capacidades, endpoints v4, Skill portável e MCP 12 tools)',
+            responses: { '200': { description: 'Manifesto JSON A2A do CV Maker 4.0 & Universal PDF Studio' } },
           },
         },
         '/api/v1/cv/pdf': {
@@ -402,8 +402,8 @@ export function getOpenApiSpecJson(): string {
             responses: { '200': { description: 'Objeto estruturado CoverLetter' } },
           },
         },
-        '/api/v1/cv/layouts': { get: { summary: 'Catálogo dos 10 layouts declarativos A4', responses: { '200': { description: 'JSON de layouts' } } } },
-        '/api/v1/cv/themes': { get: { summary: 'Catálogo dos 5 temas visuais e texturas', responses: { '200': { description: 'JSON de temas' } } } },
+        '/api/v1/cv/layouts': { get: { summary: 'Catálogo dos 15 layouts A4 (5 Presets Globais + 10 Clássicos)', responses: { '200': { description: 'JSON de layouts' } } } },
+        '/api/v1/cv/themes': { get: { summary: 'Catálogo dos 8 temas editoriais e texturas', responses: { '200': { description: 'JSON de temas' } } } },
         '/api/v1/cv/prompts': { get: { summary: 'System Prompts das 5 personas + Síntese Master', responses: { '200': { description: 'JSON de prompts' } } } },
         '/api/v1/api-keys/generate': {
           post: {

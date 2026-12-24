@@ -515,7 +515,7 @@ export const RightInspectorDrawer: React.FC<RightInspectorDrawerProps> = ({
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
               <span style={{ fontSize: '0.78rem', color: '#94a3b8', fontWeight: 600 }}>
-                10 Modelos A4 Declarativos
+                15 Modelos A4 Declarativos (5 Globais + 10 Clássicos)
               </span>
               {onOpenFullscreenGallery && (
                 <button

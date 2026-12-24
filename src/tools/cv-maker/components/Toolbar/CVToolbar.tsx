@@ -262,7 +262,7 @@ export const CVToolbar: React.FC<CVToolbarProps> = ({
               type="button"
               className="cv-btn-secondary"
               onClick={onOpenTemplateGallery}
-              title="Abrir Galeria Visual com 10 Modelos A4"
+              title="Abrir Galeria Visual com 15 Modelos A4 (5 Presets Globais + 10 Clássicos)"
               style={{
                 padding: '0.35rem 0.65rem',
                 fontSize: '0.78rem',

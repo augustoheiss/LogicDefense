@@ -201,7 +201,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
               </h2>
             </div>
             <p style={{ margin: '0.35rem 0 0 0', fontSize: '0.82rem', color: '#94a3b8' }}>
-              10 modelos arquitetados com proporções milimétricas para impressão e PDF A4 sem quebras indesejadas.
+              15 modelos arquitetados (5 Presets Editoriais Globais + 10 Clássicos) com proporções milimétricas para impressão e PDF A4 sem quebras indesejadas.
             </p>
           </div>
 
@@ -238,7 +238,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
             Filtrar:
           </span>
           {[
-            { id: 'all', label: 'Todos (10)', icon: '🌟' },
+            { id: 'all', label: `Todos (${blueprintsList.length})`, icon: '🌟' },
             { id: 'ats', label: 'ATS Clássicos & Clean', icon: '📄' },
             { id: 'sidebar', label: '2 Colunas / Sidebar', icon: '📑' },
             { id: 'hero', label: 'Hero Banner & Matriz', icon: '🖼️' },

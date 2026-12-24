@@ -381,7 +381,7 @@ export const CVStoreModal: React.FC<CVStoreModalProps> = ({
 
         {/* Free Tier Reminder Banner */}
         <div style={{ fontSize: '0.75rem', color: '#94a3b8', background: 'rgba(15, 23, 42, 0.6)', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #1e293b' }}>
-          💡 <strong>Camada 100% Gratuita e Local:</strong> A edição manual, importação de YAML/JSON, preview dos 10 modelos A4, auditoria ATS (&lt;5ms) e impressão em PDF continuam 100% gratuitos e ilimitados. A chave Pro (ou sua própria chave Gemini BYOK) é necessária apenas para a IA interna de geração concorrente.
+          💡 <strong>Camada 100% Gratuita e Local:</strong> A edição manual, importação de YAML/JSON, preview dos 15 modelos A4, auditoria ATS (&lt;5ms) e impressão em PDF continuam 100% gratuitos e ilimitados. A chave Pro (ou sua própria chave Gemini BYOK) é necessária apenas para a IA interna de geração concorrente.
         </div>
       </div>
     </div>
