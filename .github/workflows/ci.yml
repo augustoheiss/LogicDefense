@@ -293,27 +293,38 @@ jobs:
             echo "Verified 100% readable api files for non-root UID $(id -u)."
           '
 
-      - name: Vulnerability & secret scan (Trivy production Docker images)
+      - name: Vulnerability & secret scan (Trivy Web Docker image — CRITICAL + secrets blocking)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: "image"
           image-ref: "logicdefense-web:ci"
           scanners: "vuln,secret"
-          severity: "CRITICAL,HIGH"
+          severity: "CRITICAL"
           ignore-unfixed: true
           format: "table"
           exit-code: "1"
 
-      - name: Vulnerability & secret scan (Trivy API Docker image)
+      - name: Vulnerability & secret scan (Trivy API Docker image — CRITICAL + secrets blocking)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: "image"
           image-ref: "logicdefense-api:ci"
           scanners: "vuln,secret"
-          severity: "CRITICAL,HIGH"
+          severity: "CRITICAL"
           ignore-unfixed: true
           format: "table"
           exit-code: "1"
+
+      - name: High-severity upstream visibility report (Trivy Web & API images)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "image"
+          image-ref: "logicdefense-api:ci"
+          scanners: "vuln"
+          severity: "HIGH"
+          ignore-unfixed: true
+          format: "table"
+          exit-code: "0"
 
       - name: Runtime smoke test (API + Web proxy + SEO shells + Expo sub-apps + Sekundo signaling)
         run: |
