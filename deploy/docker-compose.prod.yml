@@ -1,0 +1,78 @@
+services:
+  logicdefense-api:
+    image: ${LOGICDEFENSE_API_IMAGE:-ghcr.io/augustoheiss/logicdefense-api:latest}
+    container_name: logicdefense-api
+    restart: unless-stopped
+    environment:
+      PORT: "8000"
+      PLAYWRIGHT_WARMUP_ON_STARTUP: "${PLAYWRIGHT_WARMUP_ON_STARTUP:-false}"
+      PLAYWRIGHT_IDLE_TTL_SECONDS: "${PLAYWRIGHT_IDLE_TTL_SECONDS:-300}"
+      MAX_CONCURRENT_PDF: "${MAX_CONCURRENT_PDF:-1}"
+      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-*}"
+      CV_FRONTEND_DIST_DIR: "/app/dist"
+      LICENSE_DB_PATH: "/app/data/license_storage.db"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:?Defina GEMINI_API_KEY em deploy/.env}"
+      CV_AI_MODEL: "${CV_AI_MODEL:-}"
+      COIN_AI_MODEL: "${COIN_AI_MODEL:-}"
+      TURSO_DATABASE_URL: "${TURSO_DATABASE_URL:?Defina TURSO_DATABASE_URL em deploy/.env}"
+      TURSO_AUTH_TOKEN: "${TURSO_AUTH_TOKEN:?Defina TURSO_AUTH_TOKEN em deploy/.env}"
+      STRIPE_WEBHOOK_SECRET: "${STRIPE_WEBHOOK_SECRET:-}"
+      REVENUECAT_WEBHOOK_SECRET: "${REVENUECAT_WEBHOOK_SECRET:-}"
+      RESEND_API_KEY: "${RESEND_API_KEY:-}"
+      FROM_EMAIL: "${FROM_EMAIL:-}"
+      GODMODE_SECRET_KEY: "${GODMODE_SECRET_KEY:-}"
+      GODMODE_OWNER_EMAIL: "${GODMODE_OWNER_EMAIL:-}"
+      SUPABASE_URL: "${SUPABASE_URL:-}"
+      SUPABASE_ANON_KEY: "${SUPABASE_ANON_KEY:-}"
+      SUPABASE_SERVICE_ROLE_KEY: "${SUPABASE_SERVICE_ROLE_KEY:-}"
+      CV_PDF_RATE_LIMIT_ANON: "${CV_PDF_RATE_LIMIT_ANON:-10}"
+      CV_PDF_RATE_LIMIT_AUTH: "${CV_PDF_RATE_LIMIT_AUTH:-60}"
+      CV_COMPARE_RATE_LIMIT_ANON: "${CV_COMPARE_RATE_LIMIT_ANON:-10}"
+      CV_COMPARE_RATE_LIMIT_AUTH: "${CV_COMPARE_RATE_LIMIT_AUTH:-60}"
+    volumes:
+      - logicdefense_api_data:/app/data
+    shm_size: "256m"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: 1536m
+    cpus: 1.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - logicdefense_net
+
+  logicdefense-web:
+    image: ${LOGICDEFENSE_WEB_IMAGE:-ghcr.io/augustoheiss/logicdefense-web:latest}
+    container_name: logicdefense-web
+    restart: unless-stopped
+    depends_on:
+      logicdefense-api:
+        condition: service_healthy
+    environment:
+      API_UPSTREAM: "logicdefense-api:8000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 192m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - logicdefense_net
+
+volumes:
+  logicdefense_api_data:
+
+networks:
+  logicdefense_net:

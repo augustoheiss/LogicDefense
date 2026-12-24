@@ -12,7 +12,9 @@ em documentos PDF vetoriais de alta fidelidade utilizando Chromium Headless com:
 import asyncio
 import ipaddress
 import logging
+import os
 import socket
+import time
 from urllib.parse import urlparse
 from typing import Callable, Optional, TYPE_CHECKING
 
@@ -112,12 +114,31 @@ def is_url_safe_for_headless(url: str) -> bool:
 class PlaywrightPDFService:
     """
     Gerenciador singleton loop-aware de Chromium Headless para geração vetorial determinística de PDFs.
+    Inclui controle configurável de concorrência (`MAX_CONCURRENT_PDF`) e encerramento automático
+    por ociosidade (`PLAYWRIGHT_IDLE_TTL_SECONDS`, padrão 300s; 0 desativa) para preservar RAM em VPS.
     """
     _playwright: Optional[Playwright] = None
     _browser: Optional[Browser] = None
     _lock: Optional[asyncio.Lock] = None
     _render_semaphore: Optional[asyncio.Semaphore] = None
     _loop: Optional[asyncio.AbstractEventLoop] = None
+    _last_used_at: float = 0.0
+    _active_renders: int = 0
+    _idle_reaper_task: Optional[asyncio.Task] = None
+
+    @classmethod
+    def _get_max_concurrent(cls) -> int:
+        try:
+            return max(1, int(os.getenv("MAX_CONCURRENT_PDF", "2")))
+        except ValueError:
+            return 2
+
+    @classmethod
+    def _get_idle_ttl_seconds(cls) -> float:
+        try:
+            return max(0.0, float(os.getenv("PLAYWRIGHT_IDLE_TTL_SECONDS", "300")))
+        except ValueError:
+            return 300.0
 
     @classmethod
     def _ensure_loop_primitives(cls) -> None:
@@ -126,9 +147,48 @@ class PlaywrightPDFService:
             # Novo event loop detectado (ex: testes sequenciais ou reload): reinicia primitivas com segurança
             cls._loop = running_loop
             cls._lock = asyncio.Lock()
-            cls._render_semaphore = asyncio.Semaphore(2)
+            cls._render_semaphore = asyncio.Semaphore(cls._get_max_concurrent())
             cls._browser = None
             cls._playwright = None
+            cls._active_renders = 0
+            cls._last_used_at = 0.0
+            cls._idle_reaper_task = None
+
+    @classmethod
+    def _touch_and_schedule_reaper(cls) -> None:
+        cls._last_used_at = time.monotonic()
+        ttl = cls._get_idle_ttl_seconds()
+        if ttl <= 0:
+            return
+        if cls._idle_reaper_task is None or cls._idle_reaper_task.done():
+            cls._idle_reaper_task = asyncio.create_task(cls._idle_reaper_loop())
+
+    @classmethod
+    async def _idle_reaper_loop(cls) -> None:
+        """Fecha o Chromium Headless automaticamente após janela de ociosidade sem renders ativos."""
+        try:
+            while True:
+                ttl = cls._get_idle_ttl_seconds()
+                if ttl <= 0:
+                    return
+                await asyncio.sleep(min(ttl, 30.0))
+                if cls._browser is None and cls._playwright is None:
+                    return
+                if cls._active_renders > 0:
+                    continue
+                idle_for = time.monotonic() - cls._last_used_at
+                if idle_for >= ttl:
+                    log.info(
+                        "[PlaywrightPDF] Ocioso há %.0fs (TTL=%.0fs). Encerrando Chromium para liberar RAM.",
+                        idle_for,
+                        ttl,
+                    )
+                    await cls.close(cancel_reaper=False)
+                    return
+        except asyncio.CancelledError:
+            return
+        except Exception as exc:
+            log.warning("[PlaywrightPDF] Erro no idle reaper: %s", exc)
 
     @classmethod
     def _get_lock(cls) -> asyncio.Lock:
@@ -210,6 +270,7 @@ class PlaywrightPDFService:
                     else:
                         raise launch_err
                 log.info("[PlaywrightPDF] Chromium Headless inicializado com sucesso.")
+            cls._touch_and_schedule_reaper()
             return cls._browser
 
     @classmethod
@@ -251,6 +312,8 @@ class PlaywrightPDFService:
             raise TimeoutError("Fila de renderização PDF temporariamente saturada. Tente novamente em instantes.")
 
         try:
+            cls._active_renders += 1
+            cls._touch_and_schedule_reaper()
             browser = await cls.get_browser()
             context = await browser.new_context(
                 viewport={"width": 1240, "height": 1754},
@@ -354,11 +417,16 @@ class PlaywrightPDFService:
                 import gc
                 gc.collect()
         finally:
+            cls._active_renders = max(0, cls._active_renders - 1)
+            cls._last_used_at = time.monotonic()
             sem.release()
 
     @classmethod
-    async def close(cls):
+    async def close(cls, cancel_reaper: bool = True):
         """Finaliza os processos do Chromium e Playwright."""
+        if cancel_reaper and cls._idle_reaper_task is not None and not cls._idle_reaper_task.done():
+            cls._idle_reaper_task.cancel()
+        cls._idle_reaper_task = None
         try:
             lock = cls._get_lock()
         except RuntimeError:

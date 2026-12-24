@@ -1,0 +1,32 @@
+# LogicDefense (Heiss-Lab) — Surgical Gitleaks Configuration
+# Extends built-in Gitleaks secret detection rules; allowlists ONLY ignored/build
+# directories and explicitly verified synthetic test fixtures.
+
+title = "LogicDefense Gitleaks Policy"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Exclude gitignored/build directories and verified synthetic CI/test fixtures"
+paths = [
+  '''(^|/)node_modules/''',
+  '''(^|/)dist/''',
+  '''(^|/)\.venv/''',
+  '''(^|/)venv/''',
+  '''(^|/)master-plan/''',
+  '''(^|/)docs/''',
+  '''(^|/)artifacts/''',
+  '''(^|/)test_artifacts''',
+  '''(^|/)public/laboratorio/''',
+  '''(^|/)public/pdfs/''',
+  '''(^|/)package-lock\.json$''',
+]
+regexTarget = "line"
+regexes = [
+  '''ci-(smoke|validate)-[a-z0-9-]+''',
+  '''am_sheet_live_synthetic_[a-zA-Z0-9_]+''',
+  '''(0123456789abcdef){4}''',
+  '''(abcdef0123456789){4}''',
+  '''<SUA_CHAVE_API>''',
+]
