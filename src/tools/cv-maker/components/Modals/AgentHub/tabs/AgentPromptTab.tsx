@@ -35,7 +35,7 @@ export const AgentPromptTab: React.FC<AgentPromptTabProps> = ({ currentKeyDispla
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
             <span style={{ fontSize: '1.3rem' }}>⚡</span>
             <strong style={{ fontSize: '1rem', color: '#f8fafc' }}>
-              Prompt Mestre do Agente (CV Maker 3.0 — One-Shot PDF)
+              Prompt Mestre do Agente (CV Maker 4.0 — Smart PDF &amp; Olhos Visuais)
             </strong>
             <span
               style={{
@@ -47,14 +47,15 @@ export const AgentPromptTab: React.FC<AgentPromptTabProps> = ({ currentKeyDispla
                 borderRadius: '4px',
               }}
             >
-              API v3 • ATS &lt; 5ms • MCP
+              API v4 • 0 Type3 • 12 Tools MCP
             </span>
           </div>
           <p style={{ margin: 0, fontSize: '0.82rem', color: '#94a3b8', lineHeight: 1.4 }}>
             Copie com 1 clique e cole no <strong>Cursor</strong>, <strong>Claude Code</strong>,{' '}
-            <strong>Antigravity</strong>, <strong>ChatGPT</strong> ou <strong>n8n</strong>. O agente adapta o YAML para
-            a vaga sem fabricar fatos, audita o score ATS em <code>/api/v1/cv/ats-audit</code> (&lt; 5ms, 0 tokens) e
-            gera o PDF vetorial Tagged direto via <code>POST /api/v1/cv/pdf</code> (ou pacote ZIP / MCP local).
+            <strong>Antigravity</strong>, <strong>ChatGPT</strong> ou <strong>n8n</strong>. O agente inspeciona PDFs
+            existentes, aplica patches cirúrgicos com Fact Gate, audita ATS (&lt; 5ms), escolhe entre os{' '}
+            <strong>5 presets globais</strong> (0 Type3), gera <strong>Smart Hybrid PDFs</strong> editáveis e valida o
+            layout visualmente — além de compilar Briefs, RFCs e Propostas em <code>/api/v1/documents/pdf</code>.
           </p>
         </div>
 

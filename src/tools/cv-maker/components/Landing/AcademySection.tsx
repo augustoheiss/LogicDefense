@@ -62,7 +62,7 @@ export const AcademySection: React.FC<AcademySectionProps> = ({ onOpenCertificat
             <code>Largura = 210mm (~794px a 96 DPI) | Altura = 297mm (~1123px a 96 DPI)</code>.
           </p>
           <p>
-            No <strong>CV Maker 3.0</strong>, a gente trata a folha A4 exatamente como os engenheiros da NASA tratam o compartimento de carga de um foguete: <strong>cada milímetro é orçado matematicamente</strong>. Se uma coluna precisa caber em 1123 pixels, nenhum elemento pode transbordar sem que o sistema recalcule as proporções.
+            No <strong>CV Maker 4.0</strong>, a gente trata a folha A4 exatamente como os engenheiros da NASA tratam o compartimento de carga de um foguete: <strong>cada milímetro é orçado matematicamente</strong>. Se uma coluna precisa caber em 1123 pixels, nenhum elemento pode transbordar sem que o sistema recalcule as proporções.
           </p>
         </div>
       )
@@ -176,7 +176,7 @@ export const AcademySection: React.FC<AcademySectionProps> = ({ onOpenCertificat
             Já tentou pedir para o ChatGPT ou Claude: <em>"Escreva um currículo para mim"</em>? O resultado é sempre o mesmo: um texto genérico, sem graça, cheio de frases clichês como <em>"profissional proativo orientado a resultados"</em> e, pior de tudo, com números inventados da cabeça da IA.
           </p>
           <p>
-            No CV Maker 3.0, nós mudamos as regras do jogo usando uma <strong>Skill Especializada Agent-Native</strong> (<code>cv-maker-api</code>) e o servidor MCP <code>@heisslab/cv-maker-mcp</code>. Em vez de um prompt vago, a gente comanda uma equipe de <strong>5 personas simultâneas</strong> minerando o mesmo histórico profissional:
+            No CV Maker 4.0, nós mudamos as regras do jogo usando a <strong>Skill Portável Agent-Native</strong> (<code>heisslab-pdf-studio/SKILL.md</code>) e o servidor MCP <code>@heisslab/cv-maker-mcp</code> (12 tools). Em vez de um prompt vago, a gente comanda uma equipe de <strong>5 personas simultâneas</strong> minerando o mesmo histórico profissional:
           </p>
           <ul>
             <li>👔 <strong>O Executivo:</strong> Só fala a língua do dinheiro, ROI, faturamento e métricas financeiras no padrão Google/IBM (X-Y-Z).</li>
@@ -204,7 +204,7 @@ export const AcademySection: React.FC<AcademySectionProps> = ({ onOpenCertificat
             Para fechar a nossa rodada no bar com chave de ouro: a tecnologia só tem valor real quando respeita a dignidade, a privacidade e a verdade de quem a utiliza.
           </p>
           <p>
-            No desenvolvimento do CV Maker 3.0, seguimos três princípios sagrados de <strong>Governança por Design</strong>:
+            No desenvolvimento do CV Maker 4.0, seguimos três princípios sagrados de <strong>Governança por Design</strong>:
           </p>
           <ol>
             <li>
@@ -288,7 +288,7 @@ export const AcademySection: React.FC<AcademySectionProps> = ({ onOpenCertificat
             <strong>A Engenharia da Sonda Ativa (Wakeup Probe):</strong>
           </p>
           <p>
-            No CV Maker 3.0, nós transformamos o Cold Boot em uma conversa transparente e em tempo real com o usuário:
+            No CV Maker 4.0, nós transformamos o Cold Boot em uma conversa transparente e em tempo real com o usuário:
           </p>
           <ul>
             <li>
@@ -313,36 +313,36 @@ export const AcademySection: React.FC<AcademySectionProps> = ({ onOpenCertificat
       id: 'modulo_9',
       number: 9,
       tag: 'Agent-Native & Automação',
-      title: '🤖 A Rota Secreta dos Agentes: API Pública v3 One-Shot (YAML → PDF), ATS < 5ms & MCP',
+      title: '🤖 A Rota Secreta dos Agentes: API Pública v4 (Smart Hybrid PDF, 0 Type3, Visual Linter & MCP)',
       body: (
         <div>
           <p>
-            Imagine a seguinte cena: é 3 horas da manhã. O seu Agente de IA autônomo (seja ele no Claude Code, Cursor, Antigravity ou um script Python rodando no seu terminal) acabou de minerar seu histórico, adaptou seu currículo para uma vaga dos sonhos e agora quer auditar o score ATS e compilar o PDF final sem que você precise sequer abrir o navegador.
+            Imagine a seguinte cena: é 3 horas da manhã. O seu Agente de IA autônomo (seja ele no Claude Code, Cursor, Antigravity ou um script Python rodando no seu terminal) acabou de ler seu PDF antigo, aplicou um patch cirúrgico validado pelo Fact Gate, auditou o score ATS e compilou o Smart PDF final sem que você precise abrir o navegador.
           </p>
           <p>
-            É aqui que brilha a filosofia <strong>100% Agent-Native v3</strong> do ecossistema HeissLab:
+            É aqui que brilha a filosofia <strong>100% Agent-Native v4</strong> do ecossistema HeissLab:
           </p>
           <div className="cv-lesson-callout">
-            <strong>Endpoints Públicos v3 (Stateless &amp; Isolados):</strong>
+            <strong>Endpoints Públicos v4 (Stateless, 0 Type3 &amp; Editáveis Lossless):</strong>
             <br />
-            Disponibilizamos <code>POST /api/v1/cv/pdf</code> (One-Shot <strong>YAML → PDF</strong> sem exigir HTML), <code>POST /api/v1/cv/ats-audit</code> (auditoria determinística em &lt; 5ms, 0 tokens) e <code>POST /api/v1/cv/export-pdf-headless</code> (HTML snapshot endurecido com JS desligado e guarda SSRF). Cada compilação roda em contexto Chromium efêmero e 100% isolado da rede.
+            Disponibilizamos <code>POST /api/v1/cv/pdf</code> (5 presets globais + 10 clássicos com Smart Hybrid PDF em <code>/EmbeddedFiles</code>), <code>/pdf/inspect</code> (extrai YAML lossless ou importa PDFs Word/Canva), <code>/pdf/audit-visual</code> (PyMuPDF Visual Linter + PNGs), <code>/patch</code>, <code>/pdf/compare</code> (Contact Sheet 2×2) e <code>POST /api/v1/documents/pdf</code> para Briefs, RFCs e Propostas.
           </div>
           <p>
-            <strong>Superpoder Oculto: Tagged PDF (PDF/UA-1 para Máxima Pontuação ATS)</strong>
+            <strong>Superpoder Oculto: Static TrueType (0 Type3) + Tagged PDF (PDF/UA-1)</strong>
           </p>
           <p>
-            Sabe por que muitos currículos bonitos são rejeitados pelas plataformas de RH (como Gupy, Greenhouse e Workday)? Porque muitos geradores de PDF transformam blocos de texto em curvas ou imagens achatadas. O robô leitor do RH tenta ler e só encontra hieróglifos!
+            Sabe por que muitos currículos bonitos são rejeitados pelas plataformas de RH (como Gupy, Greenhouse e Workday)? Porque muitos geradores de PDF transformam fontes variáveis em dezenas de fontes <code>Type3</code> ou imagens achatadas. O robô leitor do RH tenta ler e encontra hieróglifos!
           </p>
           <p>
-            No nosso motor headless v3, o Chromium compila com <code>tagged: true</code> e o próprio bundle React (<code>/__cv_print</code>) em modo offline, inserindo árvores semânticas completas de acessibilidade (PDF/UA-1) e retornando headers de diagnóstico (<code>X-CV-ATS-Score</code>, <code>X-CV-Render-Engine</code>, <code>X-CV-Fonts-Loaded</code>).
+            No nosso motor v4, 31/31 fontes WOFF2 são instâncias estáticas puras (<strong>0 fontes Type3</strong>, arquivos ~55 KB), o Chromium compila com <code>tagged: true</code> em modo offline (<code>/__cv_print</code>) e o PyMuPDF devolve headers verificados (<code>X-CV-Visual-Score</code>, <code>X-CV-Type3-Fonts</code>, <code>X-CV-ATS-Score</code>, <code>X-CV-Smart-Embedded</code>).
           </p>
           <p>
-            Exemplo One-Shot com uma única chamada no terminal (ou nativo via <code>@heisslab/cv-maker-mcp</code>):
+            Exemplo One-Shot com uma única chamada no terminal (ou nativo via <code>@heisslab/cv-maker-mcp</code> — 12 tools):
           </p>
           <pre style={{ background: '#020617', padding: '0.65rem', borderRadius: '6px', color: '#38bdf8', fontSize: '0.78rem', overflowX: 'auto' }}>
 {`curl -X POST "https://heisslab.com.br/api/v1/cv/pdf" \\
   -H "Content-Type: application/json" \\
-  -d '{"yaml": "basics:\\n  name: Alexandre Silva\\n  label: Staff Architect", "layout": "linear", "theme": "executive", "page_format": "a4"}' \\
+  -d '{"yaml": "basics:\\n  name: Alexandre Silva\\n  label: Staff Architect", "layout": "jakes_tech", "theme": "slate_ink", "page_format": "a4", "embed_source": true}' \\
   --output meu_curriculo.pdf`}
           </pre>
         </div>

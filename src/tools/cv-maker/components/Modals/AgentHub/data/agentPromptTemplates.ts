@@ -1,5 +1,5 @@
 /**
- * Template mestre do prompt Nível 3 (CV Maker 3.0) que o usuário copia para colar em agentes autônomos
+ * Template mestre do prompt Nível 3 (CV Maker 4.0) que o usuário copia para colar em agentes autônomos
  * (Cursor, Claude Code, Antigravity, ChatGPT, n8n).
  */
 export function getMasterAgentPromptText(currentKeyDisplay: string): string {

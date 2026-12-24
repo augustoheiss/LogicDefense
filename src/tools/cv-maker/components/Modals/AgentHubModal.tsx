@@ -116,7 +116,7 @@ export const AgentHubModal: React.FC<AgentHubModalProps> = ({
                 Hub do Agente de IA, Engenharia de Prompts & Open API
               </h3>
               <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.8rem', color: '#94a3b8' }}>
-                Conecte seus agentes autônomos (Cursor, Claude, Antigravity, ChatGPT, n8n, MCP) ao motor público CV Maker 3.0 — One-Shot YAML → PDF e Auditoria ATS &lt; 5ms.
+                Conecte seus agentes autônomos (Cursor, Claude, Antigravity, ChatGPT, n8n, MCP) ao motor público CV Maker 4.0 — 5 Presets Globais (0 Type3), Smart Hybrid PDF, Visual Linter e Documentos Universais.
               </p>
             </div>
           </div>
@@ -269,7 +269,7 @@ export const AgentHubModal: React.FC<AgentHubModalProps> = ({
           }}
         >
           <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
-            LogicDefense CV Maker 3.0 • 100% Agent-Native • API Pública v3 (YAML → PDF), ATS &lt; 5ms &amp; MCP
+            LogicDefense CV Maker 4.0 &amp; Universal PDF Studio • 0 Type3 • Smart Hybrid PDF • MCP 12 Tools
           </span>
           <button type="button" className="cv-btn-secondary" onClick={onClose}>
             Fechar

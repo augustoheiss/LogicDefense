@@ -27,37 +27,43 @@ export const OpenApiTab: React.FC<OpenApiTabProps> = ({ currentKeyDisplay }) => 
         }}
       >
         <strong style={{ color: '#34d399', fontSize: '0.9rem' }}>
-          🚀 Arquitetura 100% Agent-Native v3 (Zero Chave de LLM para PDF &amp; ATS):
+          🚀 Arquitetura 100% Agent-Native v4 (Smart Hybrid PDF, 0 Type3 &amp; Olhos Visuais):
         </strong>
         <p style={{ margin: '0.35rem 0 0 0', color: '#94a3b8', lineHeight: 1.5 }}>
           Qualquer pessoa ou agente (Claude Code, Antigravity, Cursor, ChatGPT, n8n) pode usar a API pública sob{' '}
           <code>https://heisslab.com.br</code> <strong>sem criar conta no Google Cloud nem cartão de crédito</strong>:
-          seu agente gera o YAML no seu ambiente e a API entrega PDF vetorial Tagged (<code>PDF/UA-1</code>), auditoria
-          ATS (&lt; 5ms, 0 tokens) e pacotes ZIP. Descoberta automática em <code>/.well-known/agent.json</code> e{' '}
-          <code>/api/v1/openapi.json</code>, além do servidor local <code>@heisslab/cv-maker-mcp</code> e handoff visual{' '}
-          <code>/cv-maker#import=&lt;base64url&gt;</code>:
+          compilação editorial em <strong>5 presets globais</strong> (+ 10 clássicos, 8 temas, <strong>0 fontes Type3</strong>),
+          Smart Hybrid PDF editável lossless (<code>/EmbeddedFiles</code>), PyMuPDF Visual Quality Linter com PNGs e Motor
+          Universal de Documentos. Descoberta em <code>/skills/heisslab-pdf-studio/SKILL.md</code>,{' '}
+          <code>/.well-known/agent.json</code> e <code>/api/v1/openapi.json</code> + MCP <code>@heisslab/cv-maker-mcp</code> (12 tools):
         </p>
         <ul style={{ margin: '0.4rem 0 0 1.2rem', padding: 0, lineHeight: 1.6 }}>
           <li>
-            <strong>POST /api/v1/cv/pdf</strong>: 👑 <strong>One-Shot YAML → PDF Vetorial A4/Letter</strong> — envie apenas o YAML e receba o PDF Tagged (ATS-compliant) pronto em 1 chamada, sem precisar gerar HTML!
+            <strong>POST /api/v1/cv/pdf</strong>: 👑 <strong>One-Shot YAML → Smart Hybrid PDF (0 Type3, PDF/UA-1)</strong> — escolha entre 15 layouts (<code>jakes_tech</code>, <code>harvard_classic</code>, <code>swiss_editorial</code>, <code>executive_board</code>, <code>modern_duo_ats</code>...) e receba PDF ou <code>json_bundle</code> com PNGs + telemetria visual.
           </li>
           <li>
-            <strong>POST /api/v1/cv/ats-audit</strong>: 🎯 Auditoria ATS determinística (&lt; 5ms, 0 tokens) retornando score, keywords matched/missing e análise Google X-Y-Z por bullet.
+            <strong>POST /api/v1/cv/pdf/inspect</strong> &amp; <strong>/inspect-upload</strong>: 🔁 Extrai YAML + design tokens lossless de Smart PDFs ou importa PDFs externos (Word/Canva/LinkedIn).
           </li>
           <li>
-            <strong>POST /api/v1/cv/compile</strong>: Valida e empacota as 6 versões (5 arquétipos + 6ª Master) em JSON ou arquivo ZIP oficial (.yaml).
+            <strong>POST /api/v1/cv/pdf/audit-visual</strong>: 👁️ PyMuPDF Visual Quality Linter (&quot;olhos do agente&quot;) — páginas, preenchimento %, menor fonte pt, margem mm, <code>Type3</code>, ordem ATS e PNGs.
           </li>
           <li>
-            <strong>POST /api/v1/cv/synthesize</strong>: Nível 2 — Síntese Master Oficial automática via Licença Pro ou BYOK (<code>X-Gemini-API-Key</code>).
+            <strong>POST /api/v1/cv/patch</strong>: ✂️ Edição cirúrgica semântica (<code>/work/[name=&apos;Empresa&apos;]/highlights/0</code>, <code>/design/colorAccent</code>) em YAML ou Smart PDF com Fact Gate anti-alucinação.
           </li>
           <li>
-            <strong>POST /api/v1/cv/render</strong>: Valida, empacota ou renderiza 1 YAML (formatos <code>yaml</code>, <code>json</code>, <code>zip</code> ou <code>pdf</code>).
+            <strong>POST /api/v1/cv/pdf/compare</strong>: 🖼️ Contact Sheet A/B 2×2 PNG comparando até 4 presets globais com ranking Visual &amp; ATS.
           </li>
           <li>
-            <strong>GET /api/v1/cv/layouts</strong>, <strong>/themes</strong> e <strong>/prompts</strong>: Catálogos abertos dos 10 layouts A4, 5 temas e System Prompts.
+            <strong>POST /api/v1/documents/pdf</strong>: 📑 Motor Universal de Documentos (<code>executive_brief</code>, <code>tech_rfc</code>, <code>commercial_proposal</code>) em Smart PDF vetorial.
           </li>
           <li>
-            <strong>POST /api/v1/cv/export-pdf-headless</strong>: Compilação direta HTML Snapshot → PDF Vetorial endurecida (sem JS, guarda SSRF e rate-limit).
+            <strong>POST /api/v1/cv/ats-audit</strong>: 🎯 Auditoria ATS determinística (&lt; 5ms, 0 tokens, fórmula Google X-Y-Z).
+          </li>
+          <li>
+            <strong>POST /api/v1/cv/compile</strong>, <strong>/render</strong>, <strong>/synthesize</strong>, <strong>/tailor</strong> &amp; <strong>/export-pdf-headless</strong>: Empacotamento ZIP, síntese multi-agente (Pro/BYOK) e exportação HTML endurecida.
+          </li>
+          <li>
+            <strong>GET /api/v1/cv/layouts</strong>, <strong>/themes</strong>, <strong>/prompts</strong> &amp; <strong>/api/v1/documents/presets</strong>: Catálogos abertos (15 layouts, 8 temas, System Prompts e 3 presets universais).
           </li>
         </ul>
       </div>
@@ -115,10 +121,11 @@ export const OpenApiTab: React.FC<OpenApiTabProps> = ({ currentKeyDisplay }) => 
   -H "Authorization: Bearer ${currentKeyDisplay}" \\
   -d '{
     "yaml": "basics:\\n  name: Alexandre Silva\\n  label: Staff Software Architect\\nwork:\\n  - name: Tech Corp\\n    position: Staff Engineer\\n    startDate: 2022-01",
-    "layout": "linear",
-    "theme": "executive",
+    "layout": "jakes_tech",
+    "theme": "slate_ink",
     "page_format": "a4",
     "auto_fit_single_page": true,
+    "embed_source": true,
     "filename": "curriculo_vaga.pdf"
   }' \\
   --output "curriculo_vaga.pdf"`}

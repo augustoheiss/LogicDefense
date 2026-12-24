@@ -132,8 +132,8 @@ export const AgentAndAcademyLandingPage: React.FC<AgentAndAcademyLandingPageProp
         <div className="cv-landing-brand" onClick={onReturnToEditor} title="Voltar ao Editor de Currículo">
           <span className="cv-landing-brand-logo">⚡</span>
           <div>
-            <h1 className="cv-landing-brand-title">LogicDefense • CV Maker 3.0</h1>
-            <p className="cv-landing-brand-subtitle">Hub Autônomo (API v3 + MCP), Galeria & Academia de Engenharia</p>
+            <h1 className="cv-landing-brand-title">LogicDefense • CV Maker 4.0</h1>
+            <p className="cv-landing-brand-subtitle">Universal PDF Studio (API v4 + MCP 12 Tools), Galeria &amp; Academia</p>
           </div>
         </div>
 
@@ -159,7 +159,7 @@ export const AgentAndAcademyLandingPage: React.FC<AgentAndAcademyLandingPageProp
         </h2>
 
         <p className="cv-landing-hero-desc">
-          Bem-vindo à central expandida do CV Maker 3.0. Acesse a Academia de Engenharia, conecte seus agentes à API Pública v3 One-Shot (<code>YAML → PDF</code> + Auditoria ATS &lt; 5ms) e ao servidor MCP <code>@heisslab/cv-maker-mcp</code>, emita seu certificado ou escolha entre 10 modelos A4 milimetricamente orçados.
+          Bem-vindo à central expandida do CV Maker 4.0 &amp; Universal PDF Studio. Acesse a Academia de Engenharia, conecte seus agentes à API Pública v4 (<strong>5 Presets Globais</strong>, <strong>0 Type3</strong>, Smart Hybrid PDFs editáveis, Visual Linter + Documentos Universais) e ao servidor MCP <code>@heisslab/cv-maker-mcp</code> (12 tools), ou escolha entre 15 modelos A4 milimetricamente orçados.
         </p>
 
         {/* ── Navegação por Abas Principais ── */}
@@ -223,7 +223,7 @@ export const AgentAndAcademyLandingPage: React.FC<AgentAndAcademyLandingPageProp
                   🤖 Central de Prompts & Integração de API
                 </h3>
                 <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.82rem', color: '#94a3b8' }}>
-                  Copie o prompt CV Maker 3.0, use <code>POST /api/v1/cv/pdf</code> e <code>/ats-audit</code> sem cartão, configure o MCP local ou gere chaves efêmeras.
+                  Copie o prompt CV Maker 4.0, use <code>POST /api/v1/cv/pdf</code>, <code>/pdf/inspect</code>, <code>/patch</code>, <code>/pdf/compare</code> e <code>/api/v1/documents/pdf</code> sem cartão, configure o MCP (12 tools) ou gere chaves efêmeras.
                 </p>
               </div>
 
