@@ -1,43 +1,55 @@
 /**
  * RealDOMSpatialBudgeter.ts
  *
- * Motor de bissecção espacial contínua no DOM Real para páginas físicas A4.
- * Executa uma busca binária estritamente delimitada de O(log2(1/epsilon)) <= 10 passos
- * em um sandbox offscreen isolado (contain: layout style size !important).
+ * Motor de bissecção espacial contínua no DOM Real para páginas físicas A4/Letter.
+ * Executa busca binária estritamente delimitada de O(log2(1/epsilon)) <= 10 passos
+ * em sandbox offscreen isolado (contain: layout style size !important).
  *
- * Garante que o documento caiba matematicamente em 1 página A4 (1122.52px - epsilon)
- * sem causar layout thrashing na thread principal do usuário.
+ * Correção v4:
+ * - Emite `--cv-font-scale` como escalar SEM UNIDADE (ex: `0.8650`, piso legível >= 9.2pt),
+ *   eliminando o bug IACVT (`px * rem` ilegal no CSS `calc()`).
+ * - Aplica variáveis diretamente no `.cv-root` interno (além do wrapper) para que
+ *   styles inline do React nunca sombreiem a densidade convergida.
+ * - Calcula `excessHeightMm` acionável quando o conteúdo excede o piso legível de 1 página.
  */
 
 export interface BudgetConfig {
   pageHeightPx: number   // 1122.52px para A4 a 96 DPI
-  marginTopPx: number    // Margem física superior
-  marginBottomPx: number // Margem física inferior
-  epsilonPx: number      // Buffer de derivação subpixel (padrão: 3.5px)
-  maxIterations: number  // Limite estrito (padrão: 10, convergência em ~12ms)
+  marginTopPx: number    // Margem física superior já reservada
+  marginBottomPx: number // Margem física inferior já reservada
+  epsilonPx: number      // Buffer subpixel LayoutNG (padrão: 4px)
+  maxIterations: number  // Limite estrito (padrão: 10)
   enablePruning: boolean // Poda graciosa de itens com data-fit-priority="low"
+  minFontScale: number   // Piso tipográfico legível (padrão: 0.84 -> ~9.2pt)
+  maxFontScale: number   // Teto tipográfico (padrão: 1.04)
 }
 
 export interface BudgeterResult {
-  optimalT: number        // Escalar ótimo entre 0.0 (máxima densidade) e 1.0 (relaxado)
+  optimalT: number        // Escalar ótimo em [0.0, 1.0]
+  appliedFontScale: number // Multiplicador unitless real aplicado em --cv-font-scale
   converged: boolean      // true se coube dentro do orçamento de altura
   iterationsUsed: number  // Número de passos executados
   finalHeightPx: number   // Altura final medida em pixels
-  prunedCount: number     // Número de elementos secundários ocultados por poda
+  excessHeightMm: number  // Excesso em mm (> 0 quando não converge no piso legível)
+  prunedCount: number     // Elementos secundários ocultados por poda
 }
+
+const PX_PER_MM = 96 / 25.4
 
 export class RealDOMSpatialBudgeter {
   private static readonly DEFAULT_CONFIG: BudgetConfig = {
     pageHeightPx: 1122.52,
     marginTopPx: 0,
     marginBottomPx: 0,
-    epsilonPx: 3.5,
+    epsilonPx: 4.0,
     maxIterations: 10,
     enablePruning: true,
+    minFontScale: 0.84,
+    maxFontScale: 1.02,
   }
 
   /**
-   * Encontra o escalar ótimo t em [0, 1] e aplica as variáveis CSS ideais no elemento original.
+   * Encontra o escalar ótimo t em [0, 1] e aplica as variáveis CSS ideais no documento real.
    */
   public static async fitToBudget(
     sourceElement: HTMLElement,
@@ -50,125 +62,147 @@ export class RealDOMSpatialBudgeter {
     const cfg: BudgetConfig = {
       ...this.DEFAULT_CONFIG,
       pageHeightPx: dynamicHeight,
-      ...config
+      ...config,
     }
     const hBudget = cfg.pageHeightPx - cfg.marginTopPx - cfg.marginBottomPx - cfg.epsilonPx
 
-    // 1. Criar sandbox offscreen isolado para evitar qualquer repaints ou layout thrashing
     const sandbox = document.createElement('div')
     sandbox.style.cssText = `
       contain: layout style size !important;
       position: fixed !important;
       top: -10000px !important;
       left: -10000px !important;
-      width: ${dynamicWidth}px !important; /* Largura física sincronizada com o formato ativo */
+      width: ${dynamicWidth}px !important;
       visibility: hidden !important;
       pointer-events: none !important;
       z-index: -9999 !important;
     `
 
-
     const clone = sourceElement.cloneNode(true) as HTMLElement
-    // Remove artefatos interativos do clone para medir apenas o conteúdo real de impressão
-    const interactiveElements = clone.querySelectorAll(
-      '[data-cv-interactive="true"], button, .cv-no-print, .no-print'
-    )
-    interactiveElements.forEach((el) => el.remove())
+    clone.querySelectorAll('[data-cv-interactive="true"], button, .cv-no-print, .no-print').forEach((el) => el.remove())
 
     sandbox.appendChild(clone)
     document.body.appendChild(sandbox)
 
-    const applyScalar = (targetEl: HTMLElement, t: number) => {
-      // Interpolação linear nos domínios contínuos de densidade
-      const font = 0.82 + t * (1.0 - 0.82)
-      const gap = 4 + t * (10 - 4)
-      const padding = 6 + t * (14 - 6)
-      const lh = 1.22 + t * (1.40 - 1.22)
+    const resolveTargets = (rootEl: HTMLElement): HTMLElement[] => {
+      const targets: HTMLElement[] = [rootEl]
+      const innerRoots = rootEl.querySelectorAll<HTMLElement>('.cv-root, .cv-editorial-sheet, .cv-page-a4')
+      innerRoots.forEach((el) => targets.push(el))
+      return targets
+    }
 
-      targetEl.style.setProperty('--cv-font-scale', `${font.toFixed(4)}rem`)
-      targetEl.style.setProperty('--cv-gap-scale', `${gap.toFixed(2)}px`)
-      targetEl.style.setProperty('--cv-padding-scale', `${padding.toFixed(2)}px`)
-      targetEl.style.setProperty('--cv-line-height', `${lh.toFixed(3)}`)
+    const applyScalar = (rootEl: HTMLElement, t: number): number => {
+      const clamped = Math.max(0, Math.min(1, t))
+      const fontScale = cfg.minFontScale + clamped * (cfg.maxFontScale - cfg.minFontScale)
+      const lineHeight = 1.24 + clamped * (1.44 - 1.24)
+      const sectionGapMm = 2.4 + clamped * (5.2 - 2.4)
+      const itemGapMm = 1.4 + clamped * (3.2 - 1.4)
+      const padYMm = 11.5 + clamped * (15.5 - 11.5)
+      const padXMm = 12.5 + clamped * (16.0 - 12.5)
+
+      for (const targetEl of resolveTargets(rootEl)) {
+        targetEl.style.setProperty('--cv-font-scale', fontScale.toFixed(4))
+        targetEl.style.setProperty('--cv-line-height', lineHeight.toFixed(3))
+        targetEl.style.setProperty('--cv-section-gap', `${sectionGapMm.toFixed(2)}mm`)
+        targetEl.style.setProperty('--cv-item-gap', `${itemGapMm.toFixed(2)}mm`)
+        targetEl.style.setProperty('--cv-page-pad-y', `${padYMm.toFixed(2)}mm`)
+        targetEl.style.setProperty('--cv-page-pad-x', `${padXMm.toFixed(2)}mm`)
+      }
+      return fontScale
+    }
+
+    const measureContentHeight = (rootEl: HTMLElement): number => {
+      const sheet = rootEl.querySelector<HTMLElement>('.cv-editorial-sheet, .cv-card')
+      if (sheet) {
+        return Math.max(sheet.scrollHeight, sheet.getBoundingClientRect().height)
+      }
+      return rootEl.scrollHeight
     }
 
     let low = 0.0
     let high = 1.0
-    let optimalT = 1.0
+    let optimalT = 0.0
+    let foundFit = false
     let iterationsUsed = 0
     let prunedCount = 0
 
-    // Checagem Rápida: cabe no modo totalmente relaxado (t = 1)?
-    applyScalar(clone, 1.0)
-    if (clone.scrollHeight <= hBudget) {
+    // 1. Checagem rápida no modo relaxado (t = 1.0)
+    let appliedScale = applyScalar(clone, 1.0)
+    const relaxedH = measureContentHeight(clone)
+    if (relaxedH <= hBudget) {
       document.body.removeChild(sandbox)
-      applyScalar(sourceElement, 1.0)
+      appliedScale = applyScalar(sourceElement, 1.0)
       return {
         optimalT: 1.0,
+        appliedFontScale: Number(appliedScale.toFixed(4)),
         converged: true,
         iterationsUsed: 1,
-        finalHeightPx: clone.scrollHeight,
+        finalHeightPx: Math.round(relaxedH),
+        excessHeightMm: 0,
         prunedCount: 0,
       }
     }
 
-    // Busca Binária (Bissecção) estritamente limitada por maxIterations
+    // 2. Busca Binária (Bissecção) estritamente limitada
     for (let i = 0; i < cfg.maxIterations; i++) {
       iterationsUsed++
       const mid = (low + high) / 2
       applyScalar(clone, mid)
-      const currentH = clone.scrollHeight
+      const currentH = measureContentHeight(clone)
 
       if (currentH <= hBudget) {
         optimalT = mid
-        low = mid // Tenta relaxar um pouco mais para melhor legibilidade
+        foundFit = true
+        low = mid
       } else {
-        high = mid // Aperta mais a densidade
+        high = mid
       }
     }
 
-    // Se mesmo no limite de densidade máxima (t = 0) ainda ultrapassar:
-    applyScalar(clone, optimalT)
-    let converged = clone.scrollHeight <= hBudget
-
-    if (!converged && cfg.enablePruning) {
-      prunedCount = this.pruneLowPriorityContent(clone, hBudget)
-      converged = clone.scrollHeight <= hBudget
+    if (!foundFit) {
+      optimalT = 0.0
     }
 
-    const finalHeightPx = clone.scrollHeight
+    appliedScale = applyScalar(clone, optimalT)
+    let finalH = measureContentHeight(clone)
+    let converged = finalH <= hBudget
 
-    // Desmonta o sandbox
+    if (!converged && cfg.enablePruning) {
+      prunedCount = this.pruneLowPriorityContent(clone, hBudget, measureContentHeight)
+      finalH = measureContentHeight(clone)
+      converged = finalH <= hBudget
+    }
+
+    const excessPx = Math.max(0, finalH - hBudget)
+    const excessHeightMm = Number((excessPx / PX_PER_MM).toFixed(1))
+
     document.body.removeChild(sandbox)
 
-    // Aplica o escalar vencedor diretamente no elemento original
-    applyScalar(sourceElement, optimalT)
-
-    // Se houve poda no clone, replica no elemento original
+    appliedScale = applyScalar(sourceElement, optimalT)
     if (prunedCount > 0 && cfg.enablePruning) {
-      this.pruneLowPriorityContent(sourceElement, hBudget)
+      this.pruneLowPriorityContent(sourceElement, hBudget, measureContentHeight)
     }
 
     return {
-      optimalT,
+      optimalT: Number(optimalT.toFixed(4)),
+      appliedFontScale: Number(appliedScale.toFixed(4)),
       converged,
       iterationsUsed,
-      finalHeightPx,
+      finalHeightPx: Math.round(finalH),
+      excessHeightMm,
       prunedCount,
     }
   }
 
-  /**
-   * Poda progressiva de elementos marcados com data-fit-priority="low"
-   * (ex: cursos secundários, interesses extensos) até caber no orçamento.
-   */
-  private static pruneLowPriorityContent(root: HTMLElement, hBudget: number): number {
-    const prunables = Array.from(
-      root.querySelectorAll('[data-fit-priority="low"]')
-    ) as HTMLElement[]
-
+  private static pruneLowPriorityContent(
+    root: HTMLElement,
+    hBudget: number,
+    measure: (el: HTMLElement) => number
+  ): number {
+    const prunables = Array.from(root.querySelectorAll<HTMLElement>('[data-fit-priority="low"]'))
     let pruned = 0
     for (const el of prunables) {
-      if (root.scrollHeight <= hBudget) break
+      if (measure(root) <= hBudget) break
       el.style.display = 'none'
       pruned++
     }

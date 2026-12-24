@@ -42,7 +42,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["Content-Disposition", "X-CV-Page-Count", "X-CV-Fit-Scale", "X-CV-ATS-Score", "X-CV-Render-Ms", "Retry-After"],
+    expose_headers=["Content-Disposition", "X-CV-Page-Count", "X-CV-Fit-Scale", "X-CV-ATS-Score", "X-CV-Visual-Score", "X-CV-Type3-Fonts", "X-CV-Smart-Embedded", "X-CV-Render-Engine", "X-CV-Fonts-Loaded", "X-CV-Render-Ms", "Retry-After"],
 )
 
 # ── Roteadores do Ecossistema ────────────────────────────────────────────────
@@ -56,9 +56,11 @@ app.include_router(public_api_router)
 app.include_router(coin_ai_router)
 app.include_router(coin_bulk_router)
 
-# 2. CV Maker 2.0 Engine
+# 2. CV Maker 4.0 & Universal Document PDF Engine
 from routers.cv_router import router as cv_router
+from routers.documents_router import router as documents_router
 app.include_router(cv_router)
+app.include_router(documents_router)
 
 # 3. Ocorrências PDF Generator
 from routers.ocorrencias_router import router as ocorrencias_router
@@ -119,6 +121,12 @@ async def root_index(request: Request):
             "coin_analysis": "/api/v1/public/analysis-context",
             "coin_bulk_input": "/api/coin/bulk-input",
             "cv_pdf_from_yaml": "/api/v1/cv/pdf",
+            "cv_pdf_inspect": "/api/v1/cv/pdf/inspect",
+            "cv_pdf_audit_visual": "/api/v1/cv/pdf/audit-visual",
+            "cv_pdf_compare": "/api/v1/cv/pdf/compare",
+            "cv_patch": "/api/v1/cv/patch",
+            "documents_pdf": "/api/v1/documents/pdf",
+            "documents_presets": "/api/v1/documents/presets",
             "cv_ats_audit": "/api/v1/cv/ats-audit",
             "cv_export_pdf_headless": "/api/v1/cv/export-pdf-headless",
             "cv_generator": "/api/v1/cv/generate",
@@ -153,7 +161,7 @@ async def get_unified_v1_openapi(request: Request):
         routes=app.routes,
     )
 
-    allowed_prefixes = ("/api/v1/public", "/api/v1/cv", "/api/v1/api-keys", "/api/coin", "/api/ocorrencias")
+    allowed_prefixes = ("/api/v1/public", "/api/v1/cv", "/api/v1/documents", "/api/v1/api-keys", "/api/coin", "/api/ocorrencias")
     public_paths = {}
     for path, path_item in full_schema.get("paths", {}).items():
         if any(path.startswith(prefix) for prefix in allowed_prefixes):

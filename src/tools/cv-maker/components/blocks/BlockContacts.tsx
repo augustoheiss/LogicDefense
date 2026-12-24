@@ -1,5 +1,6 @@
 import React from 'react'
 import type { CVBasics } from '../../types/cv'
+import { IconMail, IconPhone, IconMapPin, IconGlobe, renderNetworkIcon } from './MonoIcons'
 
 interface BlockContactsProps {
   basics: CVBasics
@@ -14,12 +15,21 @@ export const BlockContacts: React.FC<BlockContactsProps> = ({ basics, layoutStyl
   if (layoutStyle === 'top_bar') {
     return (
       <div className="cv-hero-top-bar cv-top-contact-bar">
-        {basics.email && <span>✉ {basics.email}</span>}
-        {basics.phone && <span>📞 {basics.phone}</span>}
-        {locationStr && <span>📍 {locationStr}</span>}
+        {basics.email && (
+          <span><IconMail size={11} /> {basics.email}</span>
+        )}
+        {basics.phone && (
+          <span><IconPhone size={11} /> {basics.phone}</span>
+        )}
+        {locationStr && (
+          <span><IconMapPin size={11} /> {locationStr}</span>
+        )}
         {basics.url && (
           <span>
-            🌐 <a href={basics.url} target="_blank" rel="noopener noreferrer" className="cv-link">{basics.url.replace(/^https?:\/\//, '')}</a>
+            <IconGlobe size={11} />{' '}
+            <a href={basics.url} target="_blank" rel="noopener noreferrer" className="cv-link">
+              {basics.url.replace(/^https?:\/\//, '')}
+            </a>
           </span>
         )}
       </div>
@@ -30,25 +40,25 @@ export const BlockContacts: React.FC<BlockContactsProps> = ({ basics, layoutStyl
     <div className={`cv-contacts ${layoutStyle === 'row' ? 'cv-contacts-row' : ''}`}>
       {basics.email && (
         <div className="cv-contact-item">
-          <span className="cv-contact-icon">✉</span>
+          <span className="cv-contact-icon"><IconMail size={11} /></span>
           <a href={`mailto:${basics.email}`} className="cv-link">{basics.email}</a>
         </div>
       )}
       {basics.phone && (
         <div className="cv-contact-item">
-          <span className="cv-contact-icon">📞</span>
+          <span className="cv-contact-icon"><IconPhone size={11} /></span>
           <span>{basics.phone}</span>
         </div>
       )}
       {locationStr && (
         <div className="cv-contact-item">
-          <span className="cv-contact-icon">📍</span>
+          <span className="cv-contact-icon"><IconMapPin size={11} /></span>
           <span>{locationStr}</span>
         </div>
       )}
       {basics.url && (
         <div className="cv-contact-item">
-          <span className="cv-contact-icon">🌐</span>
+          <span className="cv-contact-icon"><IconGlobe size={11} /></span>
           <a href={basics.url} target="_blank" rel="noopener noreferrer" className="cv-link">
             {basics.url.replace(/^https?:\/\/(www\.)?/, '')}
           </a>
@@ -56,7 +66,7 @@ export const BlockContacts: React.FC<BlockContactsProps> = ({ basics, layoutStyl
       )}
       {basics.profiles && basics.profiles.map((prof, idx) => (
         <div key={idx} className="cv-contact-item">
-          <span className="cv-contact-icon">🔗</span>
+          <span className="cv-contact-icon">{renderNetworkIcon(prof.network, 11)}</span>
           <a href={prof.url} target="_blank" rel="noopener noreferrer" className="cv-link">
             {prof.network}: {prof.username}
           </a>

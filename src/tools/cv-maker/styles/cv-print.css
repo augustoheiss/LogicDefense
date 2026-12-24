@@ -285,10 +285,35 @@
     background: transparent !important;
   }
 
-  /* Offset de topo da Página 1: compensa os 14mm de thead na folha inicial para iniciar no respiro ideal (~3-5mm),
-     enquanto a Página 2+ preserva os 14mm de respiro de continuação garantidos pela fragmentação de tabela W3C */
+  /* Offset de topo da Página 1: garante respiro físico seguro >= 12mm (evita corte na impressora),
+     enquanto a Página 2+ preserva os 14mm de respiro de continuação W3C */
   .cv-page-content {
-    margin-top: -11mm !important;
+    margin-top: -2mm !important;
+  }
+
+  /* Presets editoriais v4 gerenciam sua própria margem euclidiana exata sem spacer de tabela */
+  .cv-page-a4.cv-editorial-page-host table.cv-print-flow-table,
+  .cv-page-a4.cv-editorial-page-host thead.cv-print-flow-spacer {
+    display: block !important;
+  }
+  .cv-page-a4.cv-editorial-page-host thead.cv-print-flow-spacer {
+    display: none !important;
+  }
+  .cv-page-a4.cv-editorial-page-host .cv-page-content {
+    margin-top: 0 !important;
+  }
+
+  /* Preserva fundo escuro no tema terminal e tags/headers flexíveis na impressão */
+  html[data-cv-theme="terminal"],
+  body[data-cv-theme="terminal"] {
+    background-color: #090d16 !important;
+    color: #e2e8f0 !important;
+  }
+
+  .cv-project-tags {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 0.35rem !important;
   }
 
   /* Cabeçalhos e estruturas com fundo 100% transparente para incorporar a textura de fundo */

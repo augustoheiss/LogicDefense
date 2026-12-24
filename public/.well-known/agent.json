@@ -1,8 +1,8 @@
 {
-  "name": "Heiss-Lab CV Maker 3.0",
-  "description": "Universal Document Compiler, Deterministic ATS Auditor (<5ms, 0 tokens), and Vector Tagged PDF Engine (YAML -> PDF) for autonomous AI agents.",
+  "name": "Heiss-Lab CV Maker 4.0 & Universal PDF Studio",
+  "description": "Publication-Grade Editorial PDF Compiler (0 Type3 Static TrueType, 5 Global Benchmarks + 10 Classic Layouts), Lossless Editable Smart PDFs (/EmbeddedFiles), Closed-Loop PyMuPDF Visual Quality Linter, Semantic Patch Engine, and Universal Document Compiler for AI Agents.",
   "url": "https://heisslab.com.br/laboratorio/cv-maker",
-  "version": "3.2.0",
+  "version": "4.0.0",
   "provider": {
     "organization": "Heiss-Lab / LogicDefense",
     "url": "https://heisslab.com.br"
@@ -18,8 +18,15 @@
   },
   "endpoints": {
     "openapi": "https://heisslab.com.br/api/v1/openapi.json",
+    "portableSkill": "https://heisslab.com.br/skills/heisslab-pdf-studio/SKILL.md",
     "yamlToPdf": "https://heisslab.com.br/api/v1/cv/pdf",
+    "pdfInspect": "https://heisslab.com.br/api/v1/cv/pdf/inspect",
+    "pdfAuditVisual": "https://heisslab.com.br/api/v1/cv/pdf/audit-visual",
+    "pdfCompare": "https://heisslab.com.br/api/v1/cv/pdf/compare",
+    "semanticPatch": "https://heisslab.com.br/api/v1/cv/patch",
     "atsAudit": "https://heisslab.com.br/api/v1/cv/ats-audit",
+    "universalDocumentPdf": "https://heisslab.com.br/api/v1/documents/pdf",
+    "universalDocumentPresets": "https://heisslab.com.br/api/v1/documents/presets",
     "layouts": "https://heisslab.com.br/api/v1/cv/layouts",
     "themes": "https://heisslab.com.br/api/v1/cv/themes",
     "prompts": "https://heisslab.com.br/api/v1/cv/prompts",
@@ -28,29 +35,36 @@
   "integrations": {
     "mcp": {
       "package": "@heisslab/cv-maker-mcp",
+      "version": "4.0.0",
       "command": "npx -y @heisslab/cv-maker-mcp",
-      "transports": ["stdio"]
+      "transports": ["stdio"],
+      "toolCount": 12
     },
     "cli": {
       "command": "npx @heisslab/cv-maker",
-      "subcommands": ["validate", "ats", "overlay", "render", "pack", "link", "track"]
+      "subcommands": ["validate", "ats", "overlay", "render", "inspect", "visual-audit", "patch", "compare", "doc", "pack", "link", "track", "mcp"]
     }
   },
   "skills": [
     {
-      "id": "cv-yaml-to-pdf",
-      "name": "One-Shot YAML to Vector Tagged PDF",
-      "description": "Compiles JSON Resume YAML into a Tagged PDF/UA-1 A4/Letter document across 10 layouts and 5 themes in a single call."
+      "id": "cv-editorial-smart-pdf",
+      "name": "One-Shot YAML to Smart Hybrid Vector PDF (0 Type3)",
+      "description": "Compiles JSON Resume YAML across 5 global editorial presets (harvard_classic, jakes_tech, swiss_editorial, executive_board, modern_duo_ats) + 10 layouts into Tagged PDF/UA-1 with lossless embedded source YAML."
     },
     {
-      "id": "cv-ats-audit",
-      "name": "Deterministic ATS & Google X-Y-Z Audit",
-      "description": "Scores resume alignment against a Job Description in <5ms with zero LLM tokens."
+      "id": "pdf-visual-self-critique",
+      "name": "Closed-Loop Visual Quality Linter & Contact Sheet A/B",
+      "description": "Measures exact PDF pages, fill ratios, font purity, margins, and ATS reading order via PyMuPDF and returns page PNGs or 2x2 Contact Sheets."
     },
     {
-      "id": "cv-vault-overlay",
-      "name": "Master Career Vault Overlay with Anti-Hallucination Fact Gate",
-      "description": "Generates job-specific resume variants as patches over a verified master-career.yaml while blocking fabricated dates, employers, or metrics."
+      "id": "pdf-lossless-patch",
+      "name": "Lossless PDF Roundtrip & Semantic Path Patching",
+      "description": "Extracts YAML+design from Smart PDFs (or imports Word/Canva PDFs) and applies surgical bullet/design patches guarded by an Anti-Hallucination Fact Gate."
+    },
+    {
+      "id": "universal-document-compiler",
+      "name": "Universal Document PDF Engine (Briefs, RFCs, Proposals)",
+      "description": "Compiles arbitrary structured YAML into executive_brief, tech_rfc, or commercial_proposal Smart PDFs."
     }
   ]
 }

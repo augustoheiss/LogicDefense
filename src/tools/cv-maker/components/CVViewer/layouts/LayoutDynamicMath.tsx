@@ -2,6 +2,7 @@ import React from 'react'
 import type { BaseLayoutProps } from './types'
 import { CVPageCard } from '../renderers/CVPageCard'
 import { UniversalSectionDispatcher } from '../../UniversalRenderers/UniversalSectionDispatcher'
+import { IconMail, IconPhone, IconMapPin, IconGlobe } from '../../blocks/MonoIcons'
 
 export const LayoutDynamicMath: React.FC<BaseLayoutProps> = ({
   data,
@@ -85,16 +86,16 @@ export const LayoutDynamicMath: React.FC<BaseLayoutProps> = ({
 
                       <div className="cv-math-contacts">
                         {basics.email && (
-                          <div>✉ <a href={`mailto:${basics.email}`} className="cv-link">{basics.email}</a></div>
+                          <div><IconMail size={11} /> <a href={`mailto:${basics.email}`} className="cv-link">{basics.email}</a></div>
                         )}
                         {basics.phone && (
-                          <div>📞 <a href={`tel:${basics.phone.replace(/[^\d+]/g, '')}`} className="cv-link">{basics.phone}</a></div>
+                          <div><IconPhone size={11} /> <a href={`tel:${basics.phone.replace(/[^\d+]/g, '')}`} className="cv-link">{basics.phone}</a></div>
                         )}
                         {basics.location && (
-                          <div>📍 {[basics.location.city, basics.location.region, basics.location.countryCode].filter(Boolean).join(', ')}</div>
+                          <div><IconMapPin size={11} /> {[basics.location.city, basics.location.region, basics.location.countryCode].filter(Boolean).join(', ')}</div>
                         )}
                         {basics.url && (
-                          <div>🔗 <a href={basics.url} target="_blank" rel="noopener noreferrer" className="cv-link">{basics.url.replace(/^https?:\/\//, '')}</a></div>
+                          <div><IconGlobe size={11} /> <a href={basics.url} target="_blank" rel="noopener noreferrer" className="cv-link">{basics.url.replace(/^https?:\/\//, '')}</a></div>
                         )}
                       </div>
                     </header>

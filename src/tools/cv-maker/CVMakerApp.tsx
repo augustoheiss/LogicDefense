@@ -41,6 +41,7 @@ import {
 } from './components/Icons/ProIcons'
 
 import './styles/cv-themes.css'
+import './styles/cv-editorial-presets.css'
 import './styles/cv-print.css'
 import './styles/cv-viewer.css'
 import './styles/cv-canvas-builder.css'

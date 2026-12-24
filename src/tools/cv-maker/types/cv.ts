@@ -4,8 +4,21 @@ import type { UniversalDocumentAST, LayoutArchetype } from './universalAST'
 import type { CanvasStudioElement, CadCanvasSettings } from './canvasStudio'
 
 export type TextVariant = 'official_master' | 'professional' | 'architect' | 'historian' | 'didactic' | 'alien'
-export type ThemeVariant = 'executive' | 'creative' | 'minimalist' | 'white' | 'terminal'
+export type ThemeVariant =
+  | 'executive'
+  | 'creative'
+  | 'minimalist'
+  | 'white'
+  | 'terminal'
+  | 'slate_ink'
+  | 'burgundy_ivy'
+  | 'forest_sage'
 export type LayoutVariant = 
+  | 'harvard_classic'     // Padrão Global 01 - Harvard OCS / Wall Street / Consulting (100% ATS Serif)
+  | 'jakes_tech'          // Padrão Global 02 - Jake's Resume / RenderCV Big Tech (Ultra-Clean ATS)
+  | 'swiss_editorial'     // Padrão Global 03 - Swiss International Grid / Typst Brilliant-CV
+  | 'executive_board'     // Padrão Global 04 - Executive Boardroom / C-Level KPI Masthead
+  | 'modern_duo_ats'      // Padrão Global 05 - Modern 2-Column ATS-First (DOM Semântico Garantido)
   | 'modular'             // Modelo A4 01 - Modular Cards
   | 'linear'              // Modelo A4 02 - Linear Clássico ATS
   | 'sidebar'             // Modelo A4 03 - Executive Sidebar
@@ -29,6 +42,41 @@ export interface LayoutOption {
 }
 
 export const LAYOUT_OPTIONS: LayoutOption[] = [
+  {
+    id: 'harvard_classic',
+    name: 'Global 01 — Harvard Classic',
+    label: '🏛️ Harvard Classic (ATS Gold)',
+    icon: '🏛️',
+    description: 'Padrão ouro Harvard OCS / Consultoria / Finanças: 1 coluna serifada (Lora), small-caps com filetes 0.6pt e zero caixas.'
+  },
+  {
+    id: 'jakes_tech',
+    name: 'Global 02 — Jake\'s Tech',
+    label: '⚡ Jake\'s Tech (Big Tech ATS)',
+    icon: '⚡',
+    description: 'Inspirado no lendário Jake\'s Resume / RenderCV: alta densidade limpa, datas alinhadas à direita e skills inline compactas.'
+  },
+  {
+    id: 'swiss_editorial',
+    name: 'Global 03 — Swiss Editorial',
+    label: '✦ Swiss Editorial (Grid 21/79)',
+    icon: '✦',
+    description: 'Tipografia suíça com rail lateral de rótulos, fios arquiteturais 0.5pt, Plus Jakarta Sans + Inter e ordem DOM 100% ATS.'
+  },
+  {
+    id: 'executive_board',
+    name: 'Global 04 — Executive Board',
+    label: '👔 Executive Board (C-Level)',
+    icon: '👔',
+    description: 'Masthead executivo com faixa de KPIs quantificados, Lora + Inter e respiração editorial de diretoria.'
+  },
+  {
+    id: 'modern_duo_ats',
+    name: 'Global 05 — Modern Duo ATS',
+    label: '◫ Modern Duo (2 Colunas ATS)',
+    icon: '◫',
+    description: '2 colunas equilibradas (30/70) com ordem DOM ATS-first (Nome e Experiência primeiro no binário do PDF) e zero clipping.'
+  },
   {
     id: 'modular',
     name: 'Modelo A4 01',
@@ -395,28 +443,182 @@ export interface CVDesignConfig {
   colorWorkspaceBg?: string
   backgroundPattern?: string
   backgroundOpacity?: number
+  density?: 'compact' | 'balanced' | 'airy'
+  marginMm?: number
   sectionOverrides?: Record<string, SectionStyleOverride>
 }
 
-export const DEFAULT_DESIGN_CONFIG: CVDesignConfig = {
-  fontHeading: 'Plus Jakarta Sans',
-  fontBody: 'Inter',
-  fontScale: 1.0,
-  fontSizeBase: '0.85rem',
-  colorPrimary: '#0284c7',
-  colorSecondary: '#0369a1',
-  colorText: '#0f172a',
-  colorTextMuted: '#64748b',
-  colorBg: '#ffffff',
-  colorSurface: '#f8fafc',
-  colorBorder: '#e2e8f0',
-  colorAccent: '#f97316',
-  colorSidebar: '#f8fafc',
-  colorWorkspaceBg: '#0b1120',
-  backgroundPattern: 'none',
-  backgroundOpacity: 1.0,
-  sectionOverrides: {}
+export const THEME_DESIGN_DEFAULTS: Record<ThemeVariant, CVDesignConfig> = {
+  executive: {
+    fontHeading: 'Lora',
+    fontBody: 'Lora',
+    fontScale: 1.0,
+    fontSizeBase: '0.85rem',
+    colorPrimary: '#111827',
+    colorSecondary: '#374151',
+    colorText: '#111827',
+    colorTextMuted: '#4b5563',
+    colorBg: '#ffffff',
+    colorSurface: '#f9fafb',
+    colorBorder: '#d1d5db',
+    colorAccent: '#1e3a8a',
+    colorSidebar: '#f9fafb',
+    colorWorkspaceBg: '#0b1120',
+    backgroundPattern: 'none',
+    backgroundOpacity: 1.0,
+    sectionOverrides: {},
+  },
+  minimalist: {
+    fontHeading: 'Inter',
+    fontBody: 'Inter',
+    fontScale: 1.0,
+    fontSizeBase: '0.85rem',
+    colorPrimary: '#0f172a',
+    colorSecondary: '#334155',
+    colorText: '#0f172a',
+    colorTextMuted: '#64748b',
+    colorBg: '#ffffff',
+    colorSurface: '#f8fafc',
+    colorBorder: '#e2e8f0',
+    colorAccent: '#0f172a',
+    colorSidebar: '#f8fafc',
+    colorWorkspaceBg: '#0b1120',
+    backgroundPattern: 'none',
+    backgroundOpacity: 1.0,
+    sectionOverrides: {},
+  },
+  creative: {
+    fontHeading: 'Plus Jakarta Sans',
+    fontBody: 'Inter',
+    fontScale: 1.0,
+    fontSizeBase: '0.85rem',
+    colorPrimary: '#1e3a8a',
+    colorSecondary: '#2563eb',
+    colorText: '#0f172a',
+    colorTextMuted: '#475569',
+    colorBg: '#ffffff',
+    colorSurface: '#f8fafc',
+    colorBorder: '#cbd5e1',
+    colorAccent: '#2563eb',
+    colorSidebar: '#f1f5f9',
+    colorWorkspaceBg: '#0b1120',
+    backgroundPattern: 'none',
+    backgroundOpacity: 1.0,
+    sectionOverrides: {},
+  },
+  white: {
+    fontHeading: 'Plus Jakarta Sans',
+    fontBody: 'Inter',
+    fontScale: 1.0,
+    fontSizeBase: '0.85rem',
+    colorPrimary: '#0369a1',
+    colorSecondary: '#0f172a',
+    colorText: '#0f172a',
+    colorTextMuted: '#64748b',
+    colorBg: '#ffffff',
+    colorSurface: '#f8fafc',
+    colorBorder: '#e2e8f0',
+    colorAccent: '#0284c7',
+    colorSidebar: '#f8fafc',
+    colorWorkspaceBg: '#0b1120',
+    backgroundPattern: 'none',
+    backgroundOpacity: 1.0,
+    sectionOverrides: {},
+  },
+  terminal: {
+    fontHeading: 'Courier Prime',
+    fontBody: 'Courier Prime',
+    fontScale: 1.0,
+    fontSizeBase: '0.85rem',
+    colorPrimary: '#4ade80',
+    colorSecondary: '#22c55e',
+    colorText: '#e2e8f0',
+    colorTextMuted: '#94a3b8',
+    colorBg: '#090d16',
+    colorSurface: '#111827',
+    colorBorder: '#166534',
+    colorAccent: '#22c55e',
+    colorSidebar: '#0f172a',
+    colorWorkspaceBg: '#020617',
+    backgroundPattern: 'none',
+    backgroundOpacity: 1.0,
+    sectionOverrides: {},
+  },
+  slate_ink: {
+    fontHeading: 'Plus Jakarta Sans',
+    fontBody: 'Inter',
+    fontScale: 1.0,
+    fontSizeBase: '0.85rem',
+    colorPrimary: '#0f172a',
+    colorSecondary: '#334155',
+    colorText: '#1e293b',
+    colorTextMuted: '#64748b',
+    colorBg: '#ffffff',
+    colorSurface: '#f8fafc',
+    colorBorder: '#cbd5e1',
+    colorAccent: '#1d4ed8',
+    colorSidebar: '#f8fafc',
+    colorWorkspaceBg: '#0b1120',
+    backgroundPattern: 'none',
+    backgroundOpacity: 1.0,
+    sectionOverrides: {},
+  },
+  burgundy_ivy: {
+    fontHeading: 'Lora',
+    fontBody: 'Inter',
+    fontScale: 1.0,
+    fontSizeBase: '0.85rem',
+    colorPrimary: '#6b1d2b',
+    colorSecondary: '#3f3f46',
+    colorText: '#18181b',
+    colorTextMuted: '#52525b',
+    colorBg: '#ffffff',
+    colorSurface: '#faf8f8',
+    colorBorder: '#e4dede',
+    colorAccent: '#7f1d1d',
+    colorSidebar: '#faf7f7',
+    colorWorkspaceBg: '#0b1120',
+    backgroundPattern: 'none',
+    backgroundOpacity: 1.0,
+    sectionOverrides: {},
+  },
+  forest_sage: {
+    fontHeading: 'Plus Jakarta Sans',
+    fontBody: 'Inter',
+    fontScale: 1.0,
+    fontSizeBase: '0.85rem',
+    colorPrimary: '#14532d',
+    colorSecondary: '#1e3a2f',
+    colorText: '#111827',
+    colorTextMuted: '#4b5563',
+    colorBg: '#ffffff',
+    colorSurface: '#f6faf7',
+    colorBorder: '#d1e3d6',
+    colorAccent: '#15803d',
+    colorSidebar: '#f4f9f5',
+    colorWorkspaceBg: '#0b1120',
+    backgroundPattern: 'none',
+    backgroundOpacity: 1.0,
+    sectionOverrides: {},
+  },
 }
+
+export function resolveThemeDesignConfig(
+  theme: ThemeVariant = 'executive',
+  overrides?: Partial<CVDesignConfig>
+): CVDesignConfig {
+  const base = THEME_DESIGN_DEFAULTS[theme] || THEME_DESIGN_DEFAULTS.executive
+  return {
+    ...base,
+    ...(overrides || {}),
+    sectionOverrides: {
+      ...(base.sectionOverrides || {}),
+      ...(overrides?.sectionOverrides || {}),
+    },
+  }
+}
+
+export const DEFAULT_DESIGN_CONFIG: CVDesignConfig = { ...THEME_DESIGN_DEFAULTS.slate_ink }
 
 /**
  * Modos de Criação do CV Maker

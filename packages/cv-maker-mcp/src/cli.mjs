@@ -18,6 +18,13 @@ import { auditResumeATS } from './atsEngine.mjs'
 import { applyJobOverlay, loadYamlObject } from './vaultOverlay.mjs'
 import { createEditorHandoffLink, renderYamlToPdfRemote } from './pdfRenderer.mjs'
 import { prepareApplicationPack, trackApplication } from './applicationDelivery.mjs'
+import {
+  comparePresetsRemote,
+  compileUniversalDocumentRemote,
+  inspectPdfRemote,
+  patchResumeRemote,
+  visualAuditPdfRemote,
+} from './pdfInspector.mjs'
 import { startMcpStdioServer } from './mcpServer.mjs'
 
 function parseArgs(argv) {
@@ -55,15 +62,20 @@ async function main() {
   const { positional, flags } = parseArgs(rest)
 
   if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') {
-    console.log(`CV Maker 3.0 CLI (@heisslab/cv-maker-mcp v3.2.0)
+    console.log(`CV Maker 4.0 CLI (@heisslab/cv-maker-mcp v4.0.0)
 
 Uso:
   cv-maker validate <cv.yaml>
   cv-maker ats <cv.yaml> [--jd vaga.txt] [--min-score 75] [--json]
   cv-maker overlay --master <master.yaml> --overlay <overlay.yaml> [--out <out.yaml>]
-  cv-maker render <cv.yaml> --out <cv.pdf> [--layout linear] [--theme executive] [--format a4] [--api-url http://localhost:8000]
+  cv-maker render <cv.yaml> --out <cv.pdf> [--layout jakes_tech] [--theme slate_ink] [--format a4] [--api-url ...]
+  cv-maker inspect <arquivo.pdf> [--out-yaml extracted.yaml] [--png-dir ./preview] [--api-url ...]
+  cv-maker visual-audit <arquivo.pdf> [--name "Nome"] [--target-pages 1] [--png-dir ./preview] [--api-url ...]
+  cv-maker patch <cv.yaml|smart.pdf> --ops '<json-array>' [--out patched.pdf] [--strict] [--api-url ...]
+  cv-maker compare <cv.yaml> [--presets jakes_tech,harvard_classic,swiss_editorial,executive_board] [--out-png contact.png] [--api-url ...]
+  cv-maker doc <documento.yaml> --preset <executive_brief|tech_rfc|commercial_proposal> --out <doc.pdf> [--theme slate_ink] [--api-url ...]
   cv-maker pack --master <master.yaml> [--overlay <job.yaml>] --company <Nome> --role <Cargo> [--jd <vaga.txt>] [--out-dir ./applications] [--no-pdf]
-  cv-maker link <cv.yaml> [--layout linear] [--theme executive]
+  cv-maker link <cv.yaml> [--layout jakes_tech] [--theme slate_ink]
   cv-maker track --action <list|upsert|metrics> [--crm ./applications/applications-crm.jsonl]
   cv-maker mcp`)
     return
@@ -121,8 +133,8 @@ Uso:
     const jd = flags.jd ? await readIfFile(flags.jd) : ''
     const res = await renderYamlToPdfRemote({
       yaml: raw,
-      layout: flags.layout || 'linear',
-      theme: flags.theme || 'executive',
+      layout: flags.layout || 'jakes_tech',
+      theme: flags.theme || 'slate_ink',
       viewMode: flags['view-mode'] || 'cv',
       pageFormat: flags.format || 'a4',
       autoFitSinglePage: !flags['no-auto-fit'],
@@ -132,6 +144,84 @@ Uso:
     })
     const { buffer: _omit, ...meta } = res
     console.log(JSON.stringify(meta, null, 2))
+    return
+  }
+
+  if (cmd === 'inspect') {
+    const res = await inspectPdfRemote({
+      pdfPath: positional[0],
+      jobDescription: flags.jd ? await readIfFile(flags.jd) : '',
+      pngOutDir: flags['png-dir'] || '',
+      apiUrl: flags['api-url'] || '',
+    })
+    if (flags['out-yaml'] && res.yaml) {
+      await fs.writeFile(flags['out-yaml'], res.yaml, 'utf-8')
+    }
+    console.log(JSON.stringify(res, null, 2))
+    return
+  }
+
+  if (cmd === 'visual-audit') {
+    const res = await visualAuditPdfRemote({
+      pdfPath: positional[0],
+      expectedName: flags.name || '',
+      targetPages: flags['target-pages'] ? Number(flags['target-pages']) : undefined,
+      pngOutDir: flags['png-dir'] || '',
+      apiUrl: flags['api-url'] || '',
+    })
+    console.log(JSON.stringify(res, null, 2))
+    return
+  }
+
+  if (cmd === 'patch') {
+    const targetPath = positional[0]
+    const isPdf = targetPath.toLowerCase().endsWith('.pdf')
+    const ops = JSON.parse(flags.ops || '[]')
+    const res = await patchResumeRemote({
+      yaml: isPdf ? '' : await fs.readFile(targetPath, 'utf-8'),
+      pdfPath: isPdf ? targetPath : '',
+      ops,
+      strictFactGate: Boolean(flags.strict),
+      returnPdf: Boolean(flags.out && flags.out.toLowerCase().endsWith('.pdf')),
+      outputPath: flags.out && flags.out.toLowerCase().endsWith('.pdf') ? flags.out : '',
+      layout: flags.layout || undefined,
+      theme: flags.theme || undefined,
+      apiUrl: flags['api-url'] || '',
+    })
+    if (flags.out && !flags.out.toLowerCase().endsWith('.pdf') && res.updatedYaml) {
+      await fs.writeFile(flags.out, res.updatedYaml, 'utf-8')
+    }
+    console.log(JSON.stringify(res, null, 2))
+    return
+  }
+
+  if (cmd === 'compare') {
+    const raw = await fs.readFile(positional[0], 'utf-8')
+    const presets = flags.presets ? String(flags.presets).split(',').map((s) => s.trim()).filter(Boolean) : undefined
+    const res = await comparePresetsRemote({
+      yaml: raw,
+      presets,
+      theme: flags.theme || 'slate_ink',
+      pageFormat: flags.format || 'a4',
+      jobDescription: flags.jd ? await readIfFile(flags.jd) : '',
+      contactSheetOutPath: flags['out-png'] || '',
+      apiUrl: flags['api-url'] || '',
+    })
+    console.log(JSON.stringify(res, null, 2))
+    return
+  }
+
+  if (cmd === 'doc') {
+    const raw = await fs.readFile(positional[0], 'utf-8')
+    const res = await compileUniversalDocumentRemote({
+      yaml: raw,
+      preset: flags.preset || 'executive_brief',
+      theme: flags.theme || 'slate_ink',
+      pageFormat: flags.format || 'a4',
+      outputPath: flags.out || 'documento.pdf',
+      apiUrl: flags['api-url'] || '',
+    })
+    console.log(JSON.stringify(res, null, 2))
     return
   }
 

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import type { CVWork, CVEducation, CVProject, CVLanguage, CVSkill, CVCertificate, CVInterest, CVReference, AtomicCVItem } from '../../types/cv'
 import { getSkillPercentage } from '../../types/cv'
 import { AtsBulletBadge } from '../ATS/AtsBulletBadge'
+import { IconExternalLink, IconMapPin } from './MonoIcons'
 
 interface AtomicItemRendererProps {
   category: 'work' | 'education' | 'projects' | 'languages' | 'skills' | 'certificates' | 'interests' | 'references'
@@ -198,7 +199,7 @@ export const AtomicItemRenderer: React.FC<AtomicItemRendererProps> = ({
               <h4 className="cv-item-title">{w.position}</h4>
               <div className="cv-item-sub">
                 <span className="cv-company-name">{companyName}</span>
-                {w.location && <span className="cv-location-badge">📍 {w.location}</span>}
+                {w.location && <span className="cv-location-badge"><IconMapPin size={10} /> {w.location}</span>}
               </div>
             </div>
           </div>
@@ -324,7 +325,7 @@ export const AtomicItemRenderer: React.FC<AtomicItemRendererProps> = ({
             <strong className="cv-one-liner__main">{p.name}</strong>
             {p.url && (
               <a href={p.url} target="_blank" rel="noopener noreferrer" className="cv-project-link">
-                🔗 Link
+                <IconExternalLink size={10} /> Link
               </a>
             )}
             {p.keywords && p.keywords.length > 0 && (
@@ -358,7 +359,7 @@ export const AtomicItemRenderer: React.FC<AtomicItemRendererProps> = ({
           <h4 className="cv-item-title">{p.name}</h4>
           {p.url && (
             <a href={p.url} target="_blank" rel="noopener noreferrer" className="cv-project-link">
-              🔗 Acessar Projeto
+              <IconExternalLink size={10} /> Acessar Projeto
             </a>
           )}
         </div>
