@@ -35,6 +35,16 @@ if awk '/^main\(\)/,/^}/' "${DEPLOY_SCRIPT}" | grep -Eq '^[[:space:]]*umask[[:sp
   exit 1
 fi
 
+echo "=== 3b. Guard against Compose project name collision with sibling stacks (e.g. /srv/openride/deploy) ==="
+if ! grep -Eq '^name:[[:space:]]*logicdefense[[:space:]]*$' "${REPO_ROOT}/deploy/docker-compose.prod.yml"; then
+  echo "::error::deploy/docker-compose.prod.yml must explicitly declare 'name: logicdefense' to isolate from sibling /srv/*/deploy stacks."
+  exit 1
+fi
+if ! awk '/^main\(\)/,/^}/' "${DEPLOY_SCRIPT}" | grep -Eq -- '-p[[:space:]]+logicdefense'; then
+  echo "::error::main() in ${DEPLOY_SCRIPT} must pass '-p logicdefense' to docker compose so --remove-orphans never touches sibling stacks."
+  exit 1
+fi
+
 echo "=== 4. Unit tests for sync_image_tags, permissions & input validation ==="
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
@@ -88,6 +98,8 @@ source "${SSH_PREP_SCRIPT}"
 [ "$(validate_ssh_port "")" = "22" ]
 [ "$(validate_ssh_port "22")" = "22" ]
 [ "$(validate_ssh_port "2222")" = "2222" ]
+[ "$(validate_ssh_port $'2222\r')" = "2222" ]
+[ "$(validate_ssh_port $' 2222 \r\n')" = "2222" ]
 for BAD_PORT in "0" "65536" "abc" "2222;id" "-1" "22 2222"; do
   if validate_ssh_port "${BAD_PORT}" >/dev/null 2>&1; then
     echo "::error::validate_ssh_port accepted invalid port '${BAD_PORT}'!"

@@ -1,3 +1,5 @@
+name: logicdefense
+
 services:
   logicdefense-api:
     image: ${LOGICDEFENSE_API_IMAGE:-ghcr.io/augustoheiss/logicdefense-api:latest}

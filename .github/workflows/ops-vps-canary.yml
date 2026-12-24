@@ -39,7 +39,9 @@ jobs:
           # shellcheck source=scripts/ci-ssh-prep.sh
           source scripts/ci-ssh-prep.sh
 
-          SSH_USER="${VPS_USER:-root}"
+          SSH_HOST="$(printf '%s' "${VPS_HOST}" | tr -d '\r\n[:space:]')"
+          SSH_USER="$(printf '%s' "${VPS_USER:-root}" | tr -d '\r\n[:space:]')"
+          SSH_USER="${SSH_USER:-root}"
           SSH_PORT="$(validate_ssh_port "${VPS_SSH_PORT:-22}")"
           setup_ci_ssh_dir ~/.ssh "${VPS_SSH_KEY}" "${VPS_SSH_KNOWN_HOSTS}" "${SSH_PORT}"
           trap 'rm -f ~/.ssh/id_ed25519' EXIT
@@ -47,7 +49,7 @@ jobs:
           set +e
           ssh -4 -p "${SSH_PORT}" -i ~/.ssh/id_ed25519 \
             -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 \
-            "${SSH_USER}@${VPS_HOST}" bash -s -- "${SSH_PORT}" <<'REMOTE_CANARY'
+            "${SSH_USER}@${SSH_HOST}" bash -s -- "${SSH_PORT}" <<'REMOTE_CANARY'
           set -euo pipefail
           EXPECTED_PORT="$1"
 
@@ -87,7 +89,7 @@ jobs:
 
           if [ "${SSH_EXIT}" -ne 0 ]; then
             if [ "${SSH_EXIT}" -eq 255 ]; then
-              diagnose_ssh_tcp "${VPS_HOST}" "${SSH_PORT}"
+              diagnose_ssh_tcp "${SSH_HOST}" "${SSH_PORT}"
             fi
             exit "${SSH_EXIT}"
           fi
