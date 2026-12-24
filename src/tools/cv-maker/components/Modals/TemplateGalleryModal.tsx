@@ -24,6 +24,41 @@ interface TemplateCardMeta {
 }
 
 const TEMPLATE_METADATA: Record<LayoutVariant, TemplateCardMeta> = {
+  harvard_classic: {
+    id: 'harvard_classic',
+    category: 'ats',
+    tags: ['Padrão Global', '100% ATS Gold', 'Serif Lora'],
+    recommendedFor: 'Consultorias, Bancos, Finanças, Advocacia e Executivos',
+    schematic: { hasSidebar: 'none', layoutType: '1col' }
+  },
+  jakes_tech: {
+    id: 'jakes_tech',
+    category: 'ats',
+    tags: ['Padrão Global', 'FAANG / Big Tech', '1 Página Alta Densidade'],
+    recommendedFor: 'Engenheiros de Software, Staff+, SRE, DevOps e Dados',
+    schematic: { hasSidebar: 'none', layoutType: '1col' }
+  },
+  swiss_editorial: {
+    id: 'swiss_editorial',
+    category: 'ats',
+    tags: ['Padrão Global', 'Swiss Grid 21/79', 'Editorial ATS'],
+    recommendedFor: 'Product Managers, Staff Engineers, Arquitetos e Designers',
+    schematic: { hasSidebar: 'none', layoutType: '2col' }
+  },
+  executive_board: {
+    id: 'executive_board',
+    category: 'hero',
+    tags: ['Padrão Global', 'C-Level KPI Strip', 'Lora + Inter'],
+    recommendedFor: 'Diretores, VPs, CTOs, Tech Leads e Lideranças Executivas',
+    schematic: { hasHero: true, hasSidebar: 'none', layoutType: 'hero' }
+  },
+  modern_duo_ats: {
+    id: 'modern_duo_ats',
+    category: 'sidebar',
+    tags: ['Padrão Global', '2 Colunas ATS-First', 'Zero Clipping'],
+    recommendedFor: 'Perfis modernos que querem visual 2 colunas sem perder leitura ATS',
+    schematic: { hasSidebar: 'left', layoutType: '2col' }
+  },
   modular: {
     id: 'modular',
     category: 'ats',

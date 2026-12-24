@@ -7,6 +7,10 @@
       "destination": "https://heiss-cv-engine.onrender.com/api/v1/cv/:path*"
     },
     {
+      "source": "/api/v1/documents/:path*",
+      "destination": "https://heiss-cv-engine.onrender.com/api/v1/documents/:path*"
+    },
+    {
       "source": "/api/v1/api-keys/:path*",
       "destination": "https://heiss-cv-engine.onrender.com/api/v1/api-keys/:path*"
     },

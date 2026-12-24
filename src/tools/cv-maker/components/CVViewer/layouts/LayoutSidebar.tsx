@@ -1,7 +1,6 @@
 import React from 'react'
 import type { BaseLayoutProps } from './types'
 import { BlockContacts } from '../../blocks/BlockContacts'
-import { BlockSkillsTags } from '../../blocks/BlockSkillsTags'
 import { BlockSummary } from '../../blocks/BlockSummary'
 import { ColumnSplitterHandle } from '../../CanvasBuilder/ColumnSplitterHandle'
 import { CVPageCard } from '../renderers/CVPageCard'
@@ -86,7 +85,7 @@ export const LayoutSidebar: React.FC<BaseLayoutProps> = ({
             {renderPhotoSection('left', 'left', 'Foto de Perfil', true)}
             {renderZoneSection('header_profile', 'left', 'left', 'Perfil & Foto', renderProfileBox())}
             {renderZoneSection('contacts', 'left', 'left', 'Contatos', renderContactsBox())}
-            {renderSkillsSection('left', 'left', 'Competências', <BlockSkillsTags skills={data.skills} title="Competências" />)}
+            {renderSkillsSection('left', 'left', 'Competências', <h4 className="cv-sidebar-title">Competências</h4>)}
             {renderLanguagesSection('left', 'left', 'Idiomas')}
             {renderCertificatesSection('left', 'left', 'Certificações')}
             {renderReferencesSection('left', 'left', 'Referências')}
@@ -105,7 +104,7 @@ export const LayoutSidebar: React.FC<BaseLayoutProps> = ({
             {renderEducationSection('right', 'right')}
             {renderZoneSection('header_profile', 'right', 'left', 'Perfil & Foto', renderProfileBox())}
             {renderZoneSection('contacts', 'right', 'left', 'Contatos', renderContactsBox())}
-            {renderSkillsSection('right', 'left', 'Competências', <BlockSkillsTags skills={data.skills} title="Competências" />)}
+            {renderSkillsSection('right', 'left', 'Competências', <h4 className="cv-sidebar-title">Competências</h4>)}
             {renderLanguagesSection('right', 'left', 'Idiomas')}
             {renderCertificatesSection('right', 'left', 'Certificações')}
             {renderReferencesSection('right', 'left', 'Referências')}

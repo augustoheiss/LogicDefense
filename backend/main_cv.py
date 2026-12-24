@@ -39,15 +39,17 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["Content-Disposition", "X-CV-Page-Count", "X-CV-Fit-Scale", "X-CV-ATS-Score", "X-CV-Render-Ms", "Retry-After"],
+    expose_headers=["Content-Disposition", "X-CV-Page-Count", "X-CV-Fit-Scale", "X-CV-ATS-Score", "X-CV-Visual-Score", "X-CV-Type3-Fonts", "X-CV-Smart-Embedded", "X-CV-Render-Engine", "X-CV-Fonts-Loaded", "X-CV-Render-Ms", "Retry-After"],
 )
 
-# ── Roteadores do CV Maker ───────────────────────────────────────────────────
+# ── Roteadores do CV Maker & Universal Document Engine ───────────────────────
 from routers.cv_router import router as cv_router
+from routers.documents_router import router as documents_router
 from routers.license_router import router as license_router
 from routers.api_keys_router import router as api_keys_router
 
 app.include_router(cv_router)
+app.include_router(documents_router)
 app.include_router(license_router)
 app.include_router(api_keys_router)
 
@@ -74,6 +76,12 @@ async def root_index():
         "openapi_schema": "/api/v1/openapi.json",
         "primary_endpoints": {
             "pdf_from_yaml": "/api/v1/cv/pdf",
+            "pdf_inspect": "/api/v1/cv/pdf/inspect",
+            "pdf_audit_visual": "/api/v1/cv/pdf/audit-visual",
+            "pdf_compare": "/api/v1/cv/pdf/compare",
+            "patch": "/api/v1/cv/patch",
+            "documents_pdf": "/api/v1/documents/pdf",
+            "documents_presets": "/api/v1/documents/presets",
             "ats_audit": "/api/v1/cv/ats-audit",
             "export_pdf_headless": "/api/v1/cv/export-pdf-headless",
             "generate": "/api/v1/cv/generate",

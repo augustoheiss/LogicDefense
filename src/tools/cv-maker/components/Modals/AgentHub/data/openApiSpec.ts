@@ -7,10 +7,10 @@ export function getOpenApiSpecJson(): string {
     {
       openapi: '3.1.0',
       info: {
-        title: 'CV Maker 3.0 & Heiss-Lab Agent-Native API',
-        version: '3.2.0',
+        title: 'CV Maker 4.0 & Heiss-Lab Universal PDF Studio API',
+        version: '4.0.0',
         description:
-          'API pública stateless para compilação One-Shot YAML → PDF Vetorial (Tagged PDF/UA-1), Auditoria ATS (<5ms, 0 tokens), Alfaiataria ATS e Síntese Multi-Agente. Projetada para consumo direto por agentes de IA (MCP, CLI, Claude, Cursor, Antigravity, ChatGPT, n8n).',
+          'API pública stateless para Smart Hybrid PDFs (YAML -> PDF/UA-1, 0 fontes Type3, /EmbeddedFiles lossless), 5 presets globais (Harvard Classic, Jake\'s Tech, Swiss Editorial, Executive Board, Modern Duo ATS), PyMuPDF Visual Quality Linter, Patch Cirúrgico Semântico, Contact Sheet A/B e Motor Universal de Documentos.',
       },
       servers: [
         { url: 'https://heisslab.com.br', description: 'Gateway Canônico Heiss-Lab (Vercel Proxy → CV Engine)' },
@@ -52,11 +52,16 @@ export function getOpenApiSpecJson(): string {
                     required: ['yaml'],
                     properties: {
                       yaml: { type: 'string', minLength: 20, maxLength: 512000, description: 'Conteúdo YAML canônico do currículo (JSON Resume v1.0.0)' },
-                      layout: { type: 'string', enum: ['modular', 'linear', 'sidebar', 'compact_split', 'editorial_accent', 'corporate_timeline', 'warm_magazine', 'hero_matrix', 'dynamic_math', 'canvas_livre'], default: 'linear' },
-                      theme: { type: 'string', enum: ['executive', 'creative', 'minimalist', 'white', 'terminal'], default: 'executive' },
+                      layout: { type: 'string', enum: ['harvard_classic', 'jakes_tech', 'swiss_editorial', 'executive_board', 'modern_duo_ats', 'modular', 'linear', 'sidebar', 'compact_split', 'editorial_accent', 'corporate_timeline', 'warm_magazine', 'hero_matrix', 'dynamic_math', 'canvas_livre'], default: 'jakes_tech' },
+                      theme: { type: 'string', enum: ['slate_ink', 'executive', 'burgundy_ivy', 'forest_sage', 'creative', 'minimalist', 'white', 'terminal'], default: 'slate_ink' },
                       view_mode: { type: 'string', enum: ['cv', 'cover_letter', 'both'], default: 'cv' },
                       page_format: { type: 'string', enum: ['a4', 'a3', 'a5', 'letter', 'legal', 'tabloid'], default: 'a4' },
-                      auto_fit_single_page: { type: 'boolean', default: true, description: 'Executa bissecção espacial de 10 passos para encaixar em 1 página' },
+                      auto_fit_single_page: { type: 'boolean', default: true, description: 'Bissecção espacial real (piso legível >= 9.2pt)' },
+                      target_pages: { description: 'Meta explícita: 1, 2 ou "auto"' },
+                      design_tokens: { type: 'object', description: 'Overrides seguros: colorPrimary, colorAccent, fontHeading, fontBody, density, marginMm, fontScale' },
+                      embed_source: { type: 'boolean', default: true, description: 'Smart Hybrid PDF: embute YAML e design tokens em /EmbeddedFiles' },
+                      return_format: { type: 'string', enum: ['pdf', 'json_bundle'], default: 'pdf' },
+                      include_pngs: { type: 'boolean', default: false },
                       background_pattern: { type: 'string', default: 'none' },
                       job_description: { type: 'string', description: 'Opcional: calcula e retorna X-CV-ATS-Score no header da resposta' },
                       filename: { type: 'string', default: 'curriculo.pdf' },
@@ -73,6 +78,127 @@ export function getOpenApiSpecJson(): string {
               '429': { description: 'Rate limit excedido (Retry-After informado no header)' },
             },
           },
+        },
+        '/api/v1/cv/pdf/inspect': {
+          post: {
+            summary: 'Extrai YAML + design tokens lossless de Smart PDF (ou importa PDF externo Word/Canva)',
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['pdf_base64'],
+                    properties: {
+                      pdf_base64: { type: 'string' },
+                      job_description: { type: 'string' },
+                      include_pngs: { type: 'boolean', default: false },
+                    },
+                  },
+                },
+              },
+            },
+            responses: { '200': { description: 'YAML extraído + design tokens + visualAudit + atsAudit' } },
+          },
+        },
+        '/api/v1/cv/pdf/audit-visual': {
+          post: {
+            summary: 'PyMuPDF Visual Quality Linter + PNGs por página ("Olhos do Agente")',
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['pdf_base64'],
+                    properties: {
+                      pdf_base64: { type: 'string' },
+                      expected_name: { type: 'string' },
+                      target_pages: { type: 'integer' },
+                      include_pngs: { type: 'boolean', default: true },
+                      dpi: { type: 'integer', default: 120 },
+                    },
+                  },
+                },
+              },
+            },
+            responses: { '200': { description: 'visualQualityScore, pageCount, type3FontCount, minFontPt, minMarginMm, atsReadingOrderOk e PNGs' } },
+          },
+        },
+        '/api/v1/cv/patch': {
+          post: {
+            summary: 'Edição cirúrgica semântica em YAML ou Smart PDF (+ recompilação opcional)',
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['ops'],
+                    properties: {
+                      yaml: { type: 'string' },
+                      pdf_base64: { type: 'string' },
+                      ops: { type: 'array', items: { type: 'object' } },
+                      strict_fact_gate: { type: 'boolean', default: false },
+                      return_pdf: { type: 'boolean', default: false },
+                    },
+                  },
+                },
+              },
+            },
+            responses: { '200': { description: 'YAML atualizado, delta ATS, Fact Gate e PDF opcional' } },
+          },
+        },
+        '/api/v1/cv/pdf/compare': {
+          post: {
+            summary: 'Contact Sheet A/B 2×2 PNG comparando até 4 presets globais',
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['yaml'],
+                    properties: {
+                      yaml: { type: 'string' },
+                      presets: { type: 'array', items: { type: 'string' } },
+                      theme: { type: 'string', default: 'slate_ink' },
+                      include_contact_sheet_png: { type: 'boolean', default: true },
+                    },
+                  },
+                },
+              },
+            },
+            responses: { '200': { description: 'Ranking Visual/ATS + contactSheetPngBase64' } },
+          },
+        },
+        '/api/v1/documents/pdf': {
+          post: {
+            summary: 'Motor Universal de Documentos PDF (Executive Brief, Tech RFC, Commercial Proposal)',
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['yaml'],
+                    properties: {
+                      yaml: { type: 'string' },
+                      preset: { type: 'string', enum: ['executive_brief', 'tech_rfc', 'commercial_proposal'], default: 'executive_brief' },
+                      theme: { type: 'string', default: 'slate_ink' },
+                      page_format: { type: 'string', default: 'a4' },
+                      embed_source: { type: 'boolean', default: true },
+                      return_format: { type: 'string', enum: ['pdf', 'json_bundle'], default: 'pdf' },
+                    },
+                  },
+                },
+              },
+            },
+            responses: { '200': { description: 'Smart PDF vetorial (0 Type3) ou json_bundle com visualAudit' } },
+          },
+        },
+        '/api/v1/documents/presets': {
+          get: { summary: 'Catálogo de presets do Motor Universal de Documentos', responses: { '200': { description: 'Lista de presets e schemas YAML' } } },
         },
         '/api/v1/cv/ats-audit': {
           post: {

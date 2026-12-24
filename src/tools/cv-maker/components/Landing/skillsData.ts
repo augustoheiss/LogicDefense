@@ -258,14 +258,14 @@ Tools disponíveis: \`cv_validate_yaml\`, \`cv_ats_audit\`, \`cv_apply_job_overl
 export const SKILLS_CATALOG: SkillItem[] = [
   {
     id: 'cv-maker-api',
-    name: 'CV Maker 3.0 Agent-Native (API v3 + MCP)',
-    filename: 'cv-maker-api.md',
-    badge: 'API v3 • MCP • CLI',
+    name: 'HeissLab PDF Studio & CV Maker 4.0 (API v4 + MCP)',
+    filename: 'heisslab-pdf-studio/SKILL.md',
+    badge: 'API v4 • 12 Tools MCP',
     emoji: '🚀',
-    description: 'Manual oficial de integração Agent-Native: One-Shot YAML → PDF, Auditoria ATS < 5ms, MCP Server @heisslab/cv-maker-mcp, Master Career Vault + Fact Gate e handoff #import=.',
+    description: 'Skill nativa de engenharia editorial para agentes: 5 presets globais (0 Type3), Smart Hybrid PDF editável (/EmbeddedFiles), Visual Quality Linter com PNGs, Patch Semântico, Contact Sheet A/B e Motor Universal de Documentos.',
     content: CV_MAKER_API_SKILL_MD,
-    githubUrl: 'https://github.com/augustoheiss/LogicDefense/blob/main/packages/cv-maker-mcp/README.md',
-    rawUrl: 'https://raw.githubusercontent.com/augustoheiss/LogicDefense/main/packages/cv-maker-mcp/README.md'
+    githubUrl: 'https://github.com/augustoheiss/LogicDefense/blob/main/public/skills/heisslab-pdf-studio/SKILL.md',
+    rawUrl: 'https://heisslab.com.br/skills/heisslab-pdf-studio/SKILL.md'
   },
   {
     id: 'pdf-engine-architect',

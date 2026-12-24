@@ -3,7 +3,6 @@ import type { BaseLayoutProps } from './types'
 import { BlockHeader } from '../../blocks/BlockHeader'
 import { BlockContacts } from '../../blocks/BlockContacts'
 import { BlockSummary } from '../../blocks/BlockSummary'
-import { BlockSkillsTags } from '../../blocks/BlockSkillsTags'
 import { CVPageCard } from '../renderers/CVPageCard'
 
 export const LayoutLinear: React.FC<BaseLayoutProps> = ({
@@ -51,7 +50,7 @@ export const LayoutLinear: React.FC<BaseLayoutProps> = ({
         {basics.summary && wrapSection('summary', 'Resumo', <BlockSummary basics={basics} />)}
         {renderWorkSection()}
         {renderProjectsSection()}
-        {renderSkillsSection(undefined, undefined, 'Competências', <BlockSkillsTags skills={data.skills} />)}
+        {renderSkillsSection(undefined, undefined, 'Competências & Tecnologias', <h3 className="cv-section-title">Competências &amp; Tecnologias</h3>)}
         {renderEducationSection()}
         {renderLanguagesSection()}
         {renderCertificatesSection()}

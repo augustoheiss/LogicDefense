@@ -1,0 +1,730 @@
+/* ============================================================================
+   cv-editorial-presets.css — 5 Presets Editoriais de Padrão Global (CV Maker 4.0)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   Arquitetura tipográfica escopada (.cv-editorial-sheet) com:
+   - Margens físicas seguras (>= 12mm..16mm) sem hacks negativos
+   - Escala tipográfica unitless (--cv-font-scale) com piso legível >= 8.6pt
+   - Tabular numerals (font-variant-numeric: tabular-nums) em datas e KPIs
+   - Zero caixas pesadas, zero emojis OS, 0 Type3 (100% Static TrueType WOFF2)
+   - Ordem DOM ATS-First inclusive em layouts de 2 colunas
+   ============================================================================ */
+
+.cv-root .cv-editorial-sheet {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--cv-page-pad-y, 13.5mm) var(--cv-page-pad-x, 15mm);
+  background-color: var(--cv-color-bg, #ffffff);
+  color: var(--cv-color-text, #111827);
+  font-family: var(--cv-font-body, 'Inter', sans-serif);
+  font-size: max(8.8pt, calc(9.7pt * var(--cv-font-scale, 1.0)));
+  line-height: var(--cv-line-height, 1.38);
+  orphans: 2;
+  widows: 2;
+}
+
+.cv-root .cv-editorial-sheet * {
+  box-sizing: border-box;
+}
+
+.cv-root .cv-editorial-sheet a {
+  color: inherit !important;
+  text-decoration: none;
+}
+
+.cv-root .cv-editorial-sheet .ed-section {
+  margin-bottom: var(--cv-section-gap, 4.2mm);
+}
+
+.cv-root .cv-editorial-sheet .ed-section:last-child {
+  margin-bottom: 0;
+}
+
+.cv-root .cv-editorial-sheet .ed-section-heading {
+  margin: 0 0 2mm 0 !important;
+  padding-bottom: 1mm !important;
+  font-family: var(--cv-font-heading, 'Plus Jakarta Sans', sans-serif) !important;
+  font-size: max(9.2pt, calc(10.2pt * var(--cv-font-scale, 1.0))) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.06em !important;
+  text-transform: uppercase !important;
+  color: var(--cv-color-primary, #0f172a) !important;
+  border-bottom: 0.7pt solid var(--cv-color-border, #cbd5e1) !important;
+  break-after: avoid !important;
+  page-break-after: avoid !important;
+}
+
+.cv-root .cv-editorial-sheet .ed-summary {
+  margin: 0 !important;
+  font-size: max(8.8pt, calc(9.5pt * var(--cv-font-scale, 1.0))) !important;
+  line-height: var(--cv-line-height, 1.40) !important;
+  color: var(--cv-color-text, #1e293b) !important;
+}
+
+.cv-root .cv-editorial-sheet .ed-entry {
+  margin-bottom: var(--cv-item-gap, 2.8mm);
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.cv-root .cv-editorial-sheet .ed-entry--compact {
+  margin-bottom: calc(var(--cv-item-gap, 2.8mm) * 0.72);
+}
+
+.cv-root .cv-editorial-sheet .ed-entry:last-child {
+  margin-bottom: 0;
+}
+
+.cv-root .cv-editorial-sheet .ed-entry-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8pt;
+}
+
+.cv-root .cv-editorial-sheet .ed-entry-row--sub {
+  margin-top: 0.4mm;
+  margin-bottom: 0.8mm;
+}
+
+.cv-root .cv-editorial-sheet .ed-entry-primary {
+  font-family: var(--cv-font-heading, 'Plus Jakarta Sans', sans-serif) !important;
+  font-size: max(9.1pt, calc(10.0pt * var(--cv-font-scale, 1.0))) !important;
+  font-weight: 700 !important;
+  color: var(--cv-color-text, #0f172a) !important;
+}
+
+.cv-root .cv-editorial-sheet .ed-entry-secondary {
+  font-size: max(8.7pt, calc(9.3pt * var(--cv-font-scale, 1.0))) !important;
+  color: var(--cv-color-secondary, #334155) !important;
+}
+
+.cv-root .cv-editorial-sheet .ed-entry-date,
+.cv-root .cv-editorial-sheet .ed-entry-right {
+  font-size: max(8.5pt, calc(8.9pt * var(--cv-font-scale, 1.0))) !important;
+  color: var(--cv-color-text-muted, #475569) !important;
+  font-variant-numeric: tabular-nums !important;
+  white-space: nowrap !important;
+  flex-shrink: 0;
+}
+
+.cv-root .cv-editorial-sheet .ed-entry-link {
+  font-size: max(8.5pt, calc(8.7pt * var(--cv-font-scale, 1.0))) !important;
+  color: var(--cv-color-accent, #1d4ed8) !important;
+  white-space: nowrap;
+}
+
+.cv-root .cv-editorial-sheet .ed-entry-summary {
+  margin: 0.8mm 0 1mm 0 !important;
+  font-size: max(8.7pt, calc(9.2pt * var(--cv-font-scale, 1.0))) !important;
+  line-height: var(--cv-line-height, 1.36) !important;
+  color: var(--cv-color-text-muted, #334155) !important;
+}
+
+.cv-root .cv-editorial-sheet .ed-bullets {
+  margin: 0.9mm 0 0 0 !important;
+  padding-left: 4.2mm !important;
+  list-style-type: disc !important;
+  list-style-position: outside !important;
+}
+
+.cv-root .cv-editorial-sheet .ed-bullets li {
+  display: list-item !important;
+  margin-bottom: 0.7mm !important;
+  font-size: max(8.7pt, calc(9.35pt * var(--cv-font-scale, 1.0))) !important;
+  line-height: var(--cv-line-height, 1.36) !important;
+  color: var(--cv-color-text, #111827) !important;
+}
+
+.cv-root .cv-editorial-sheet .ed-bullets li:last-child {
+  margin-bottom: 0 !important;
+}
+
+.cv-root .cv-editorial-sheet .ed-skills-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1mm;
+}
+
+.cv-root .cv-editorial-sheet .ed-skill-line {
+  font-size: max(8.7pt, calc(9.25pt * var(--cv-font-scale, 1.0))) !important;
+  line-height: var(--cv-line-height, 1.35) !important;
+  color: var(--cv-color-text, #111827) !important;
+}
+
+.cv-root .cv-editorial-sheet .ed-inline-stack,
+.cv-root .cv-editorial-sheet .ed-tech-pipe {
+  font-weight: 400 !important;
+  color: var(--cv-color-text-muted, #475569) !important;
+  font-size: max(8.5pt, calc(9.0pt * var(--cv-font-scale, 1.0))) !important;
+}
+
+/* ── PRESET 01: HARVARD CLASSIC (Serif OCS Gold Standard) ── */
+.cv-root .cv-preset-harvard {
+  font-family: 'Lora', var(--cv-font-body, Georgia, serif) !important;
+}
+
+.cv-root .cv-preset-harvard .ed-harvard-header {
+  text-align: center;
+  margin-bottom: var(--cv-section-gap, 4mm);
+  padding-bottom: 2.5mm;
+  border-bottom: 1pt solid var(--cv-color-primary, #111827);
+}
+
+.cv-root .cv-preset-harvard .ed-name {
+  margin: 0 !important;
+  font-family: 'Lora', var(--cv-font-heading, Georgia, serif) !important;
+  font-size: calc(19.5pt * var(--cv-font-scale, 1.0)) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.01em !important;
+  color: var(--cv-color-primary, #111827) !important;
+}
+
+.cv-root .cv-preset-harvard .ed-role {
+  margin-top: 1mm;
+  font-size: max(9.2pt, calc(10.0pt * var(--cv-font-scale, 1.0))) !important;
+  color: var(--cv-color-secondary, #374151) !important;
+  font-weight: 600;
+}
+
+.cv-root .cv-preset-harvard .ed-inline-contacts {
+  margin-top: 1.5mm;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 3.5pt 5pt;
+  font-size: max(8.6pt, calc(8.9pt * var(--cv-font-scale, 1.0))) !important;
+  color: var(--cv-color-text-muted, #4b5563) !important;
+}
+
+.cv-root .cv-preset-harvard .ed-dot-sep {
+  opacity: 0.55;
+}
+
+.cv-root .cv-preset-harvard .ed-section-heading {
+  font-family: 'Lora', var(--cv-font-heading, Georgia, serif) !important;
+  border-bottom: 0.75pt solid var(--cv-color-primary, #111827) !important;
+}
+
+/* ── PRESET 02: JAKE'S TECH (Big Tech / RenderCV High-Density ATS) ── */
+.cv-root .cv-preset-jakes {
+  font-family: 'Inter', var(--cv-font-body, sans-serif) !important;
+  padding: var(--cv-page-pad-y, 12.5mm) var(--cv-page-pad-x, 14mm);
+}
+
+.cv-root .cv-preset-jakes .ed-jakes-header {
+  text-align: center;
+  margin-bottom: var(--cv-section-gap, 3.6mm);
+}
+
+.cv-root .cv-preset-jakes .ed-name {
+  margin: 0 !important;
+  font-family: 'Plus Jakarta Sans', var(--cv-font-heading, sans-serif) !important;
+  font-size: calc(19.5pt * var(--cv-font-scale, 1.0)) !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em !important;
+  color: var(--cv-color-primary, #0f172a) !important;
+}
+
+.cv-root .cv-preset-jakes .ed-role {
+  margin-top: 0.8mm;
+  font-size: max(9.1pt, calc(9.8pt * var(--cv-font-scale, 1.0))) !important;
+  font-weight: 600;
+  color: var(--cv-color-accent, #1d4ed8) !important;
+}
+
+.cv-root .cv-preset-jakes .ed-jakes-contacts {
+  margin-top: 1.6mm;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2.5pt 9pt;
+  font-size: max(8.5pt, calc(8.8pt * var(--cv-font-scale, 1.0))) !important;
+  color: var(--cv-color-text-muted, #334155) !important;
+}
+
+.cv-root .cv-preset-jakes .ed-jakes-contacts a,
+.cv-root .cv-preset-jakes .ed-jakes-contacts span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3pt;
+}
+
+.cv-root .cv-preset-jakes .ed-section-heading {
+  border-bottom: 0.9pt solid var(--cv-color-primary, #0f172a) !important;
+  letter-spacing: 0.08em !important;
+}
+
+.cv-root .cv-preset-jakes .ed-jakes-skills-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1mm;
+}
+
+.cv-root .cv-preset-jakes .ed-jakes-skill-row {
+  display: grid;
+  grid-template-columns: 38mm 1fr;
+  gap: 3mm;
+  align-items: baseline;
+  font-size: max(8.7pt, calc(9.1pt * var(--cv-font-scale, 1.0))) !important;
+  line-height: 1.34 !important;
+}
+
+.cv-root .cv-preset-jakes .ed-jakes-skill-cat {
+  color: var(--cv-color-primary, #0f172a) !important;
+  font-weight: 700;
+}
+
+/* ── PRESET 03: SWISS EDITORIAL (Asymmetric 21/79 Architectural Grid) ── */
+.cv-root .cv-preset-swiss .ed-swiss-masthead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12pt;
+  padding-left: 3.5mm;
+  border-left: 2.5pt solid var(--cv-color-accent, #1d4ed8);
+  padding-bottom: 3.5mm;
+  margin-bottom: var(--cv-section-gap, 4mm);
+  border-bottom: 0.75pt solid var(--cv-color-border, #cbd5e1);
+}
+
+.cv-root .cv-preset-swiss .ed-name {
+  margin: 0 !important;
+  font-family: 'Plus Jakarta Sans', var(--cv-font-heading, sans-serif) !important;
+  font-size: calc(20pt * var(--cv-font-scale, 1.0)) !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.025em !important;
+  color: var(--cv-color-primary, #0f172a) !important;
+}
+
+.cv-root .cv-preset-swiss .ed-role {
+  margin-top: 1.2mm;
+  font-size: max(9.1pt, calc(9.8pt * var(--cv-font-scale, 1.0))) !important;
+  color: var(--cv-color-secondary, #334155) !important;
+  font-weight: 500;
+}
+
+.cv-root .cv-preset-swiss .ed-swiss-contacts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1.2pt;
+  font-size: max(8.5pt, calc(8.6pt * var(--cv-font-scale, 1.0))) !important;
+  color: var(--cv-color-text-muted, #475569) !important;
+  flex-shrink: 0;
+}
+
+.cv-root .cv-preset-swiss .ed-swiss-contacts a,
+.cv-root .cv-preset-swiss .ed-swiss-contacts span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3.5pt;
+}
+
+.cv-root .cv-preset-swiss .ed-swiss-band {
+  display: grid;
+  grid-template-columns: 34mm 1fr;
+  gap: 5mm;
+  padding-bottom: calc(var(--cv-section-gap, 4mm) * 0.75);
+  margin-bottom: calc(var(--cv-section-gap, 4mm) * 0.75);
+  border-bottom: 0.5pt solid var(--cv-color-border, #e2e8f0);
+}
+
+.cv-root .cv-preset-swiss .ed-swiss-band:last-child {
+  border-bottom: none;
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+.cv-root .cv-preset-swiss .ed-swiss-rail {
+  margin: 0.4mm 0 0 0 !important;
+  font-family: 'Plus Jakarta Sans', var(--cv-font-heading, sans-serif) !important;
+  font-size: max(8.6pt, calc(8.9pt * var(--cv-font-scale, 1.0))) !important;
+  font-weight: 700 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.09em !important;
+  color: var(--cv-color-accent, #1d4ed8) !important;
+  border: none !important;
+}
+
+.cv-root .cv-preset-swiss .ed-swiss-company {
+  font-weight: 500 !important;
+  color: var(--cv-color-secondary, #475569) !important;
+}
+
+.cv-root .cv-editorial-sheet .ed-swiss-tags {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 3pt !important;
+  margin-top: 1.2mm !important;
+}
+
+.cv-root .cv-editorial-sheet .ed-swiss-tag {
+  display: inline-block !important;
+  padding: 0.8pt 5pt !important;
+  border: 0.5pt solid var(--cv-color-border, #cbd5e1) !important;
+  border-radius: 2pt !important;
+  background-color: var(--cv-color-surface, #f8fafc) !important;
+  font-size: max(8.5pt, calc(8.5pt * var(--cv-font-scale, 1.0))) !important;
+  color: var(--cv-color-secondary, #334155) !important;
+}
+
+/* ── PRESET 04: EXECUTIVE BOARDROOM (C-Level KPI Masthead) ── */
+.cv-root .cv-preset-executive .ed-exec-masthead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12pt;
+  border-top: 2.5pt solid var(--cv-color-primary, #111827);
+  border-bottom: 0.75pt solid var(--cv-color-border, #cbd5e1);
+  padding: 3mm 0 2.8mm 0;
+  margin-bottom: var(--cv-section-gap, 3.8mm);
+}
+
+.cv-root .cv-preset-executive .ed-name {
+  margin: 0 !important;
+  font-family: 'Lora', var(--cv-font-heading, Georgia, serif) !important;
+  font-size: calc(20.5pt * var(--cv-font-scale, 1.0)) !important;
+  font-weight: 700 !important;
+  color: var(--cv-color-primary, #111827) !important;
+}
+
+.cv-root .cv-preset-executive .ed-role {
+  margin-top: 0.8mm;
+  font-size: max(9.2pt, calc(9.9pt * var(--cv-font-scale, 1.0))) !important;
+  font-weight: 600;
+  color: var(--cv-color-accent, #1e3a8a) !important;
+}
+
+.cv-root .cv-preset-executive .ed-exec-contacts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1.5pt;
+  font-size: max(8.5pt, calc(8.7pt * var(--cv-font-scale, 1.0))) !important;
+  color: var(--cv-color-text-muted, #475569) !important;
+}
+
+.cv-root .cv-preset-executive .ed-exec-contacts a,
+.cv-root .cv-preset-executive .ed-exec-contacts span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3.5pt;
+}
+
+.cv-root .cv-preset-executive .ed-exec-summary {
+  margin: 0 !important;
+  font-size: max(9.0pt, calc(9.6pt * var(--cv-font-scale, 1.0))) !important;
+  line-height: var(--cv-line-height, 1.42) !important;
+  color: var(--cv-color-text, #111827) !important;
+}
+
+.cv-root .cv-preset-executive .ed-exec-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3mm;
+  margin-bottom: var(--cv-section-gap, 4mm);
+  break-inside: avoid;
+}
+
+.cv-root .cv-preset-executive .ed-exec-kpi-card {
+  padding: 2.2mm 2.8mm;
+  background-color: var(--cv-color-surface, #f8fafc);
+  border: 0.6pt solid var(--cv-color-border, #cbd5e1);
+  border-top: 1.8pt solid var(--cv-color-accent, #1e3a8a);
+  border-radius: 2pt;
+}
+
+.cv-root .cv-preset-executive .ed-exec-kpi-value {
+  font-family: 'Lora', var(--cv-font-heading, Georgia, serif) !important;
+  font-size: calc(13.5pt * var(--cv-font-scale, 1.0)) !important;
+  font-weight: 700 !important;
+  color: var(--cv-color-primary, #111827) !important;
+  font-variant-numeric: tabular-nums !important;
+  line-height: 1.15;
+}
+
+.cv-root .cv-preset-executive .ed-exec-kpi-label {
+  margin-top: 0.8mm;
+  font-size: max(8.5pt, calc(8.5pt * var(--cv-font-scale, 1.0))) !important;
+  line-height: 1.25 !important;
+  color: var(--cv-color-text-muted, #475569) !important;
+}
+
+.cv-root .cv-preset-executive .ed-exec-sep {
+  opacity: 0.45;
+  margin: 0 2pt;
+}
+
+.cv-root .cv-preset-executive .ed-exec-two-col,
+.cv-root .cv-preset-executive .ed-exec-footer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5mm;
+}
+
+.cv-root .cv-preset-executive .ed-exec-stack {
+  font-size: max(8.5pt, calc(8.6pt * var(--cv-font-scale, 1.0))) !important;
+  color: var(--cv-color-accent, #1e3a8a) !important;
+  font-weight: 600;
+}
+
+/* ── PRESET 05: MODERN DUO ATS-FIRST (2-Col Visual, Strict Linear DOM) ── */
+.cv-root .cv-preset-duo {
+  padding: var(--cv-page-pad-y, 12.5mm) var(--cv-page-pad-x, 13.5mm);
+}
+
+.cv-root .cv-preset-duo .ed-duo-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10pt;
+  padding-bottom: 3mm;
+  margin-bottom: var(--cv-section-gap, 4mm);
+  border-bottom: 1.25pt solid var(--cv-color-primary, #0f172a);
+}
+
+.cv-root .cv-preset-duo .ed-name {
+  margin: 0 !important;
+  font-family: 'Plus Jakarta Sans', var(--cv-font-heading, sans-serif) !important;
+  font-size: calc(19.5pt * var(--cv-font-scale, 1.0)) !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em !important;
+  color: var(--cv-color-primary, #0f172a) !important;
+}
+
+.cv-root .cv-preset-duo .ed-role {
+  margin-top: 0.8mm;
+  font-size: max(9.1pt, calc(9.6pt * var(--cv-font-scale, 1.0))) !important;
+  font-weight: 600;
+  color: var(--cv-color-accent, #1d4ed8) !important;
+}
+
+.cv-root .cv-preset-duo .ed-duo-contacts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2pt 8pt;
+  max-width: 52%;
+  font-size: max(8.5pt, calc(8.6pt * var(--cv-font-scale, 1.0))) !important;
+  color: var(--cv-color-text-muted, #475569) !important;
+}
+
+.cv-root .cv-preset-duo .ed-duo-contacts a,
+.cv-root .cv-preset-duo .ed-duo-contacts span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3pt;
+}
+
+.cv-root .cv-preset-duo .ed-duo-grid {
+  display: grid !important;
+  grid-template-columns: 54mm 1fr !important;
+  grid-template-areas: "sidebar main" !important;
+  gap: 5.5mm !important;
+  align-items: start;
+}
+
+.cv-root .cv-preset-duo .ed-duo-main {
+  grid-area: main !important;
+  min-width: 0;
+}
+
+.cv-root .cv-preset-duo .ed-duo-sidebar {
+  grid-area: sidebar !important;
+  min-width: 0;
+  padding: 3mm;
+  background-color: var(--cv-color-sidebar, #f8fafc) !important;
+  border: 0.5pt solid var(--cv-color-border, #e2e8f0) !important;
+  border-radius: 3pt;
+}
+
+.cv-root .cv-preset-duo .ed-duo-skill-group {
+  margin-bottom: 2.5mm;
+}
+
+.cv-root .cv-preset-duo .ed-duo-skill-name {
+  font-size: max(8.6pt, calc(8.9pt * var(--cv-font-scale, 1.0))) !important;
+  font-weight: 700;
+  color: var(--cv-color-primary, #0f172a) !important;
+  margin-bottom: 1mm;
+}
+
+.cv-root .cv-preset-duo .ed-duo-skill-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2.5pt;
+}
+
+.cv-root .cv-preset-duo .ed-duo-tag {
+  display: inline-block;
+  padding: 0.8pt 4.5pt;
+  border-radius: 2pt;
+  background-color: var(--cv-color-bg, #ffffff);
+  border: 0.5pt solid var(--cv-color-border, #cbd5e1);
+  font-size: max(8.5pt, calc(8.5pt * var(--cv-font-scale, 1.0))) !important;
+  color: var(--cv-color-text, #1e293b) !important;
+}
+
+.cv-root .cv-preset-duo .ed-duo-edu,
+.cv-root .cv-preset-duo .ed-duo-cert {
+  margin-bottom: 2mm;
+}
+
+.cv-root .cv-preset-duo .ed-duo-sidebar .ed-entry-date {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+
+.cv-root .cv-preset-duo .ed-duo-cert-name {
+  font-size: max(8.6pt, calc(8.8pt * var(--cv-font-scale, 1.0))) !important;
+  font-weight: 600;
+  color: var(--cv-color-text, #0f172a) !important;
+  line-height: 1.28;
+}
+
+.cv-root .cv-preset-duo .ed-duo-lang-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 4pt;
+  font-size: max(8.6pt, calc(8.8pt * var(--cv-font-scale, 1.0))) !important;
+  margin-bottom: 1mm;
+}
+
+/* ── UNIVERSAL DOCUMENT PRESETS (Executive Brief, Tech RFC, Commercial Proposal) ── */
+.cv-root .cv-doc-universal {
+  padding: var(--cv-page-pad-y, 15mm) var(--cv-page-pad-x, 16mm);
+}
+
+.cv-root .cv-doc-universal .doc-kicker {
+  font-size: 8.6pt !important;
+  font-weight: 700 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.1em !important;
+  color: var(--cv-color-accent, #1d4ed8) !important;
+  margin-bottom: 1.5mm;
+}
+
+.cv-root .cv-doc-universal .doc-title {
+  margin: 0 !important;
+  font-family: var(--cv-font-heading, 'Plus Jakarta Sans', sans-serif) !important;
+  font-size: calc(20pt * var(--cv-font-scale, 1.0)) !important;
+  font-weight: 700 !important;
+  color: var(--cv-color-primary, #0f172a) !important;
+  line-height: 1.18 !important;
+}
+
+.cv-root .cv-doc-universal .doc-subtitle {
+  margin: 1.5mm 0 0 0 !important;
+  font-size: max(9.5pt, calc(10.4pt * var(--cv-font-scale, 1.0))) !important;
+  color: var(--cv-color-text-muted, #475569) !important;
+}
+
+.cv-root .cv-doc-universal .doc-meta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3pt 12pt;
+  margin-top: 3mm;
+  padding-top: 2mm;
+  border-top: 0.75pt solid var(--cv-color-border, #cbd5e1);
+  font-size: 8.6pt !important;
+  color: var(--cv-color-text-muted, #475569) !important;
+}
+
+.cv-root .cv-doc-universal .doc-table {
+  display: table !important;
+  width: 100% !important;
+  table-layout: fixed !important;
+  border-collapse: collapse !important;
+  margin: 2mm 0 !important;
+  font-size: max(8.7pt, calc(9.2pt * var(--cv-font-scale, 1.0))) !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+.cv-root .cv-doc-universal .doc-table thead {
+  display: table-header-group !important;
+}
+
+.cv-root .cv-doc-universal .doc-table tbody {
+  display: table-row-group !important;
+}
+
+.cv-root .cv-doc-universal .doc-table tr {
+  display: table-row !important;
+  break-inside: avoid !important;
+}
+
+.cv-root .cv-doc-universal .doc-table th,
+.cv-root .cv-doc-universal .doc-table td {
+  display: table-cell !important;
+}
+
+.cv-root .cv-doc-universal .doc-table th {
+  text-align: left;
+  padding: 2mm 2.5mm;
+  background-color: var(--cv-color-surface, #f1f5f9);
+  border-bottom: 1pt solid var(--cv-color-primary, #0f172a);
+  color: var(--cv-color-primary, #0f172a) !important;
+  font-weight: 700;
+}
+
+.cv-root .cv-doc-universal .doc-table td {
+  padding: 1.8mm 2.5mm;
+  border-bottom: 0.5pt solid var(--cv-color-border, #e2e8f0);
+  vertical-align: top;
+}
+
+.cv-root .cv-doc-universal .doc-table tr {
+  break-inside: avoid;
+}
+
+.cv-root .cv-doc-universal .doc-callout {
+  padding: 3mm 3.5mm;
+  margin: 2.5mm 0;
+  background-color: var(--cv-color-surface, #f8fafc);
+  border-left: 2.5pt solid var(--cv-color-accent, #1d4ed8);
+  border-radius: 0 3pt 3pt 0;
+  break-inside: avoid;
+}
+
+.cv-root .cv-doc-universal .doc-code {
+  margin: 2mm 0;
+  padding: 2.8mm 3.2mm;
+  background-color: #0f172a;
+  color: #e2e8f0 !important;
+  font-family: 'Fira Code', 'Courier Prime', monospace !important;
+  font-size: 8.5pt !important;
+  line-height: 1.4 !important;
+  border-radius: 3pt;
+  white-space: pre-wrap;
+  word-break: break-word;
+  break-inside: avoid;
+}
+
+@media print {
+  .cv-root .cv-editorial-sheet {
+    background-color: transparent !important;
+  }
+  .cv-root .cv-preset-duo .ed-duo-grid {
+    display: grid !important;
+    grid-template-columns: 54mm 1fr !important;
+    grid-template-areas: "sidebar main" !important;
+  }
+  .cv-root .cv-preset-swiss .ed-swiss-band {
+    display: grid !important;
+    grid-template-columns: 34mm 1fr !important;
+  }
+  .cv-root .cv-preset-jakes .ed-jakes-skill-row {
+    display: grid !important;
+    grid-template-columns: 38mm 1fr !important;
+  }
+  .cv-root .cv-preset-executive .ed-exec-kpis {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+  .cv-root .cv-preset-executive .ed-exec-two-col,
+  .cv-root .cv-preset-executive .ed-exec-footer-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}

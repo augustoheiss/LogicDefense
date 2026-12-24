@@ -42,6 +42,11 @@ _PUBLIC_FONTS_DIR = os.path.join(_REPO_ROOT, "public", "fonts")
 
 _SUPPORTED_FORMATS = {"a4", "a3", "a5", "letter", "legal", "tabloid", "custom"}
 _SUPPORTED_LAYOUTS = {
+    "harvard_classic",
+    "jakes_tech",
+    "swiss_editorial",
+    "executive_board",
+    "modern_duo_ats",
     "modular",
     "linear",
     "sidebar",
@@ -53,7 +58,17 @@ _SUPPORTED_LAYOUTS = {
     "dynamic_math",
     "canvas_livre",
 }
-_SUPPORTED_THEMES = {"executive", "creative", "minimalist", "white", "terminal"}
+_SUPPORTED_THEMES = {
+    "executive",
+    "creative",
+    "minimalist",
+    "white",
+    "terminal",
+    "slate_ink",
+    "burgundy_ivy",
+    "forest_sage",
+}
+_SUPPORTED_DOC_PRESETS = {"executive_brief", "tech_rfc", "commercial_proposal"}
 
 _STOPWORDS = {
     "de", "a", "o", "as", "os", "em", "um", "uma", "para", "com", "nao", "no", "se", "na", "por",
@@ -501,31 +516,59 @@ def _build_fallback_vector_html(
 
 async def render_yaml_to_pdf(
     yaml_str: str,
-    layout: str = "linear",
-    theme: str = "executive",
+    layout: str = "jakes_tech",
+    theme: str = "slate_ink",
     view_mode: str = "cv",
     page_format: str = "a4",
     custom_width_mm: Optional[float] = None,
     custom_height_mm: Optional[float] = None,
     auto_fit_single_page: bool = True,
+    target_pages: Optional[Any] = None,
     background_pattern: Optional[str] = None,
+    design_tokens: Optional[Dict[str, Any]] = None,
     job_description: Optional[str] = None,
+    embed_source: bool = True,
+    document_mode: str = "cv",
+    document_preset: str = "executive_brief",
 ) -> Tuple[bytes, Dict[str, Any]]:
     """
-    Compila YAML canônico diretamente em PDF Vetorial Tagged (PDF/UA-1).
-    Retorna `(pdf_bytes, meta)` onde `meta` contém engine, atsScore, fitScale, renderMs e fontsLoaded.
+    Compila YAML canonico diretamente em Smart Hybrid PDF Vetorial Tagged (PDF/UA-1).
+    Embute `heisslab-source.yaml` + `heisslab-design.json` (lossless editable) e retorna
+    telemetria verificada via PyMuPDF (page_count, visual_score, type3_fonts, min_font_pt, min_margin_mm).
     """
-    t0 = time.perf_counter()
-    cv_dict = parse_cv_yaml_strict(yaml_str)
+    from services.cv_smart_pdf_service import (
+        _sanitize_design_dict,
+        audit_pdf_visual_geometry,
+        embed_source_bundle,
+    )
 
-    safe_layout = layout if layout in _SUPPORTED_LAYOUTS else "linear"
-    safe_theme = theme if theme in _SUPPORTED_THEMES else "executive"
+    t0 = time.perf_counter()
+    is_universal = document_mode == "universal"
+    cv_dict = yaml.safe_load(yaml_str) if is_universal else parse_cv_yaml_strict(yaml_str)
+    if is_universal and (not isinstance(cv_dict, dict) or not cv_dict):
+        raise ValueError("Documento YAML universal deve ser um mapeamento raiz valido.")
+
+    safe_layout = layout if layout in _SUPPORTED_LAYOUTS else "jakes_tech"
+    safe_theme = theme if theme in _SUPPORTED_THEMES else "slate_ink"
+    safe_doc_preset = document_preset if document_preset in _SUPPORTED_DOC_PRESETS else "executive_brief"
     safe_format = (page_format or "a4").lower()
     if safe_format not in _SUPPORTED_FORMATS:
         raise ValueError(f"Formato inválido: '{page_format}'.")
 
-    ats_report = compute_ats_audit_python(yaml_str, job_description)
+    safe_tokens = _sanitize_design_dict(design_tokens or {})
+    ats_report = (
+        {"overallScore": 100, "densityStats": {"pageEstimate": 1}}
+        if is_universal
+        else compute_ats_audit_python(yaml_str, job_description)
+    )
+    expected_name = None
+    if not is_universal and isinstance(cv_dict.get("basics"), dict):
+        expected_name = cv_dict["basics"].get("name")
+
     dist_dir = _find_frontend_dist_dir()
+    pdf_bytes: Optional[bytes] = None
+    engine_used = "deterministic-yaml-html"
+    ready_info: Dict[str, Any] = {}
 
     # MODO A: Zero-Divergence React Shell (servido 100% do disco local, rede externa bloqueada!)
     if dist_dir is not None:
@@ -589,6 +632,10 @@ async def render_yaml_to_pdf(
 
                 await page.route("**/*", _local_dist_route)
 
+                design_payload: Dict[str, Any] = {
+                    **safe_tokens,
+                    "backgroundPattern": background_pattern or "none",
+                }
                 render_input: Dict[str, Any] = {
                     "yaml": yaml_str,
                     "layout": safe_layout,
@@ -597,10 +644,12 @@ async def render_yaml_to_pdf(
                     "pageFormat": safe_format,
                     "autoFitSinglePage": auto_fit_single_page,
                     "jobDescription": job_description,
-                    "designConfig": {
-                        "backgroundPattern": background_pattern or "none",
-                    },
+                    "designConfig": design_payload,
+                    "documentMode": "universal" if is_universal else "cv",
+                    "documentPreset": safe_doc_preset,
                 }
+                if target_pages in (1, 2, "auto"):
+                    render_input["targetPages"] = target_pages
                 if safe_format == "custom" and custom_width_mm and custom_height_mm:
                     render_input["customPageDimensions"] = {
                         "widthMm": custom_width_mm,
@@ -629,17 +678,7 @@ async def render_yaml_to_pdf(
                     pdf_kwargs["format"] = safe_format.upper()
 
                 pdf_bytes = await asyncio.wait_for(page.pdf(**pdf_kwargs), timeout=15.0)
-                elapsed_ms = int((time.perf_counter() - t0) * 1000)
-
-                return pdf_bytes, {
-                    "engine": "react-zero-divergence",
-                    "ats_score": ready_info.get("atsScore", ats_report["overallScore"]),
-                    "fit_scale": ready_info.get("fitScale", 1.0),
-                    "converged": ready_info.get("converged", True),
-                    "fonts_loaded": ready_info.get("fontsLoaded", 0),
-                    "page_estimate": ats_report["densityStats"]["pageEstimate"],
-                    "render_ms": elapsed_ms,
-                }
+                engine_used = "react-zero-divergence"
             finally:
                 try:
                     await page.close()
@@ -653,28 +692,71 @@ async def render_yaml_to_pdf(
             sem.release()
 
     # MODO B: Fallback determinístico backend-only (sem JS, rede bloqueada)
-    fallback_html = _build_fallback_vector_html(
-        cv=cv_dict,
-        theme=safe_theme,
-        layout=safe_layout,
-        page_format=safe_format,
-        view_mode=view_mode,
+    if pdf_bytes is None:
+        fallback_html = _build_fallback_vector_html(
+            cv=cv_dict,
+            theme=safe_theme,
+            layout=safe_layout,
+            page_format=safe_format,
+            view_mode=view_mode,
+        )
+        pdf_bytes = await PlaywrightPDFService.render_pdf_from_html(
+            html_content=fallback_html,
+            page_format=None if safe_format == "custom" else safe_format,
+            page_width=f"{custom_width_mm}mm" if (safe_format == "custom" and custom_width_mm) else None,
+            page_height=f"{custom_height_mm}mm" if (safe_format == "custom" and custom_height_mm) else None,
+            allow_javascript=False,
+            offline_only=True,
+        )
+
+    # Smart Hybrid PDF: embute heisslab-source.yaml + heisslab-design.json em /EmbeddedFiles
+    smart_embedded = False
+    if embed_source:
+        manifest_design = {
+            **safe_tokens,
+            "layout": safe_layout,
+            "theme": safe_theme,
+            "page_format": safe_format,
+            "view_mode": view_mode,
+            "document_mode": "universal" if is_universal else "cv",
+            "document_preset": safe_doc_preset,
+        }
+        pdf_bytes = embed_source_bundle(
+            pdf_bytes=pdf_bytes,
+            yaml_str=yaml_str,
+            design_dict=manifest_design,
+            audit_meta={
+                "ats_score": ready_info.get("atsScore", ats_report["overallScore"]),
+                "engine": engine_used,
+            },
+        )
+        smart_embedded = True
+
+    # Auditoria fisica real via PyMuPDF (< 30ms)
+    numeric_target_pages = target_pages if isinstance(target_pages, int) else (1 if (auto_fit_single_page and not is_universal and view_mode == "cv") else None)
+    visual = audit_pdf_visual_geometry(
+        pdf_bytes=pdf_bytes,
+        expected_name=expected_name,
+        target_pages=numeric_target_pages,
+        include_pngs=False,
     )
-    pdf_bytes = await PlaywrightPDFService.render_pdf_from_html(
-        html_content=fallback_html,
-        page_format=None if safe_format == "custom" else safe_format,
-        page_width=f"{custom_width_mm}mm" if (safe_format == "custom" and custom_width_mm) else None,
-        page_height=f"{custom_height_mm}mm" if (safe_format == "custom" and custom_height_mm) else None,
-        allow_javascript=False,
-        offline_only=True,
-    )
+
     elapsed_ms = int((time.perf_counter() - t0) * 1000)
     return pdf_bytes, {
-        "engine": "deterministic-yaml-html",
-        "ats_score": ats_report["overallScore"],
-        "fit_scale": 1.0,
-        "converged": True,
-        "fonts_loaded": 0,
-        "page_estimate": ats_report["densityStats"]["pageEstimate"],
+        "engine": engine_used,
+        "ats_score": ready_info.get("atsScore", ats_report["overallScore"]),
+        "fit_scale": ready_info.get("fitScale", 1.0),
+        "applied_font_scale": ready_info.get("appliedFontScale", 1.0),
+        "converged": ready_info.get("converged", visual["pageCount"] <= (numeric_target_pages or 99)),
+        "excess_height_mm": ready_info.get("excessHeightMm", 0),
+        "fonts_loaded": ready_info.get("fontsLoaded", 0),
+        "page_estimate": visual["pageCount"],
+        "visual_score": visual["visualQualityScore"],
+        "type3_fonts": visual["type3FontCount"],
+        "min_font_pt": visual["minFontPt"],
+        "min_margin_mm": visual["minMarginMm"],
+        "ats_reading_order_ok": visual["atsReadingOrderOk"],
+        "smart_embedded": smart_embedded,
+        "visual_audit": visual,
         "render_ms": elapsed_ms,
     }

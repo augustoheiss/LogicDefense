@@ -97,11 +97,50 @@
   --theme-default-body: 'Courier Prime', monospace;
   --theme-default-primary: #4ade80;
   --theme-default-secondary: #22c55e;
-  --theme-default-text: #86efac;
+  --theme-default-text: #e2e8f0;
   --theme-default-bg: #090d16;
-  --theme-default-surface: #0f172a;
+  --theme-default-surface: #111827;
   --theme-default-border: #166534;
   --theme-default-accent: #22c55e;
+}
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   ■  6. TEMAS EDITORIAIS v4 (slate_ink, burgundy_ivy, forest_sage)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+.theme-slate_ink {
+  --theme-default-heading: 'Plus Jakarta Sans', sans-serif;
+  --theme-default-body: 'Inter', sans-serif;
+  --theme-default-primary: #0f172a;
+  --theme-default-secondary: #334155;
+  --theme-default-text: #1e293b;
+  --theme-default-bg: #ffffff;
+  --theme-default-surface: #f8fafc;
+  --theme-default-border: #cbd5e1;
+  --theme-default-accent: #1d4ed8;
+}
+
+.theme-burgundy_ivy {
+  --theme-default-heading: 'Lora', Georgia, serif;
+  --theme-default-body: 'Inter', sans-serif;
+  --theme-default-primary: #6b1d2b;
+  --theme-default-secondary: #3f3f46;
+  --theme-default-text: #18181b;
+  --theme-default-bg: #ffffff;
+  --theme-default-surface: #faf8f8;
+  --theme-default-border: #e4dede;
+  --theme-default-accent: #7f1d1d;
+}
+
+.theme-forest_sage {
+  --theme-default-heading: 'Plus Jakarta Sans', sans-serif;
+  --theme-default-body: 'Inter', sans-serif;
+  --theme-default-primary: #14532d;
+  --theme-default-secondary: #1e3a2f;
+  --theme-default-text: #111827;
+  --theme-default-bg: #ffffff;
+  --theme-default-surface: #f6faf7;
+  --theme-default-border: #d1e3d6;
+  --theme-default-accent: #15803d;
 }
 
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -208,22 +247,22 @@
 .cv-root p,
 .cv-root li {
   font-family: var(--cv-font-body, var(--theme-default-body, 'Inter', sans-serif)) !important;
-  font-size: calc(0.92 * var(--cv-rem, 13.067px) * var(--cv-font-scale, 1.0)) !important;
-  line-height: calc(1.5 * var(--cv-font-scale, 1.0)) !important;
+  font-size: max(8.8pt, calc(0.92 * var(--cv-rem, 13.067px) * var(--cv-font-scale, 1.0))) !important;
+  line-height: var(--cv-line-height, 1.44) !important;
   color: var(--cv-color-text, var(--theme-default-text, #0f172a)) !important;
 }
 
-/* Badges e Tags */
+/* Badges e Tags (piso tipográfico legível >= 8.5pt) */
 .cv-root .cv-badge,
 .cv-root .cv-skill-tag,
 .cv-root .cv-meta-tag,
 .cv-root .cv-badge-pill,
 .cv-root .issuer-pill,
 .cv-root .tag {
-  border-color: var(--sec-skills-accent, var(--cv-color-accent, var(--theme-default-accent, #f97316))) !important;
-  color: var(--sec-skills-accent, var(--cv-color-accent, var(--theme-default-accent, #0284c7))) !important;
+  border-color: var(--sec-skills-border, var(--cv-color-border, var(--theme-default-border, #cbd5e1))) !important;
+  color: var(--sec-skills-accent, var(--cv-color-primary, var(--theme-default-primary, #0f172a))) !important;
   background-color: var(--sec-skills-bg, var(--cv-color-surface, var(--theme-default-surface, #f8fafc))) !important;
-  font-size: calc(0.78 * var(--cv-rem, 13.067px) * var(--cv-font-scale, 1.0)) !important;
+  font-size: max(8.5pt, calc(0.84 * var(--cv-rem, 13.067px) * var(--cv-font-scale, 1.0))) !important;
 }
 
 /* Cards, Boxes, Módulos e Superfícies */
@@ -479,10 +518,19 @@
 }
 
 .cv-root [data-category="work"] .cv-period-badge,
-.cv-root .cv-work-list .cv-period-badge,
+.cv-root .cv-work-list .cv-period-badge {
+  background-color: var(--sec-work-bg, var(--cv-color-surface, #f1f5f9)) !important;
+  border: 1px solid var(--sec-work-border, var(--cv-color-border, #cbd5e1)) !important;
+  color: var(--cv-color-text-muted, #475569) !important;
+  padding: 2px 7px !important;
+  border-radius: 4px !important;
+  font-variant-numeric: tabular-nums !important;
+  font-size: max(8.5pt, calc(0.84 * var(--cv-rem, 13.067px) * var(--cv-font-scale, 1.0))) !important;
+}
+
 .cv-root [data-category="work"] .cv-timeline-bullet {
-  background-color: var(--sec-work-accent, var(--cv-color-accent, #0284c7)) !important;
-  border-color: var(--sec-work-accent, var(--cv-color-accent, #0284c7)) !important;
+  background-color: var(--sec-work-accent, var(--cv-color-accent, #1e3a8a)) !important;
+  border-color: var(--sec-work-accent, var(--cv-color-accent, #1e3a8a)) !important;
   color: #ffffff !important;
 }
 
@@ -547,9 +595,13 @@
 
 .cv-root [data-category="education"] .cv-period-badge,
 .cv-root .cv-education-list .cv-period-badge {
-  background-color: var(--sec-education-accent, var(--cv-color-accent, #0284c7)) !important;
-  border-color: var(--sec-education-accent, var(--cv-color-accent, #0284c7)) !important;
-  color: #ffffff !important;
+  background-color: var(--sec-education-bg, var(--cv-color-surface, #f1f5f9)) !important;
+  border: 1px solid var(--sec-education-border, var(--cv-color-border, #cbd5e1)) !important;
+  color: var(--cv-color-text-muted, #475569) !important;
+  padding: 2px 7px !important;
+  border-radius: 4px !important;
+  font-variant-numeric: tabular-nums !important;
+  font-size: max(8.5pt, calc(0.84 * var(--cv-rem, 13.067px) * var(--cv-font-scale, 1.0))) !important;
 }
 
 /* 5. Competências / Skills */
@@ -911,4 +963,65 @@
 .cv-print-wrapper,
 .cv-canvas-workspace {
   background-color: var(--cv-color-workspace-bg, #0b1120) !important;
+}
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   ■  CURA VISUAL v4 — Bullets, Tags de Projeto & Largura Uniforme
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+.cv-root .cv-item-bullets,
+.cv-root .cv-bullets {
+  list-style-type: disc !important;
+  list-style-position: outside !important;
+  padding-left: 1.15rem !important;
+  margin: 0.25rem 0 0 0 !important;
+}
+
+.cv-root .cv-item-bullets li,
+.cv-root .cv-bullets li {
+  display: list-item !important;
+  margin-bottom: 0.18rem !important;
+}
+
+.cv-root .cv-project-tags {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 0.35rem !important;
+  margin-top: 0.35rem !important;
+}
+
+.cv-root .cv-project-tag {
+  display: inline-flex !important;
+  align-items: center !important;
+  padding: 1.5px 7px !important;
+  border-radius: 4px !important;
+  border: 1px solid var(--cv-color-border, #cbd5e1) !important;
+  background-color: var(--cv-color-bg, #ffffff) !important;
+  color: var(--cv-color-secondary, #334155) !important;
+  font-size: max(8.5pt, calc(0.82 * var(--cv-rem, 13.067px) * var(--cv-font-scale, 1.0))) !important;
+  font-weight: 500 !important;
+  line-height: 1.25 !important;
+}
+
+.cv-root .cv-work-list > .cv-atomic-box-wrapper,
+.cv-root .cv-projects-list > .cv-atomic-box-wrapper,
+.cv-root .cv-education-list > .cv-atomic-box-wrapper,
+.cv-root .cv-certificates-list > .cv-atomic-box-wrapper {
+  width: 100% !important;
+  flex: 1 1 100% !important;
+  box-sizing: border-box !important;
+}
+
+.cv-root .cv-section {
+  margin-bottom: var(--cv-section-gap, 0.7rem) !important;
+}
+
+.cv-root .cv-atomic-item--box {
+  padding: 0.55rem 0.75rem !important;
+  border-radius: 6px !important;
+  border: 1px solid var(--cv-color-border, #e2e8f0) !important;
+}
+
+.cv-root .cv-mono-icon {
+  color: var(--cv-color-text-muted, #64748b);
+  opacity: 0.85;
 }

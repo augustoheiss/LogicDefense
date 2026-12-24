@@ -7,6 +7,7 @@ Arquitetura refatorada (Set/2026):
   Endpoints de IA (generate/tailor/synthesize) suportam BYOK e Agent-Native.
 """
 
+import base64
 import logging
 import io
 import os
@@ -15,8 +16,8 @@ import time
 import zipfile
 from collections import defaultdict, deque
 import yaml
-from typing import Optional, Dict, Any
-from fastapi import APIRouter, HTTPException, Header, Query, Request, status
+from typing import Optional, Dict, Any, List, Union
+from fastapi import APIRouter, File, Form, HTTPException, Header, Query, Request, UploadFile, status
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -310,9 +311,59 @@ async def get_all_layouts_endpoint():
     Permite que agentes e automações (n8n, Python) descubram os modelos disponíveis.
     """
     return {
-        "service": "CV Maker 2.0 Declarative Layout Blueprints",
-        "count": 10,
+        "service": "CV Maker 4.0 Declarative Layout Blueprints",
+        "count": 15,
         "layouts": [
+            {
+                "id": "harvard_classic",
+                "name": "Global 01 - Harvard Classic (ATS Gold)",
+                "icon": "🏛️",
+                "description": "Padrão ouro Harvard OCS / Consultoria: 1 coluna serifada (Lora), filetes 0.75pt e zero caixas.",
+                "grid": "1fr",
+                "supports_photo": False,
+                "supports_cover_letter": True,
+                "tier": "global_editorial",
+            },
+            {
+                "id": "jakes_tech",
+                "name": "Global 02 - Jake's Tech (Big Tech ATS)",
+                "icon": "⚡",
+                "description": "Inspirado no Jake's Resume / RenderCV: alta densidade limpa, datas alinhadas à direita e skills inline compactas.",
+                "grid": "1fr",
+                "supports_photo": False,
+                "supports_cover_letter": True,
+                "tier": "global_editorial",
+            },
+            {
+                "id": "swiss_editorial",
+                "name": "Global 03 - Swiss Editorial (Grid 21/79)",
+                "icon": "✦",
+                "description": "Tipografia suíça com rail lateral de rótulos, fios 0.5pt, Plus Jakarta Sans + Inter e ordem DOM 100% ATS.",
+                "grid": "34mm 1fr",
+                "supports_photo": False,
+                "supports_cover_letter": True,
+                "tier": "global_editorial",
+            },
+            {
+                "id": "executive_board",
+                "name": "Global 04 - Executive Board (C-Level KPI)",
+                "icon": "👔",
+                "description": "Masthead executivo Lora + Inter com faixa de KPIs quantificados literais e respiração de diretoria.",
+                "grid": "1fr",
+                "supports_photo": False,
+                "supports_cover_letter": True,
+                "tier": "global_editorial",
+            },
+            {
+                "id": "modern_duo_ats",
+                "name": "Global 05 - Modern Duo (2 Colunas ATS-First)",
+                "icon": "◫",
+                "description": "2 colunas equilibradas (30/70) com ordem DOM ATS-first garantida no binário do PDF e zero clipping.",
+                "grid": "54mm 1fr",
+                "supports_photo": False,
+                "supports_cover_letter": True,
+                "tier": "global_editorial",
+            },
             {
                 "id": "modular",
                 "name": "Modelo A4 01 - Modular Cards",
@@ -413,13 +464,16 @@ async def get_all_themes_endpoint():
     Retorna a lista de temas visuais e texturas de fundo com seus estilos e paletas de cores.
     """
     return {
-        "service": "CV Maker 2.0 Visual Themes & Backgrounds",
+        "service": "CV Maker 4.0 Visual Themes & Backgrounds",
         "themes": [
-            {"id": "executive", "name": "👔 Executivo", "description": "Tipografia serifada clássica, tons neutros sóbrios e elegância corporativa."},
-            {"id": "creative", "name": "🎨 Criativo", "description": "Acentos modernos em roxo/índigo, cards com bordas suaves e arrojado."},
-            {"id": "minimalist", "name": "🔹 Minimalista", "description": "Linhas puras, contraste limpo, foco total em legibilidade técnica."},
+            {"id": "slate_ink", "name": "✒️ Slate Ink (Editorial)", "description": "Tinta grafite + ardósia com 1 acento cobalto discreto (Plus Jakarta Sans + Inter)."},
+            {"id": "executive", "name": "👔 Executivo", "description": "Tipografia serifada clássica (Lora), tons neutros sóbrios e elegância corporativa."},
+            {"id": "burgundy_ivy", "name": "🍷 Burgundy Ivy", "description": "Paleta acadêmica/consultoria em vinho profundo com Lora + Inter."},
+            {"id": "forest_sage", "name": "🌲 Forest Sage", "description": "Verde floresta institucional de alto contraste para sustentabilidade, finanças e liderança."},
+            {"id": "creative", "name": "🎨 Criativo", "description": "Acentos modernos em azul/índigo com contraste limpo."},
+            {"id": "minimalist", "name": "🔹 Minimalista", "description": "Linhas puras, contraste limpo, foco total em legibilidade técnica (Inter)."},
             {"id": "white", "name": "📄 White", "description": "Fundo ultra-clean, máxima economia de tinta e contraste nítido."},
-            {"id": "terminal", "name": ">_ Terminal", "description": "Estilo dark mode hacker/developer com fonte monoespaçada e acentos verdes/cyan."},
+            {"id": "terminal", "name": ">_ Terminal", "description": "Estilo dark mode hacker/developer com fonte monoespaçada e fundo #090d16 real."},
         ],
         "background_textures": [
             {"id": "none", "name": "Branco Puro ATS", "description": "Fundo clássico 100% limpo para sistemas ATS e máxima economia de impressão.", "url": "none"},
@@ -1082,15 +1136,20 @@ async def export_pdf_headless(
 
 class CVYamlToPDFRequest(BaseModel):
     yaml_content: str = Field(..., alias="yaml", min_length=20, max_length=512_000, description="Conteúdo YAML canônico do currículo (JSON Resume v1.0.0)")
-    layout: Optional[str] = Field(default="linear", description="Layout A4: modular, linear, sidebar, compact_split, editorial_accent, corporate_timeline, warm_magazine, hero_matrix, dynamic_math, canvas_livre")
-    theme: Optional[str] = Field(default="executive", description="Tema visual: executive, creative, minimalist, white, terminal")
+    layout: Optional[str] = Field(default="jakes_tech", description="Layout A4: harvard_classic, jakes_tech, swiss_editorial, executive_board, modern_duo_ats, modular, linear, sidebar, compact_split, editorial_accent, corporate_timeline, warm_magazine, hero_matrix, dynamic_math, canvas_livre")
+    theme: Optional[str] = Field(default="slate_ink", description="Tema visual: slate_ink, executive, burgundy_ivy, forest_sage, creative, minimalist, white, terminal")
     view_mode: Optional[str] = Field(default="cv", description="Modo: cv, cover_letter, both")
     page_format: Optional[str] = Field(default="a4", description="Formato de página: a4, a3, a5, letter, legal, tabloid, custom")
     custom_width_mm: Optional[float] = Field(default=None, ge=50, le=1000)
     custom_height_mm: Optional[float] = Field(default=None, ge=50, le=1500)
-    auto_fit_single_page: bool = Field(default=True, description="Ajuste automático de densidade para encaixar em 1 folha")
+    auto_fit_single_page: bool = Field(default=True, description="Ajuste automático de densidade para encaixar em 1 folha (piso legível >= 9.2pt)")
+    target_pages: Optional[Union[int, str]] = Field(default=None, description="Meta explícita de páginas: 1, 2 ou 'auto'")
     background_pattern: Optional[str] = Field(default="none", description="Textura de fundo (ou 'none')")
+    design_tokens: Optional[Dict[str, Any]] = Field(default=None, description="Overrides seguros de design (colorPrimary, colorAccent, fontHeading, fontBody, density, marginMm, fontScale)")
     job_description: Optional[str] = Field(default=None, description="Opcional: calcula X-CV-ATS-Score determinístico no header")
+    embed_source: bool = Field(default=True, description="Smart Hybrid PDF: embute heisslab-source.yaml e design.json em /EmbeddedFiles (lossless editable)")
+    return_format: Optional[str] = Field(default="pdf", description="'pdf' (binário application/pdf) ou 'json_bundle' (PDF base64 + visualAudit + atsAudit + opcional PNGs)")
+    include_pngs: bool = Field(default=False, description="Quando return_format='json_bundle', retorna PNG base64 de cada página para inspeção visual do agente")
     filename: Optional[str] = Field(default="curriculo.pdf", description="Nome do arquivo PDF")
 
     model_config = {"populate_by_name": True}
@@ -1103,7 +1162,85 @@ class CVAtsAuditRequest(BaseModel):
     model_config = {"populate_by_name": True}
 
 
-@router.post("/pdf", summary="One-Shot YAML → PDF Vetorial A4/Letter (Agent-Native v3)")
+class CVPdfInspectRequest(BaseModel):
+    pdf_base64: str = Field(..., min_length=40, max_length=7_000_000, description="Conteúdo binário do PDF em Base64 (máx. ~5 MB)")
+    job_description: Optional[str] = Field(default=None, description="Opcional: audita ATS contra a vaga alvo")
+    include_pngs: bool = Field(default=False, description="Inclui páginas rasterizadas em PNG Base64")
+
+
+class CVPdfVisualAuditRequest(BaseModel):
+    pdf_base64: str = Field(..., min_length=40, max_length=7_000_000, description="PDF em Base64 (máx. ~5 MB)")
+    expected_name: Optional[str] = Field(default=None, description="Nome esperado no topo do stream de texto (valida ordem ATS)")
+    target_pages: Optional[int] = Field(default=None, ge=1, le=20)
+    include_pngs: bool = Field(default=True, description="Retorna PNG Base64 de cada página para inspeção multimodal")
+    dpi: int = Field(default=120, ge=72, le=180)
+
+
+class CVSemanticPatchRequest(BaseModel):
+    yaml_content: Optional[str] = Field(default=None, alias="yaml", max_length=512_000, description="YAML base (ou envie pdf_base64 de um Smart PDF)")
+    pdf_base64: Optional[str] = Field(default=None, max_length=7_000_000, description="Alternativa ao YAML: Smart PDF de entrada para edição lossless")
+    ops: List[Dict[str, Any]] = Field(..., min_length=1, max_length=50, description="Lista de operações cirúrgicas: {op, path, value}")
+    design_tokens: Optional[Dict[str, Any]] = Field(default=None)
+    job_description: Optional[str] = Field(default=None)
+    master_vault_yaml: Optional[str] = Field(default=None, max_length=512_000)
+    strict_fact_gate: bool = Field(default=False, description="Bloqueia empresas, anos ou métricas ausentes no Master Vault/YAML base")
+    return_pdf: bool = Field(default=False, description="Se true, já recompila e devolve o novo Smart PDF em pdfBase64 + visualAudit")
+    layout: Optional[str] = Field(default=None)
+    theme: Optional[str] = Field(default=None)
+    page_format: Optional[str] = Field(default="a4")
+
+    model_config = {"populate_by_name": True}
+
+
+class CVPdfCompareRequest(BaseModel):
+    yaml_content: str = Field(..., alias="yaml", min_length=20, max_length=512_000)
+    presets: Optional[List[str]] = Field(
+        default=None,
+        description="Até 4 presets para comparar (padrão: jakes_tech, harvard_classic, swiss_editorial, executive_board)",
+    )
+    theme: Optional[str] = Field(default="slate_ink")
+    page_format: Optional[str] = Field(default="a4")
+    job_description: Optional[str] = Field(default=None)
+    include_contact_sheet_png: bool = Field(default=True)
+
+    model_config = {"populate_by_name": True}
+
+
+_COMPARE_RATE_BUCKETS: Dict[str, deque] = defaultdict(deque)
+
+
+def _check_compare_rate_limit(request: Request, auth_key: Optional[str]) -> None:
+    now = time.monotonic()
+    client_ip = request.client.host if request.client else "unknown"
+    is_auth = bool(auth_key and len(auth_key.strip()) >= 8)
+    bucket_key = f"cmp:auth:{auth_key[:16]}" if is_auth else f"cmp:ip:{client_ip}"
+    limit = int(os.getenv("CV_COMPARE_RATE_LIMIT_AUTH", "10")) if is_auth else int(os.getenv("CV_COMPARE_RATE_LIMIT_ANON", "3"))
+    q = _COMPARE_RATE_BUCKETS[bucket_key]
+    while q and (now - q[0]) > 60.0:
+        q.popleft()
+    if len(q) >= limit:
+        retry_after = max(1, int(60.0 - (now - q[0])))
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Rate limit de comparação excedido ({limit} req/min). Aguarde {retry_after}s.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    q.append(now)
+
+
+def _decode_pdf_b64_strict(b64_str: str) -> bytes:
+    try:
+        raw = base64.b64decode(b64_str, validate=True)
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="pdf_base64 inválido.")
+    if len(raw) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="PDF excede o limite de 5 MB.")
+    if not raw.startswith(b"%PDF"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Arquivo enviado não é um PDF válido (%PDF ausente).")
+    return raw
+
+
+@router.post("/pdf", summary="One-Shot YAML → Smart Hybrid PDF Vetorial A4/Letter (Agent-Native v4)")
 async def render_yaml_to_pdf_endpoint(
     payload: CVYamlToPDFRequest,
     request: Request,
@@ -1112,29 +1249,56 @@ async def render_yaml_to_pdf_endpoint(
     x_license_key: Optional[str] = Header(None, alias="X-License-Key"),
 ):
     """
-    Endpoint público v3 para terceiros e agentes autônomos (MCP / CLI / n8n / cURL).
-    Recebe apenas o YAML canônico (JSON Resume v1.0.0) e devolve diretamente o binário
-    `application/pdf` vetorial Tagged (PDF/UA-1) sem exigir HTML pré-renderizado.
+    Endpoint público v4 para terceiros e agentes autônomos (MCP / CLI / n8n / cURL).
+    Recebe apenas o YAML canônico (JSON Resume v1.0.0) e devolve diretamente um Smart Hybrid PDF
+    vetorial Tagged (`PDF/UA-1`, 0 fontes Type3, `/EmbeddedFiles` lossless) com headers de telemetria
+    visual e ATS — ou `return_format="json_bundle"` com PNGs por página para auto-crítica multimodal.
     """
     raw_key = extract_auth_key(authorization, x_api_key, x_license_key)
     _check_pdf_rate_limit(request, raw_key)
 
     try:
-        from services.cv_yaml_pdf_renderer import render_yaml_to_pdf
+        from services.cv_smart_pdf_service import audit_pdf_visual_geometry
+        from services.cv_yaml_pdf_renderer import compute_ats_audit_python, render_yaml_to_pdf
 
         pdf_bytes, meta = await render_yaml_to_pdf(
             yaml_str=payload.yaml_content,
-            layout=payload.layout or "linear",
-            theme=payload.theme or "executive",
+            layout=payload.layout or "jakes_tech",
+            theme=payload.theme or "slate_ink",
             view_mode=payload.view_mode or "cv",
             page_format=payload.page_format or "a4",
             custom_width_mm=payload.custom_width_mm,
             custom_height_mm=payload.custom_height_mm,
             auto_fit_single_page=payload.auto_fit_single_page,
+            target_pages=payload.target_pages,
             background_pattern=payload.background_pattern,
+            design_tokens=payload.design_tokens,
             job_description=payload.job_description,
+            embed_source=payload.embed_source,
         )
         safe_filename = _sanitize_pdf_filename(payload.filename, default="curriculo.pdf")
+
+        if (payload.return_format or "pdf").lower() == "json_bundle":
+            visual = audit_pdf_visual_geometry(
+                pdf_bytes=pdf_bytes,
+                target_pages=payload.target_pages if isinstance(payload.target_pages, int) else (1 if payload.auto_fit_single_page else None),
+                include_pngs=payload.include_pngs,
+            )
+            ats = compute_ats_audit_python(payload.yaml_content, payload.job_description)
+            return {
+                "filename": safe_filename,
+                "pdfBase64": base64.b64encode(pdf_bytes).decode("ascii"),
+                "pdfBytes": len(pdf_bytes),
+                "engine": meta.get("engine"),
+                "converged": meta.get("converged"),
+                "appliedFontScale": meta.get("applied_font_scale"),
+                "excessHeightMm": meta.get("excess_height_mm", 0),
+                "smartEmbedded": meta.get("smart_embedded"),
+                "renderMs": meta.get("render_ms"),
+                "atsAudit": ats,
+                "visualAudit": visual,
+            }
+
         return Response(
             content=pdf_bytes,
             media_type="application/pdf",
@@ -1143,11 +1307,14 @@ async def render_yaml_to_pdf_endpoint(
                 "Content-Type": "application/pdf",
                 "X-CV-Render-Engine": str(meta.get("engine", "unknown")),
                 "X-CV-ATS-Score": str(meta.get("ats_score", 0)),
-                "X-CV-Fit-Scale": str(meta.get("fit_scale", 1.0)),
+                "X-CV-Visual-Score": str(meta.get("visual_score", 100)),
+                "X-CV-Type3-Fonts": str(meta.get("type3_fonts", 0)),
+                "X-CV-Smart-Embedded": "true" if meta.get("smart_embedded") else "false",
+                "X-CV-Fit-Scale": str(meta.get("applied_font_scale", meta.get("fit_scale", 1.0))),
                 "X-CV-Page-Count": str(meta.get("page_estimate", 1)),
                 "X-CV-Fonts-Loaded": str(meta.get("fonts_loaded", 0)),
                 "X-CV-Render-Ms": str(meta.get("render_ms", 0)),
-                "Access-Control-Expose-Headers": "Content-Disposition, X-CV-Render-Engine, X-CV-ATS-Score, X-CV-Fit-Scale, X-CV-Page-Count, X-CV-Fonts-Loaded, X-CV-Render-Ms",
+                "Access-Control-Expose-Headers": "Content-Disposition, X-CV-Render-Engine, X-CV-ATS-Score, X-CV-Visual-Score, X-CV-Type3-Fonts, X-CV-Smart-Embedded, X-CV-Fit-Scale, X-CV-Page-Count, X-CV-Fonts-Loaded, X-CV-Render-Ms",
             },
         )
     except ValueError as ve:
@@ -1157,6 +1324,192 @@ async def render_yaml_to_pdf_endpoint(
     except Exception as e:
         log.error(f"[CV Router] Falha em POST /api/v1/cv/pdf: {e}", exc_info=True)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Erro ao gerar PDF a partir do YAML: {str(e)}")
+
+
+@router.post("/pdf/inspect", summary="Inspeciona Smart PDF (lossless YAML) ou importa PDF externo (Word/Canva)")
+async def inspect_pdf_endpoint(payload: CVPdfInspectRequest):
+    pdf_bytes = _decode_pdf_b64_strict(payload.pdf_base64)
+    try:
+        from services.cv_smart_pdf_service import inspect_pdf_document
+        return inspect_pdf_document(
+            pdf_bytes=pdf_bytes,
+            job_description=payload.job_description,
+            include_pngs=payload.include_pngs,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(ve))
+    except Exception as e:
+        log.error(f"[CV Router] Falha em /pdf/inspect: {e}", exc_info=True)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Erro ao inspecionar PDF: {str(e)}")
+
+
+@router.post("/pdf/inspect-upload", summary="Upload multipart de arquivo .pdf para extração lossless ou importação")
+async def inspect_pdf_upload_endpoint(
+    file: UploadFile = File(...),
+    job_description: Optional[str] = Form(default=None),
+    include_pngs: bool = Form(default=False),
+):
+    raw = await file.read()
+    if len(raw) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="PDF excede o limite de 5 MB.")
+    if not raw.startswith(b"%PDF"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Arquivo enviado não é um PDF válido.")
+    try:
+        from services.cv_smart_pdf_service import inspect_pdf_document
+        return inspect_pdf_document(pdf_bytes=raw, job_description=job_description, include_pngs=include_pngs)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(ve))
+    except Exception as e:
+        log.error(f"[CV Router] Falha em /pdf/inspect-upload: {e}", exc_info=True)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Erro ao inspecionar PDF: {str(e)}")
+
+
+@router.post("/pdf/audit-visual", summary="PyMuPDF Visual Quality Linter + PNGs por página ('Olhos do Agente')")
+async def audit_pdf_visual_endpoint(payload: CVPdfVisualAuditRequest):
+    pdf_bytes = _decode_pdf_b64_strict(payload.pdf_base64)
+    try:
+        from services.cv_smart_pdf_service import audit_pdf_visual_geometry
+        return audit_pdf_visual_geometry(
+            pdf_bytes=pdf_bytes,
+            expected_name=payload.expected_name,
+            target_pages=payload.target_pages,
+            include_pngs=payload.include_pngs,
+            dpi=payload.dpi,
+        )
+    except Exception as e:
+        log.error(f"[CV Router] Falha em /pdf/audit-visual: {e}", exc_info=True)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Erro na auditoria visual do PDF: {str(e)}")
+
+
+@router.post("/patch", summary="Edição cirúrgica semântica em YAML ou Smart PDF (+ recompilação opcional)")
+async def patch_cv_endpoint(
+    payload: CVSemanticPatchRequest,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
+    x_license_key: Optional[str] = Header(None, alias="X-License-Key"),
+):
+    from services.cv_patch_service import apply_semantic_patches
+    from services.cv_smart_pdf_service import inspect_pdf_document
+
+    base_yaml = payload.yaml_content
+    base_design: Dict[str, Any] = dict(payload.design_tokens or {})
+
+    if not base_yaml and payload.pdf_base64:
+        pdf_bytes = _decode_pdf_b64_strict(payload.pdf_base64)
+        inspected = inspect_pdf_document(pdf_bytes)
+        base_yaml = inspected.get("yaml")
+        base_design = {**(inspected.get("design") or {}), **base_design}
+
+    if not base_yaml:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Informe 'yaml' ou 'pdf_base64' para aplicar o patch.")
+
+    try:
+        result = apply_semantic_patches(
+            yaml_str=base_yaml,
+            operations=payload.ops,
+            current_design=base_design,
+            job_description=payload.job_description,
+            master_vault_yaml=payload.master_vault_yaml,
+            strict_fact_gate=payload.strict_fact_gate,
+        )
+
+        if payload.return_pdf:
+            raw_key = extract_auth_key(authorization, x_api_key, x_license_key)
+            _check_pdf_rate_limit(request, raw_key)
+            from services.cv_yaml_pdf_renderer import render_yaml_to_pdf
+
+            target_layout = payload.layout or result["updatedDesign"].get("layout") or "jakes_tech"
+            target_theme = payload.theme or result["updatedDesign"].get("theme") or "slate_ink"
+            pdf_bytes, meta = await render_yaml_to_pdf(
+                yaml_str=result["updatedYaml"],
+                layout=target_layout,
+                theme=target_theme,
+                page_format=payload.page_format or result["updatedDesign"].get("page_format") or "a4",
+                design_tokens=result["updatedDesign"],
+                job_description=payload.job_description,
+                embed_source=True,
+            )
+            result["pdfBase64"] = base64.b64encode(pdf_bytes).decode("ascii")
+            result["pdfBytes"] = len(pdf_bytes)
+            result["visualAudit"] = meta.get("visual_audit")
+        return result
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(ve))
+    except HTTPException:
+        raise
+    except Exception as e:
+        log.error(f"[CV Router] Falha em POST /api/v1/cv/patch: {e}", exc_info=True)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Erro ao aplicar patch semântico: {str(e)}")
+
+
+@router.post("/pdf/compare", summary="Contact Sheet A/B (até 4 presets globais + placar Visual & ATS)")
+async def compare_cv_presets_endpoint(
+    payload: CVPdfCompareRequest,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
+    x_license_key: Optional[str] = Header(None, alias="X-License-Key"),
+):
+    raw_key = extract_auth_key(authorization, x_api_key, x_license_key)
+    _check_compare_rate_limit(request, raw_key)
+
+    presets = (payload.presets or ["jakes_tech", "harvard_classic", "swiss_editorial", "executive_board"])[:4]
+    if not presets:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Informe ao menos 1 preset em 'presets'.")
+
+    try:
+        from services.cv_smart_pdf_service import compose_contact_sheet_png
+        from services.cv_yaml_pdf_renderer import render_yaml_to_pdf
+
+        comparisons: List[Dict[str, Any]] = []
+        sheet_inputs = []
+        for preset in presets:
+            pdf_bytes, meta = await render_yaml_to_pdf(
+                yaml_str=payload.yaml_content,
+                layout=preset,
+                theme=payload.theme or "slate_ink",
+                page_format=payload.page_format or "a4",
+                auto_fit_single_page=True,
+                job_description=payload.job_description,
+                embed_source=True,
+            )
+            stats = {
+                "preset": preset,
+                "atsScore": meta.get("ats_score", 0),
+                "visualQualityScore": meta.get("visual_score", 0),
+                "pageCount": meta.get("page_estimate", 1),
+                "type3FontCount": meta.get("type3_fonts", 0),
+                "minFontPt": meta.get("min_font_pt", 0),
+                "minMarginMm": meta.get("min_margin_mm", 0),
+                "atsReadingOrderOk": meta.get("ats_reading_order_ok", True),
+                "pdfBytes": len(pdf_bytes),
+                "renderMs": meta.get("render_ms", 0),
+            }
+            comparisons.append(stats)
+            sheet_inputs.append((preset, pdf_bytes, stats))
+
+        ranked = sorted(
+            comparisons,
+            key=lambda x: (x["visualQualityScore"], -x["pageCount"], x["atsScore"]),
+            reverse=True,
+        )
+        out: Dict[str, Any] = {
+            "recommendedPreset": ranked[0]["preset"],
+            "comparisons": comparisons,
+            "ranking": [r["preset"] for r in ranked],
+        }
+        if payload.include_contact_sheet_png:
+            png_bytes = compose_contact_sheet_png(sheet_inputs)
+            out["contactSheetPngBase64"] = base64.b64encode(png_bytes).decode("ascii")
+        return out
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(ve))
+    except TimeoutError as te:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(te), headers={"Retry-After": "5"})
+    except Exception as e:
+        log.error(f"[CV Router] Falha em /pdf/compare: {e}", exc_info=True)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Erro ao comparar presets: {str(e)}")
 
 
 @router.post("/ats-audit", summary="Auditoria ATS Determinística (< 5ms, 0 Tokens LLM)")

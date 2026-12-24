@@ -1,5 +1,6 @@
 import React from 'react'
 import type { CVData, LayoutBlueprint, ThemeVariant, ViewMode, CVDesignConfig, LayoutStructureConfig } from '../../types/cv'
+import { THEME_DESIGN_DEFAULTS } from '../../types/cv'
 import { BlockCoverLetter } from '../blocks/BlockCoverLetter'
 import { CanvasDecorations } from './renderers/CanvasDecorations'
 import { CVPageCard } from './renderers/CVPageCard'
@@ -48,19 +49,23 @@ export const UniversalLayoutRenderer: React.FC<UniversalLayoutRendererProps> = (
   const [isTemporalBannerDismissed, setIsTemporalBannerDismissed] = React.useState<boolean>(false)
   const [isTemporalExpanded, setIsTemporalExpanded] = React.useState<boolean>(false)
 
-  // Sincroniza em tempo real as variáveis de fundo no :root (<html>)
+  // Sincroniza em tempo real as variáveis de fundo e tema no :root (<html>)
   React.useEffect(() => {
     const root = document.documentElement
-    const themeDefaultBg = theme === 'terminal' ? '#090d16' : '#ffffff'
-    const effectiveBgColor = designConfig?.colorBg || themeDefaultBg
+    const themePreset = THEME_DESIGN_DEFAULTS[theme] || THEME_DESIGN_DEFAULTS.executive
+    const effectiveBgColor = designConfig?.colorBg || themePreset.colorBg || (theme === 'terminal' ? '#090d16' : '#ffffff')
     const effectiveBgPattern = designConfig?.backgroundPattern && designConfig.backgroundPattern !== 'none'
       ? `url("${designConfig.backgroundPattern}")`
       : 'none'
 
+    root.setAttribute('data-cv-theme', theme)
+    document.body.setAttribute('data-cv-theme', theme)
     root.style.setProperty('--cv-color-bg', effectiveBgColor)
     root.style.setProperty('--cv-bg-image', effectiveBgPattern)
 
     return () => {
+      root.removeAttribute('data-cv-theme')
+      document.body.removeAttribute('data-cv-theme')
       root.style.removeProperty('--cv-color-bg')
       root.style.removeProperty('--cv-bg-image')
     }
@@ -124,43 +129,50 @@ export const UniversalLayoutRenderer: React.FC<UniversalLayoutRendererProps> = (
     getDynamicMathSections
   })
 
+  const themeDefaults = THEME_DESIGN_DEFAULTS[theme] || THEME_DESIGN_DEFAULTS.executive
+  const resolvedDesign = designConfig
+    ? { ...themeDefaults, ...designConfig }
+    : themeDefaults
+
   const customRootStyles: React.CSSProperties = ({
     '--cv-avatar-pos-x': `${basics.imagePosX ?? 50}%`,
     '--cv-avatar-pos-y': `${basics.imagePosY ?? 50}%`,
     '--cv-avatar-scale': `${basics.imageScale ?? 1.0}`,
-    ...(designConfig ? {
-      '--cv-font-heading': `${designConfig.fontHeading}, sans-serif`,
-      '--cv-font-body': `${designConfig.fontBody}, sans-serif`,
-      '--cv-font-scale': `${designConfig.fontScale}`,
-      '--cv-font-size-base': designConfig.fontSizeBase,
-      '--cv-color-primary': designConfig.colorPrimary,
-      '--cv-color-secondary': designConfig.colorSecondary,
-      '--cv-color-text': designConfig.colorText,
-      '--cv-color-text-muted': designConfig.colorTextMuted,
-      '--cv-color-bg': designConfig.colorBg,
-      '--cv-color-surface': designConfig.colorSurface,
-      '--cv-color-border': designConfig.colorBorder,
-      '--cv-color-accent': designConfig.colorAccent,
-      '--cv-color-sidebar': designConfig.colorSidebar || '#f8fafc',
-      '--cv-color-workspace-bg': designConfig.colorWorkspaceBg || '#0b1120',
-      ...(designConfig.backgroundPattern && designConfig.backgroundPattern !== 'none' ? {
-        '--cv-bg-image': `url("${designConfig.backgroundPattern}")`,
-      } : {
-        '--cv-bg-image': 'none'
-      }),
-      ...(designConfig.sectionOverrides ? Object.entries(designConfig.sectionOverrides).reduce((acc, [secId, override]) => {
-        if (override.textColor) acc[`--sec-${secId}-text`] = override.textColor
-        if (override.titleColor) acc[`--sec-${secId}-title`] = override.titleColor
-        if (override.subtitleColor) acc[`--sec-${secId}-subtitle`] = override.subtitleColor
-        if (override.bgColor) acc[`--sec-${secId}-bg`] = override.bgColor
-        if (override.borderColor) acc[`--sec-${secId}-border`] = override.borderColor
-        if (override.accentColor) acc[`--sec-${secId}-accent`] = override.accentColor
-        if (override.bgImage && override.bgImage !== 'none') {
-          acc[`--sec-${secId}-bg-image`] = override.bgImage.startsWith('url(') ? override.bgImage : `url("${override.bgImage}")`
-        }
-        return acc
-      }, {} as Record<string, string>) : {})
-    } : {})
+    '--cv-font-heading': `'${resolvedDesign.fontHeading}', Georgia, sans-serif`,
+    '--cv-font-body': `'${resolvedDesign.fontBody}', sans-serif`,
+    '--cv-font-scale': `${resolvedDesign.fontScale}`,
+    '--cv-font-size-base': resolvedDesign.fontSizeBase,
+    '--cv-color-primary': resolvedDesign.colorPrimary,
+    '--cv-color-secondary': resolvedDesign.colorSecondary,
+    '--cv-color-text': resolvedDesign.colorText,
+    '--cv-color-text-muted': resolvedDesign.colorTextMuted,
+    '--cv-color-bg': resolvedDesign.colorBg,
+    '--cv-color-surface': resolvedDesign.colorSurface,
+    '--cv-color-border': resolvedDesign.colorBorder,
+    '--cv-color-accent': resolvedDesign.colorAccent,
+    '--cv-color-sidebar': resolvedDesign.colorSidebar || '#f8fafc',
+    '--cv-color-workspace-bg': resolvedDesign.colorWorkspaceBg || '#0b1120',
+    ...(resolvedDesign.marginMm ? {
+      '--cv-page-pad-y': `${resolvedDesign.marginMm}mm`,
+      '--cv-page-pad-x': `${resolvedDesign.marginMm}mm`,
+    } : {}),
+    ...(resolvedDesign.backgroundPattern && resolvedDesign.backgroundPattern !== 'none' ? {
+      '--cv-bg-image': `url("${resolvedDesign.backgroundPattern}")`,
+    } : {
+      '--cv-bg-image': 'none'
+    }),
+    ...(resolvedDesign.sectionOverrides ? Object.entries(resolvedDesign.sectionOverrides).reduce((acc, [secId, override]) => {
+      if (override.textColor) acc[`--sec-${secId}-text`] = override.textColor
+      if (override.titleColor) acc[`--sec-${secId}-title`] = override.titleColor
+      if (override.subtitleColor) acc[`--sec-${secId}-subtitle`] = override.subtitleColor
+      if (override.bgColor) acc[`--sec-${secId}-bg`] = override.bgColor
+      if (override.borderColor) acc[`--sec-${secId}-border`] = override.borderColor
+      if (override.accentColor) acc[`--sec-${secId}-accent`] = override.accentColor
+      if (override.bgImage && override.bgImage !== 'none') {
+        acc[`--sec-${secId}-bg-image`] = override.bgImage.startsWith('url(') ? override.bgImage : `url("${override.bgImage}")`
+      }
+      return acc
+    }, {} as Record<string, string>) : {})
   } as React.CSSProperties)
 
   const renderCanvasDecorations = () => (

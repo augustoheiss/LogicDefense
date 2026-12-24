@@ -11,10 +11,17 @@ import { auditResumeATS } from './atsEngine.mjs'
 import { applyJobOverlay, loadYamlObject } from './vaultOverlay.mjs'
 import { createEditorHandoffLink, renderYamlToPdfRemote } from './pdfRenderer.mjs'
 import { prepareApplicationPack, trackApplication } from './applicationDelivery.mjs'
+import {
+  comparePresetsRemote,
+  compileUniversalDocumentRemote,
+  inspectPdfRemote,
+  patchResumeRemote,
+  visualAuditPdfRemote,
+} from './pdfInspector.mjs'
 
 const SERVER_INFO = {
   name: '@heisslab/cv-maker-mcp',
-  version: '3.2.0',
+  version: '4.0.0',
 }
 
 const TOOLS = [
@@ -56,20 +63,109 @@ const TOOLS = [
   },
   {
     name: 'cv_render_pdf',
-    description: 'Compila YAML diretamente em PDF vetorial Tagged (PDF/UA-1) via API One-Shot /api/v1/cv/pdf e grava em disco.',
+    description: 'Compila YAML diretamente em Smart Hybrid PDF vetorial Tagged (PDF/UA-1, 0 Type3, /EmbeddedFiles lossless) via POST /api/v1/cv/pdf.',
     inputSchema: {
       type: 'object',
       required: ['yaml'],
       properties: {
         yaml: { type: 'string' },
-        layout: { type: 'string', default: 'linear' },
-        theme: { type: 'string', default: 'executive' },
+        layout: { type: 'string', default: 'jakes_tech', description: 'Global: harvard_classic, jakes_tech, swiss_editorial, executive_board, modern_duo_ats (+ 10 classicos)' },
+        theme: { type: 'string', default: 'slate_ink', description: 'slate_ink, executive, burgundy_ivy, forest_sage, creative, minimalist, white, terminal' },
         view_mode: { type: 'string', enum: ['cv', 'cover_letter', 'both'], default: 'cv' },
         page_format: { type: 'string', enum: ['a4', 'letter', 'a3', 'a5', 'legal'], default: 'a4' },
         auto_fit_single_page: { type: 'boolean', default: true },
+        target_pages: { description: '1, 2 ou "auto"' },
+        design_tokens: { type: 'object', description: 'Overrides seguros: colorPrimary, colorAccent, fontHeading, fontBody, density, marginMm, fontScale' },
+        embed_source: { type: 'boolean', default: true },
         job_description: { type: 'string' },
-        output_path: { type: 'string', description: 'Caminho local para gravar o PDF.' },
+        output_path: { type: 'string', description: 'Caminho local para gravar o Smart PDF.' },
         api_url: { type: 'string', description: 'URL customizada do servidor CV Maker (opcional).' },
+      },
+    },
+  },
+  {
+    name: 'cv_inspect_pdf',
+    description: 'Extrai YAML + design tokens 100% lossless de um Smart PDF (ou importa um PDF externo Word/Canva para YAML JSON Resume) + auditoria visual e ATS.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pdf_path: { type: 'string', description: 'Caminho local do arquivo .pdf' },
+        pdf_base64: { type: 'string', description: 'Alternativa: PDF em Base64' },
+        job_description: { type: 'string' },
+        png_out_dir: { type: 'string', description: 'Opcional: salva PNGs de cada pagina nesta pasta para inspecao visual.' },
+        api_url: { type: 'string' },
+      },
+    },
+  },
+  {
+    name: 'cv_visual_audit_pdf',
+    description: 'Olhos deterministicos para o agente: mede paginas, preenchimento %, menor fonte pt, margens mm, fontes Type3, ordem de leitura ATS e salva PNGs por pagina.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pdf_path: { type: 'string' },
+        pdf_base64: { type: 'string' },
+        expected_name: { type: 'string' },
+        target_pages: { type: 'integer' },
+        png_out_dir: { type: 'string', description: 'Diretorio onde gravar PNGs das paginas para o agente inspecionar.' },
+        dpi: { type: 'integer', default: 120 },
+        api_url: { type: 'string' },
+      },
+    },
+  },
+  {
+    name: 'cv_patch_resume',
+    description: 'Aplica edicao cirurgica por ponteiro semantico (/work/[name=\'Empresa\']/highlights/0, /design/colorAccent) em YAML ou Smart PDF com Fact Gate opcional e recompilacao.',
+    inputSchema: {
+      type: 'object',
+      required: ['ops'],
+      properties: {
+        yaml: { type: 'string' },
+        pdf_path: { type: 'string', description: 'Alternativa ao YAML: aplica patch direto em um Smart PDF.' },
+        ops: { type: 'array', description: 'Lista de operacoes {op, path, value}' },
+        design_tokens: { type: 'object' },
+        job_description: { type: 'string' },
+        master_vault_yaml: { type: 'string' },
+        strict_fact_gate: { type: 'boolean', default: false },
+        return_pdf: { type: 'boolean', default: false },
+        output_path: { type: 'string' },
+        layout: { type: 'string' },
+        theme: { type: 'string' },
+        api_url: { type: 'string' },
+      },
+    },
+  },
+  {
+    name: 'cv_compare_presets',
+    description: 'Renderiza ate 4 presets editoriais em paralelo/fila, gera Contact Sheet visual 2x2 PNG e devolve ranking comparativo de Visual Score + ATS.',
+    inputSchema: {
+      type: 'object',
+      required: ['yaml'],
+      properties: {
+        yaml: { type: 'string' },
+        presets: { type: 'array', items: { type: 'string' }, default: ['jakes_tech', 'harvard_classic', 'swiss_editorial', 'executive_board'] },
+        theme: { type: 'string', default: 'slate_ink' },
+        page_format: { type: 'string', default: 'a4' },
+        job_description: { type: 'string' },
+        contact_sheet_out_path: { type: 'string', description: 'Caminho para gravar o PNG 2x2 comparativo.' },
+        api_url: { type: 'string' },
+      },
+    },
+  },
+  {
+    name: 'doc_compile_pdf',
+    description: 'Motor Universal de Documentos PDF para agentes: compila qualquer YAML (Executive Brief, Technical RFC / ADR, Commercial Proposal) em Smart PDF vetorial (0 Type3).',
+    inputSchema: {
+      type: 'object',
+      required: ['yaml'],
+      properties: {
+        yaml: { type: 'string', description: 'YAML estruturado (title, subtitle, summary, kpis, sections[{title, body, bullets, code, table}]).' },
+        preset: { type: 'string', enum: ['executive_brief', 'tech_rfc', 'commercial_proposal'], default: 'executive_brief' },
+        theme: { type: 'string', default: 'slate_ink' },
+        page_format: { type: 'string', default: 'a4' },
+        design_tokens: { type: 'object' },
+        output_path: { type: 'string' },
+        api_url: { type: 'string' },
       },
     },
   },
@@ -127,12 +223,17 @@ const TOOLS = [
 const RESOURCES = [
   {
     uri: 'cv://layouts',
-    name: 'Catálogo dos 10 Layouts A4 Declarativos',
+    name: 'Catálogo dos 15 Layouts A4 Declarativos (5 Globais + 10 Clássicos)',
     mimeType: 'application/json',
   },
   {
     uri: 'cv://themes',
-    name: 'Catálogo dos 5 Temas Visuais',
+    name: 'Catálogo dos 8 Temas Visuais & Editoriais',
+    mimeType: 'application/json',
+  },
+  {
+    uri: 'cv://documents/presets',
+    name: 'Presets Universais de Documentos (Executive Brief, Tech RFC, Commercial Proposal)',
     mimeType: 'application/json',
   },
   {
@@ -188,12 +289,73 @@ async function handleToolCall(name, args = {}) {
         viewMode: args.view_mode,
         pageFormat: args.page_format,
         autoFitSinglePage: args.auto_fit_single_page !== false,
+        targetPages: args.target_pages,
+        designTokens: args.design_tokens,
+        embedSource: args.embed_source !== false,
         jobDescription: args.job_description,
         outputPath: args.output_path,
         apiUrl: args.api_url,
       })
       const { buffer: _omit, ...meta } = res
       return meta
+    }
+    case 'cv_inspect_pdf': {
+      return await inspectPdfRemote({
+        pdfPath: args.pdf_path,
+        pdfBase64: args.pdf_base64,
+        jobDescription: args.job_description,
+        pngOutDir: args.png_out_dir,
+        apiUrl: args.api_url,
+      })
+    }
+    case 'cv_visual_audit_pdf': {
+      return await visualAuditPdfRemote({
+        pdfPath: args.pdf_path,
+        pdfBase64: args.pdf_base64,
+        expectedName: args.expected_name,
+        targetPages: args.target_pages,
+        pngOutDir: args.png_out_dir,
+        dpi: args.dpi,
+        apiUrl: args.api_url,
+      })
+    }
+    case 'cv_patch_resume': {
+      return await patchResumeRemote({
+        yaml: args.yaml,
+        pdfPath: args.pdf_path,
+        ops: args.ops,
+        designTokens: args.design_tokens,
+        jobDescription: args.job_description,
+        masterVaultYaml: args.master_vault_yaml,
+        strictFactGate: Boolean(args.strict_fact_gate),
+        returnPdf: Boolean(args.return_pdf),
+        outputPath: args.output_path,
+        layout: args.layout,
+        theme: args.theme,
+        apiUrl: args.api_url,
+      })
+    }
+    case 'cv_compare_presets': {
+      return await comparePresetsRemote({
+        yaml: args.yaml,
+        presets: args.presets,
+        theme: args.theme,
+        pageFormat: args.page_format,
+        jobDescription: args.job_description,
+        contactSheetOutPath: args.contact_sheet_out_path,
+        apiUrl: args.api_url,
+      })
+    }
+    case 'doc_compile_pdf': {
+      return await compileUniversalDocumentRemote({
+        yaml: args.yaml,
+        preset: args.preset,
+        theme: args.theme,
+        pageFormat: args.page_format,
+        designTokens: args.design_tokens,
+        outputPath: args.output_path,
+        apiUrl: args.api_url,
+      })
     }
     case 'cv_prepare_application_pack': {
       return await prepareApplicationPack({
@@ -240,7 +402,23 @@ function readResource(uri) {
       uri,
       mimeType: 'application/json',
       text: JSON.stringify(
-        ['modular', 'linear', 'sidebar', 'compact_split', 'editorial_accent', 'corporate_timeline', 'warm_magazine', 'hero_matrix', 'dynamic_math', 'canvas_livre'],
+        [
+          'harvard_classic',
+          'jakes_tech',
+          'swiss_editorial',
+          'executive_board',
+          'modern_duo_ats',
+          'modular',
+          'linear',
+          'sidebar',
+          'compact_split',
+          'editorial_accent',
+          'corporate_timeline',
+          'warm_magazine',
+          'hero_matrix',
+          'dynamic_math',
+          'canvas_livre',
+        ],
         null,
         2
       ),
@@ -250,7 +428,18 @@ function readResource(uri) {
     return {
       uri,
       mimeType: 'application/json',
-      text: JSON.stringify(['executive', 'creative', 'minimalist', 'white', 'terminal'], null, 2),
+      text: JSON.stringify(
+        ['slate_ink', 'executive', 'burgundy_ivy', 'forest_sage', 'creative', 'minimalist', 'white', 'terminal'],
+        null,
+        2
+      ),
+    }
+  }
+  if (uri === 'cv://documents/presets') {
+    return {
+      uri,
+      mimeType: 'application/json',
+      text: JSON.stringify(['executive_brief', 'tech_rfc', 'commercial_proposal'], null, 2),
     }
   }
   if (uri === 'cv://schemas/overlay') {

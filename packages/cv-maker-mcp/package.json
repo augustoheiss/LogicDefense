@@ -1,6 +1,6 @@
 {
   "name": "@heisslab/cv-maker-mcp",
-  "version": "3.2.0",
+  "version": "4.0.0",
   "description": "Official MCP Server, CLI, Master Career Vault Overlay Engine (Anti-Hallucination Fact Gate), Deterministic ATS Auditor (<5ms), and Ethical HITL Application Packager for Heiss-Lab CV Maker 3.0.",
   "type": "module",
   "main": "src/mcpServer.mjs",
