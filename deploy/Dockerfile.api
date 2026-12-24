@@ -1,0 +1,57 @@
+# LogicDefense (Heiss-Lab) — Production Unified FastAPI Gateway + Playwright PDF Engine
+# Zero-divergence container: embeds React dist/ (/__cv_print + 31 WOFF2 fonts) + FastAPI main:app
+# Hardened: non-root appuser (UID 1000), single worker (Sekundo in-memory signaling), Playwright idle reaper
+
+# ── Stage 1: Build lean React Vite bundle for /__cv_print zero-divergence PDF rendering ──
+FROM node:24-slim AS cv-frontend-builder
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY index.html tsconfig*.json vite.config.ts ./
+COPY public ./public
+COPY src ./src
+RUN npx vite build && chmod -R a+rX /app/dist /app/public/fonts
+
+# ── Stage 2: Hardened Python 3.12 + FastAPI + Playwright Chromium runtime ────
+FROM python:3.12-slim-bookworm AS runner
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PORT=8000 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    PLAYWRIGHT_WARMUP_ON_STARTUP=false \
+    PLAYWRIGHT_IDLE_TTL_SECONDS=300 \
+    MAX_CONCURRENT_PDF=1 \
+    CV_FRONTEND_DIST_DIR=/app/dist
+
+# Install Python deps + Playwright Chromium with OS runtime libraries in a single clean layer
+COPY backend/requirements.txt ./backend/requirements.txt
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends libatomic1 ca-certificates \
+    && pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir -r backend/requirements.txt \
+    && python -m playwright install --with-deps chromium \
+    && chmod -R a+rX /ms-playwright \
+    && rm -rf /var/lib/apt/lists/* /root/.cache
+
+# Create non-root runtime user and isolated writable runtime dirs
+RUN groupadd -g 1000 appuser \
+    && useradd -u 1000 -g appuser -m -s /usr/sbin/nologin appuser \
+    && mkdir -p /app/data /tmp/playwright \
+    && chown -R 1000:1000 /app /tmp/playwright
+
+COPY --chown=1000:1000 backend ./backend
+COPY --from=cv-frontend-builder --chown=1000:1000 /app/dist ./dist
+COPY --from=cv-frontend-builder --chown=1000:1000 /app/public/fonts ./public/fonts
+RUN chmod -R a+rX /app/backend /app/dist /app/public/fonts
+
+WORKDIR /app/backend
+USER 1000:1000
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).read()" || exit 1
+
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--proxy-headers", "--forwarded-allow-ips=127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"]

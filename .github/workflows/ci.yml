@@ -2,17 +2,18 @@ name: LogicDefense Multi-Architecture CI, E2E & Clean-Room Security Suite
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   push:
-    branches: [main]
+    branches: [main, dev]
+  workflow_dispatch: {}
 
-# Supply-Chain Security (agency-devops-automator): Least-privilege GITHUB_TOKEN
+# Supply-Chain Security: Least-privilege GITHUB_TOKEN
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   # ──────────────────────────────────────────────────────────────────────────
@@ -21,13 +22,13 @@ jobs:
   security-and-clean-room-gate:
     name: Secret, Credential, Supply-Chain & LGPD Clean-Room Gate
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0 (Node 24)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
 
@@ -57,6 +58,42 @@ jobs:
           fi
           echo "Source secret & auth invariant scan passed."
 
+      - name: Secret scan (Gitleaks v8.30.1, SHA-256 verified)
+        run: |
+          set -euo pipefail
+          GL_VER="8.30.1"
+          GL_TAR="gitleaks_${GL_VER}_linux_x64.tar.gz"
+          GL_SHA="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+          GL_TMP="$(mktemp -d)"
+          trap 'rm -rf "${GL_TMP}"' EXIT
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GL_VER}/${GL_TAR}" -o "${GL_TMP}/${GL_TAR}"
+          echo "${GL_SHA}  ${GL_TMP}/${GL_TAR}" | sha256sum -c -
+          tar -xzf "${GL_TMP}/${GL_TAR}" -C "${GL_TMP}" gitleaks
+          "${GL_TMP}/gitleaks" detect --source . --no-git --config .gitleaks.toml --redact --exit-code 1
+
+      - name: Secret scan (Trivy repo filesystem — blocking)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          skip-dirs: "node_modules,Assistente-Moeda-App/node_modules,Sekundo/node_modules"
+          scanners: "secret"
+          severity: "CRITICAL,HIGH"
+          format: "table"
+          exit-code: "1"
+
+      - name: Dependency CVE visibility report (Trivy JS/Python lockfiles — tracked by Dependabot)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          skip-dirs: "node_modules,Assistente-Moeda-App/node_modules,Sekundo/node_modules"
+          scanners: "vuln"
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          format: "table"
+          exit-code: "0"
+
       - name: Run Clean-Room & LGPD Data Hygiene Audit (Assistente-Moeda + Backend)
         working-directory: ./Assistente-Moeda-App
         run: node ./scripts/cleanRoomAudit.mjs
@@ -70,10 +107,10 @@ jobs:
     timeout-minutes: 12
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0 (Node 24)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -112,10 +149,10 @@ jobs:
         working-directory: ./Assistente-Moeda-App
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0 (Node 24)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -145,10 +182,10 @@ jobs:
         working-directory: ./Sekundo
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0 (Node 24)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -175,10 +212,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 (Node 24)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
 
@@ -190,7 +227,7 @@ jobs:
       - name: Run Ruff Static Syntax & Undefined-Symbol Audit
         run: ruff check backend/ Sekundo/packages/backend/ --select E9,F63,F7,F82
 
-      - name: Run Assistente Moeda Backend Mathematical Parity & 15-Test QAR1/SIT Suite
+      - name: Run Assistente Moeda Backend Mathematical Parity, Playwright Reaper & 15-Test QAR1/SIT Suite
         env:
           TURSO_DATABASE_URL: ""
           TURSO_AUTH_TOKEN: ""
@@ -198,7 +235,159 @@ jobs:
         run: |
           python backend/tests/test_mid_year_metrics_parity.py
           python backend/tests/test_qar1_sit_public_api.py
+          python -m unittest backend/tests/test_playwright_idle_reaper.py -v
 
       - name: Run Sekundo Zero-Knowledge WebRTC & Encrypted Relay Hardening Suite (9 Tests)
         working-directory: ./Sekundo/packages/backend
         run: python -m pytest tests/ -v
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # PILLAR 6: Docker, Caddy, Trivy Image Scan & Runtime Smoke Gate (Hostinger)
+  # ──────────────────────────────────────────────────────────────────────────
+  docker-and-infra-ci:
+    name: Docker, Caddy, Trivy & Runtime Smoke Gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Lint & unit-test VPS deploy and SSH prep scripts (bash -n, shellcheck, umask)
+        run: bash scripts/ci-test-deploy-script.sh
+
+      - name: Validate Caddyfile.web & Docker Compose syntax
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD/deploy/Caddyfile.web:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+          GEMINI_API_KEY=ci-validate-gemini-key \
+          TURSO_DATABASE_URL=libsql://ci-validate.turso.io \
+          TURSO_AUTH_TOKEN=ci-validate-turso-token \
+          docker compose -f deploy/docker-compose.prod.yml -f deploy/docker-compose.vps.yml config -q
+
+      - name: Build production Web & API Docker images (including hostile 0600 host permissions)
+        run: |
+          set -euo pipefail
+          restore_perms() {
+            chmod 644 index.html deploy/Caddyfile.web 2>/dev/null || true
+          }
+          trap restore_perms EXIT
+          chmod 600 index.html deploy/Caddyfile.web
+          docker build -f deploy/Dockerfile.web -t logicdefense-web:ci .
+          docker build -f deploy/Dockerfile.api -t logicdefense-api:ci .
+          restore_perms
+
+          # Prove non-root runtime users can read 100% of served assets & backend code (POSIX/BusyBox-safe)
+          docker run --rm --entrypoint sh logicdefense-web:ci -c '
+            set -e
+            test "$(id -u)" -ne 0
+            find /srv/www -type f -exec sh -c '\''for f; do [ -r "$f" ] || { echo "Unreadable web file: $f"; exit 1; }; done'\'' _ {} +
+            echo "Verified 100% readable web assets for non-root UID $(id -u)."
+          '
+          docker run --rm --entrypoint sh logicdefense-api:ci -c '
+            set -e
+            test "$(id -u)" -ne 0
+            find /app/backend /app/dist -type f -exec sh -c '\''for f; do [ -r "$f" ] || { echo "Unreadable api file: $f"; exit 1; }; done'\'' _ {} +
+            echo "Verified 100% readable api files for non-root UID $(id -u)."
+          '
+
+      - name: Vulnerability & secret scan (Trivy Web Docker image — CRITICAL + secrets blocking)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "image"
+          image-ref: "logicdefense-web:ci"
+          scanners: "vuln,secret"
+          severity: "CRITICAL"
+          ignore-unfixed: true
+          format: "table"
+          exit-code: "1"
+
+      - name: Vulnerability & secret scan (Trivy API Docker image — CRITICAL + secrets blocking)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "image"
+          image-ref: "logicdefense-api:ci"
+          scanners: "vuln,secret"
+          severity: "CRITICAL"
+          ignore-unfixed: true
+          format: "table"
+          exit-code: "1"
+
+      - name: High-severity upstream visibility report (Trivy Web & API images)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "image"
+          image-ref: "logicdefense-api:ci"
+          scanners: "vuln"
+          severity: "HIGH"
+          ignore-unfixed: true
+          format: "table"
+          exit-code: "0"
+
+      - name: Runtime smoke test (API + Web proxy + SEO shells + Expo sub-apps + Sekundo signaling)
+        run: |
+          set -euo pipefail
+          cleanup_smoke() {
+            docker rm -f ld-smoke-web ld-smoke-api >/dev/null 2>&1 || true
+            docker network rm ld-smoke-net >/dev/null 2>&1 || true
+            rm -f /tmp/ld-smoke-body.txt >/dev/null 2>&1 || true
+          }
+          trap cleanup_smoke EXIT
+
+          docker network create ld-smoke-net
+          docker run -d \
+            --name ld-smoke-api \
+            --network ld-smoke-net \
+            --network-alias logicdefense-api \
+            --shm-size 256m \
+            -e GEMINI_API_KEY=ci-smoke-gemini-key \
+            -e TURSO_DATABASE_URL="" \
+            -e TURSO_AUTH_TOKEN="" \
+            -e LICENSE_DB_PATH=/tmp/ci_smoke_license.db \
+            -e PLAYWRIGHT_WARMUP_ON_STARTUP=false \
+            logicdefense-api:ci
+
+          docker run -d \
+            --name ld-smoke-web \
+            --network ld-smoke-net \
+            -p 127.0.0.1:8089:8080 \
+            -e API_UPSTREAM=logicdefense-api:8000 \
+            logicdefense-web:ci
+
+          HEALTHY=0
+          for i in $(seq 1 25); do
+            API_H="$(docker inspect -f '{{.State.Health.Status}}' ld-smoke-api 2>/dev/null || echo missing)"
+            WEB_H="$(docker inspect -f '{{.State.Health.Status}}' ld-smoke-web 2>/dev/null || echo missing)"
+            echo "[smoke ${i}/25] api=${API_H} web=${WEB_H}"
+            if [ "${API_H}" = "healthy" ] && [ "${WEB_H}" = "healthy" ]; then
+              HEALTHY=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "${HEALTHY}" -ne 1 ]; then
+            docker logs --tail 60 ld-smoke-api 2>&1 || true
+            docker logs --tail 60 ld-smoke-web 2>&1 || true
+            exit 1
+          fi
+
+          for ROUTE in "/healthz-web" "/" "/laboratorio/cv-maker" "/laboratorio/sekundo" "/laboratorio/assistente-moeda" "/s/ci-smoke-id" "/sitemap.xml" "/llms.txt" "/.well-known/agent.json" "/api/health" "/api/v1/openapi.json"; do
+            CODE="$(curl -sS -o /tmp/ld-smoke-body.txt -w "%{http_code}" "http://127.0.0.1:8089${ROUTE}")"
+            echo "SMOKE GET ${ROUTE} -> HTTP ${CODE}"
+            if [ "${CODE}" != "200" ]; then
+              echo "::error::Smoke test failed on ${ROUTE} (HTTP ${CODE})"
+              head -c 400 /tmp/ld-smoke-body.txt || true
+              exit 1
+            fi
+          done
+
+          # Prove Sekundo signaling proxy rewrite works end-to-end
+          ROOM_CODE="$(curl -sS -X POST -o /tmp/ld-smoke-body.txt -w "%{http_code}" "http://127.0.0.1:8089/signal/room")"
+          echo "SMOKE POST /signal/room -> HTTP ${ROOM_CODE}"
+          if [ "${ROOM_CODE}" != "200" ]; then
+            cat /tmp/ld-smoke-body.txt || true
+            exit 1
+          fi
+          grep -q '"room_id"' /tmp/ld-smoke-body.txt

@@ -13,6 +13,8 @@ Cada produto também pode ser executado em modo Standalone isolado:
   - Assistente Moeda: `python main_moeda.py` (porta 8002)
 """
 
+import asyncio
+from contextlib import asynccontextmanager
 import json
 import logging
 import os
@@ -29,16 +31,46 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(levelname)s  %(message)s")
 log = logging.getLogger("logicdefense-gateway")
 
+
+def _parse_cors_origins() -> list[str]:
+    raw = (os.getenv("CORS_ALLOWED_ORIGINS") or "*").strip()
+    if not raw or raw == "*":
+        return ["*"]
+    origins = [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+    return origins or ["*"]
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Gerencia ciclo de vida do Playwright (lazy-init por padrão em VPS, shutdown limpo garantido)."""
+    warmup_flag = (os.getenv("PLAYWRIGHT_WARMUP_ON_STARTUP") or "false").strip().lower()
+    if warmup_flag in ("1", "true", "yes"):
+        try:
+            from services.cv_pdf_service import PlaywrightPDFService
+            asyncio.create_task(PlaywrightPDFService.warmup())
+        except Exception as e:
+            log.warning(f"[Startup] Warmup do Playwright ignorado: {e}")
+    try:
+        yield
+    finally:
+        try:
+            from services.cv_pdf_service import PlaywrightPDFService
+            await PlaywrightPDFService.close()
+        except Exception as e:
+            log.warning(f"[Shutdown] Erro ao fechar Playwright: {e}")
+
+
 # ── FastAPI app ──────────────────────────────────────────────────────────────
 app = FastAPI(
     title="LogicDefense Unified Gateway",
     description="Gateway de microsserviços: CV Maker 2.0, Assistente Moeda e Ocorrências.",
     version="3.0.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_parse_cors_origins(),
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -197,29 +229,6 @@ async def get_unified_v1_openapi(request: Request):
         "paths": public_paths,
         "components": filtered_components
     })
-
-
-# ── Lifecycle Events ─────────────────────────────────────────────────────────
-
-@app.on_event("startup")
-async def startup_event():
-    """Pré-aquecimento assíncrono do motor Chromium Headless em background."""
-    try:
-        import asyncio
-        from services.cv_pdf_service import PlaywrightPDFService
-        asyncio.create_task(PlaywrightPDFService.warmup())
-    except Exception as e:
-        log.warning(f"[Startup] Warmup do Playwright ignorado: {e}")
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    """Encerra instâncias ativas do Chromium Headless no shutdown."""
-    try:
-        from services.cv_pdf_service import PlaywrightPDFService
-        await PlaywrightPDFService.close()
-    except Exception as e:
-        log.warning(f"[Shutdown] Erro ao fechar Playwright: {e}")
 
 
 # ── Dev entrypoint ───────────────────────────────────────────────────────────

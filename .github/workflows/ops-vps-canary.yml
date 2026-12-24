@@ -1,0 +1,112 @@
+name: Ops — VPS SSH & HTTPS Canary (LogicDefense Read-Only)
+
+on:
+  schedule:
+    # Weekly Monday 11:15 UTC (08:15 America/Sao_Paulo)
+    - cron: "15 11 * * 1"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  vps-canary:
+    name: Read-Only SSH (Port 2222) & Production Health Canary
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: logicdefense-ops-vps-canary
+      cancel-in-progress: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify read-only SSH reachability, sshd hardening, UFW & container health
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${VPS_HOST}" ] || [ -z "${VPS_SSH_KEY}" ] || [ -z "${VPS_SSH_KNOWN_HOSTS}" ]; then
+            echo "Deploy secrets not configured; skipping VPS canary."
+            exit 0
+          fi
+
+          # shellcheck source=scripts/ci-ssh-prep.sh
+          source scripts/ci-ssh-prep.sh
+
+          SSH_USER="${VPS_USER:-root}"
+          SSH_PORT="$(validate_ssh_port "${VPS_SSH_PORT:-22}")"
+          setup_ci_ssh_dir ~/.ssh "${VPS_SSH_KEY}" "${VPS_SSH_KNOWN_HOSTS}" "${SSH_PORT}"
+          trap 'rm -f ~/.ssh/id_ed25519' EXIT
+
+          set +e
+          ssh -4 -p "${SSH_PORT}" -i ~/.ssh/id_ed25519 \
+            -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 \
+            "${SSH_USER}@${VPS_HOST}" bash -s -- "${SSH_PORT}" <<'REMOTE_CANARY'
+          set -euo pipefail
+          EXPECTED_PORT="$1"
+
+          sshd -t
+          SSHD_EFF="$(sshd -T)"
+          printf '%s\n' "${SSHD_EFF}" | grep -Eq "^port ${EXPECTED_PORT}$" || {
+            echo "::error::sshd not listening on expected port ${EXPECTED_PORT}"
+            exit 1
+          }
+          printf '%s\n' "${SSHD_EFF}" | grep -Eq '^passwordauthentication no$' || {
+            echo "::error::PasswordAuthentication is not disabled on VPS"
+            exit 1
+          }
+          ufw status | grep -qi '^Status: active' || {
+            echo "::error::UFW is not active on VPS"
+            exit 1
+          }
+
+          for C in logicdefense-api logicdefense-web; do
+            H="missing"
+            for i in 1 2 3; do
+              H="$(docker inspect -f '{{.State.Health.Status}}' "${C}" 2>/dev/null || echo 'missing')"
+              if [ "${H}" = "healthy" ]; then
+                break
+              fi
+              sleep 3
+            done
+            echo "${C} health=${H}"
+            if [ "${H}" != "healthy" ]; then
+              echo "::error::Container ${C} is not healthy (${H})"
+              exit 1
+            fi
+          done
+          REMOTE_CANARY
+          SSH_EXIT=$?
+          set -e
+
+          if [ "${SSH_EXIT}" -ne 0 ]; then
+            if [ "${SSH_EXIT}" -eq 255 ]; then
+              diagnose_ssh_tcp "${VPS_HOST}" "${SSH_PORT}"
+            fi
+            exit "${SSH_EXIT}"
+          fi
+
+      - name: Verify live public HTTPS health
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          PUBLIC_WEB_DOMAIN: ${{ vars.LOGICDEFENSE_PUBLIC_DOMAIN || 'heisslab.com.br' }}
+          PUBLIC_API_DOMAIN: ${{ vars.LOGICDEFENSE_API_DOMAIN || 'api.heisslab.com.br' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${VPS_HOST}" ]; then
+            exit 0
+          fi
+          for URL in "https://${PUBLIC_API_DOMAIN}/health" "https://${PUBLIC_WEB_DOMAIN}/"; do
+            CODE="$(curl -sS --max-time 10 -o /dev/null -w "%{http_code}" "${URL}" || echo "000")"
+            echo "CANARY GET ${URL} -> HTTP ${CODE}"
+            if [ "${CODE}" != "200" ]; then
+              echo "::error::Public HTTPS canary failed on ${URL} (HTTP ${CODE})"
+              exit 1
+            fi
+          done
