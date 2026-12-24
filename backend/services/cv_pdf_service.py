@@ -1,13 +1,20 @@
 """
 cv_pdf_service.py — Serviço Headless de Exportação Direta de PDF via Playwright Chromium
 ========================================================================================
-Compila snapshots HTML autocontidos gerados pelo cliente em documentos PDF A4 vetoriais
-de alta fidelidade utilizando o Chromium Headless com suporte a tagged PDF (acessibilidade ATS).
+Compila snapshots HTML autocontidos (ou o bundle React local em modo YAML->PDF)
+em documentos PDF vetoriais de alta fidelidade utilizando Chromium Headless com:
+- Tagged PDF (PDF/UA-1 para máxima acessibilidade e pontuação ATS)
+- Blindagem SSRF por resolução DNS + validação estrita de IP global (ipaddress)
+- Execução sem JavaScript para HTML não-confiável (java_script_enabled=False)
+- Semáforo com timeout defensivo e singletons vinculados ao event loop ativo
 """
 
 import asyncio
+import ipaddress
 import logging
-from typing import Optional, TYPE_CHECKING
+import socket
+from urllib.parse import urlparse
+from typing import Callable, Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from playwright.async_api import Browser, Playwright  # type: ignore
@@ -24,27 +31,115 @@ except ImportError:
 
 log = logging.getLogger("cv-maker-pdf-service")
 
+_BLOCKED_HOSTNAMES = {
+    "localhost",
+    "localhost.localdomain",
+    "metadata.google.internal",
+    "metadata.goog",
+    "metadata",
+    "instance-data",
+    "169.254.169.254",
+    "0.0.0.0",
+    "::1",
+    "::",
+}
+
+
+def is_url_safe_for_headless(url: str) -> bool:
+    """
+    Valida estritamente uma URL contra vetores de SSRF:
+    - Permite `data:` e `about:blank` (recursos inline).
+    - Exige esquema `http` ou `https`.
+    - Bloqueia hostnames internos/metadados de nuvem.
+    - Resolve o hostname via DNS e exige que TODOS os IPs retornados sejam
+      endereços globais roteáveis (`ip.is_global`), bloqueando RFC1918 (10/8, 172.16/12,
+      192.168/16), loopback (127/8, ::1), IPv6-mapped IPv4 (::ffff:127.0.0.1),
+      link-local/cloud metadata (169.254/16, fe80::/10), IPs decimais/hex e multicast.
+    """
+    if not url:
+        return False
+
+    lower_url = url.strip().lower()
+    if lower_url == "about:blank" or lower_url.startswith("data:") or lower_url.startswith("blob:"):
+        return True
+
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return False
+
+    if parsed.scheme not in ("http", "https"):
+        return False
+
+    hostname = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not hostname:
+        return False
+
+    if hostname in _BLOCKED_HOSTNAMES or hostname.endswith(".internal") or hostname.endswith(".local") or hostname.endswith(".localhost"):
+        return False
+
+    # Tentativa direta como literal IP (incluindo IPv4, IPv6 e IPv6-mapped IPv4)
+    try:
+        ip_obj = ipaddress.ip_address(hostname)
+        if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped:
+            ip_obj = ip_obj.ipv4_mapped
+        return bool(ip_obj.is_global and not ip_obj.is_private and not ip_obj.is_loopback and not ip_obj.is_link_local and not ip_obj.is_multicast and not ip_obj.is_reserved and not ip_obj.is_unspecified)
+    except ValueError:
+        pass
+
+    # Detecta IPs em formato inteiro/hex/octal puro (ex: http://2130706433/ ou http://0x7f000001/ ou http://0/)
+    if hostname.isdigit() or hostname.startswith("0x"):
+        return False
+
+    # Resolução DNS real: TODOS os endereços resolvidos devem ser globais
+    try:
+        addr_infos = socket.getaddrinfo(hostname, parsed.port or (443 if parsed.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+        if not addr_infos:
+            return False
+        for info in addr_infos:
+            raw_ip = info[4][0]
+            ip_obj = ipaddress.ip_address(raw_ip)
+            if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped:
+                ip_obj = ip_obj.ipv4_mapped
+            if not (ip_obj.is_global and not ip_obj.is_private and not ip_obj.is_loopback and not ip_obj.is_link_local and not ip_obj.is_multicast and not ip_obj.is_reserved and not ip_obj.is_unspecified):
+                return False
+        return True
+    except Exception:
+        # Falha de DNS ou host inexistente -> bloqueia por padrão (fail-closed)
+        return False
+
 
 class PlaywrightPDFService:
     """
-    Gerenciador singleton de Chromium Headless para geração vetorial determinística de PDFs.
+    Gerenciador singleton loop-aware de Chromium Headless para geração vetorial determinística de PDFs.
     """
     _playwright: Optional[Playwright] = None
     _browser: Optional[Browser] = None
     _lock: Optional[asyncio.Lock] = None
     _render_semaphore: Optional[asyncio.Semaphore] = None
+    _loop: Optional[asyncio.AbstractEventLoop] = None
+
+    @classmethod
+    def _ensure_loop_primitives(cls) -> None:
+        running_loop = asyncio.get_running_loop()
+        if cls._loop is not running_loop:
+            # Novo event loop detectado (ex: testes sequenciais ou reload): reinicia primitivas com segurança
+            cls._loop = running_loop
+            cls._lock = asyncio.Lock()
+            cls._render_semaphore = asyncio.Semaphore(2)
+            cls._browser = None
+            cls._playwright = None
 
     @classmethod
     def _get_lock(cls) -> asyncio.Lock:
-        if cls._lock is None:
-            cls._lock = asyncio.Lock()
+        cls._ensure_loop_primitives()
+        assert cls._lock is not None
         return cls._lock
 
     @classmethod
     def _get_render_semaphore(cls) -> asyncio.Semaphore:
-        if cls._render_semaphore is None:
-            # Permite até 2 renderizações paralelas sem fila de espera travada
-            cls._render_semaphore = asyncio.Semaphore(2)
+        cls._ensure_loop_primitives()
+        assert cls._render_semaphore is not None
         return cls._render_semaphore
 
     @classmethod
@@ -57,7 +152,16 @@ class PlaywrightPDFService:
 
         lock = cls._get_lock()
         async with lock:
-            if cls._browser is None or not cls._browser.is_connected():
+            is_healthy = False
+            if cls._browser is not None:
+                try:
+                    is_healthy = bool(cls._browser.is_connected())
+                except Exception:
+                    is_healthy = False
+
+            if not is_healthy:
+                # Limpa referências órfãs antes de reiniciar
+                cls._browser = None
                 if cls._playwright is None:
                     cls._playwright = await async_playwright().start()
                 log.info("[PlaywrightPDF] Inicializando Chromium Headless...")
@@ -127,24 +231,50 @@ class PlaywrightPDFService:
         page_format: Optional[str] = None,
         page_width: Optional[str] = None,
         page_height: Optional[str] = None,
+        allow_javascript: bool = False,
+        offline_only: bool = False,
+        custom_route_handler: Optional[Callable] = None,
     ) -> bytes:
         """
         Renderiza um HTML completo em PDF vetorial com alta definição, geometria euclidiana
         e suporte a Tagged PDF (PDF/UA-1 para máxima acessibilidade e pontuação ATS).
+
+        Segurança padrão:
+        - `allow_javascript=False` desativa execução de <script> arbitrário em HTML externo.
+        - Todas as requisições externas passam por `is_url_safe_for_headless` (bloqueando SSRF).
+        - Aquisição do semáforo e `page.pdf()` possuem timeouts defensivos contra DoS.
         """
         sem = cls._get_render_semaphore()
-        async with sem:
+        try:
+            await asyncio.wait_for(sem.acquire(), timeout=15.0)
+        except asyncio.TimeoutError:
+            raise TimeoutError("Fila de renderização PDF temporariamente saturada. Tente novamente em instantes.")
+
+        try:
             browser = await cls.get_browser()
             context = await browser.new_context(
                 viewport={"width": 1240, "height": 1754},
-                device_scale_factor=1
+                device_scale_factor=1,
+                java_script_enabled=allow_javascript,
             )
             page = await context.new_page()
             try:
-                # 0. Bloqueio SSRF (impede requisições a metadados de nuvem, file:// ou IPs internos/localhost)
+                # 0. Bloqueio SSRF estrito (fail-closed com resolução DNS + validação IP global)
                 async def _ssrf_guard(route):
-                    req_url = route.request.url.lower()
-                    if req_url.startswith(("file://", "http://169.254.", "https://169.254.", "http://127.", "https://127.", "http://localhost", "https://localhost", "http://0.0.0.0", "http://[::1]", "http://metadata.google.internal")):
+                    req_url = route.request.url
+                    if custom_route_handler is not None:
+                        handled = await custom_route_handler(route)
+                        if handled:
+                            return
+                    if offline_only:
+                        if req_url.startswith(("data:", "blob:", "about:")):
+                            await route.continue_()
+                        else:
+                            await route.abort()
+                        return
+                    safe = await asyncio.to_thread(is_url_safe_for_headless, req_url)
+                    if not safe:
+                        log.warning(f"[PlaywrightPDF] SSRF bloqueado pelo guard: {req_url[:140]}")
                         await route.abort()
                     else:
                         await route.continue_()
@@ -162,7 +292,7 @@ class PlaywrightPDFService:
                 )
 
                 # 3. Aguardar fontes nativas e da web com timeout defensivo de 2.5s
-                if wait_for_fonts:
+                if wait_for_fonts and allow_javascript:
                     try:
                         await asyncio.wait_for(
                             page.evaluate("() => document.fonts ? document.fonts.ready : Promise.resolve()"),
@@ -174,7 +304,7 @@ class PlaywrightPDFService:
                 # 4. Pequeno delay para acomodação de micro-layouts e CSS flex/grid
                 await asyncio.sleep(0.08)
 
-                # 5. Parâmetros de geração nativa do PDF via CDP
+                # 5. Parâmetros de geração nativa do PDF via CDP (com timeout anti-DoS de 15s)
                 pdf_kwargs: dict = {
                     "print_background": True,
                     "prefer_css_page_size": True,
@@ -188,7 +318,7 @@ class PlaywrightPDFService:
                 elif page_format and page_format.lower() in ("a4", "a3", "a5", "letter", "legal", "tabloid"):
                     pdf_kwargs["format"] = page_format.upper()
 
-                pdf_bytes = await page.pdf(**pdf_kwargs)
+                pdf_bytes = await asyncio.wait_for(page.pdf(**pdf_kwargs), timeout=15.0)
 
                 # 6. Pós-processamento de conformidade com pikepdf (se disponível)
                 try:
@@ -223,17 +353,30 @@ class PlaywrightPDFService:
                     pass
                 import gc
                 gc.collect()
+        finally:
+            sem.release()
 
     @classmethod
     async def close(cls):
         """Finaliza os processos do Chromium e Playwright."""
-        lock = cls._get_lock()
+        try:
+            lock = cls._get_lock()
+        except RuntimeError:
+            cls._browser = None
+            cls._playwright = None
+            return
         async with lock:
             if cls._browser:
                 log.info("[PlaywrightPDF] Encerrando Chromium...")
-                await cls._browser.close()
+                try:
+                    await cls._browser.close()
+                except Exception:
+                    pass
                 cls._browser = None
             if cls._playwright:
                 log.info("[PlaywrightPDF] Parando Playwright...")
-                await cls._playwright.stop()
+                try:
+                    await cls._playwright.stop()
+                except Exception:
+                    pass
                 cls._playwright = None

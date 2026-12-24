@@ -10,7 +10,10 @@ Arquitetura refatorada (Set/2026):
 import logging
 import io
 import os
+import re
+import time
 import zipfile
+from collections import defaultdict, deque
 import yaml
 from typing import Optional, Dict, Any
 from fastapi import APIRouter, HTTPException, Header, Query, Request, status
@@ -24,6 +27,60 @@ from routers.auth_helpers import extract_auth_key
 log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/cv", tags=["CV Maker 2.0 Engine"])
+
+# Sliding-window rate limiter em memória para endpoints pesados de renderização PDF (anti-DoS)
+_PDF_RATE_WINDOW_SEC = 60.0
+_PDF_RATE_LIMIT_ANON = int(os.getenv("CV_PDF_RATE_LIMIT_ANON", "12"))
+_PDF_RATE_LIMIT_AUTH = int(os.getenv("CV_PDF_RATE_LIMIT_AUTH", "60"))
+_PDF_RATE_BUCKETS: Dict[str, deque] = defaultdict(deque)
+
+
+def _check_pdf_rate_limit(request: Request, auth_key: Optional[str]) -> None:
+    """
+    Aplica rate-limiting deslizante (60s) por cliente (IP ou hash da chave).
+    Evita saturação do Chromium Headless e DoS em rotas públicas de PDF.
+    """
+    now = time.monotonic()
+    client_ip = (
+        request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        or (request.client.host if request.client else "unknown")
+    )
+    if auth_key and auth_key.strip():
+        bucket_id = f"key:{hash_key(auth_key.strip())[:16]}"
+        limit = _PDF_RATE_LIMIT_AUTH
+    else:
+        bucket_id = f"ip:{client_ip}"
+        limit = _PDF_RATE_LIMIT_ANON
+
+    bucket = _PDF_RATE_BUCKETS[bucket_id]
+    cutoff = now - _PDF_RATE_WINDOW_SEC
+    while bucket and bucket[0] < cutoff:
+        bucket.popleft()
+
+    if len(bucket) >= limit:
+        retry_after = max(1, int(_PDF_RATE_WINDOW_SEC - (now - bucket[0])))
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Limite de requisições PDF excedido ({limit} req/min). Tente novamente em {retry_after}s ou informe uma chave de API.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    bucket.append(now)
+
+
+def _sanitize_pdf_filename(raw_filename: Optional[str], default: str = "curriculo.pdf") -> str:
+    """Sanitiza nome de arquivo PDF bloqueando path traversal (`..`), CRLF e caracteres inseguros."""
+    raw_name = (raw_filename or default).strip()
+    # Remove separadores de diretório e sequências de traversal
+    raw_name = os.path.basename(raw_name.replace("\\", "/"))
+    raw_name = re.sub(r"\.{2,}", "", raw_name)
+    safe = re.sub(r"[^a-zA-Z0-9_.-]", "-", raw_name)
+    safe = re.sub(r"-+", "-", safe).strip("-.")
+    if not safe:
+        safe = "curriculo"
+    if not safe.lower().endswith(".pdf"):
+        safe += ".pdf"
+    return safe[:120]
 
 
 class CVGenerateRequest(BaseModel):
@@ -468,10 +525,12 @@ async def generate_cv_endpoint(
     log.info("[CV Router] service='cv' action='generate' format='%s' tier='%s' byok=%s chars=%d", format, license_rec.get("tier"), bool(custom_gemini), len(payload.raw_text))
 
     try:
+        allow_server = license_rec.get("tier") in ("pro", "godmode")
         results, total_tokens = await generate_all_archetypes(
             raw_text=payload.raw_text,
             job_description=payload.job_description,
             custom_api_key=custom_gemini,
+            allow_server_fallback=allow_server,
         )
 
         # Debita os tokens consumidos da chave do usuário com multiplicador de queima 3x
@@ -571,6 +630,7 @@ async def tailor_cv_endpoint(
     log.info("[CV Router] service='cv' action='tailor' persona='%s' tier='%s' byok=%s", persona_key, license_rec.get("tier"), bool(custom_gemini))
 
     try:
+        allow_server = license_rec.get("tier") in ("pro", "godmode")
         tailored_yaml, total_tokens = await generate_single_archetype(
             archetype=persona_key,
             persona_instruction=persona_inst,
@@ -578,6 +638,7 @@ async def tailor_cv_endpoint(
             job_description=payload.job_description,
             index=0,
             custom_api_key=custom_gemini,
+            allow_server_fallback=allow_server,
         )
 
         if total_tokens > 0 and license_rec.get("key_hash") not in ("godmode", "sheet_api", "byok_gemini"):
@@ -629,6 +690,7 @@ async def generate_cover_letter_endpoint(
     log.info("[CV Router] service='cv' action='generate_cover_letter' tier='%s' byok=%s", license_rec.get("tier"), bool(custom_gemini))
 
     try:
+        allow_server = license_rec.get("tier") in ("pro", "godmode")
         cover_letter_data, total_tokens = await generate_standalone_cover_letter(
             cv_data=payload.cv_data,
             job_description=payload.job_description,
@@ -637,6 +699,7 @@ async def generate_cover_letter_endpoint(
             tone=payload.tone or "professional",
             language=payload.language or "pt",
             custom_api_key=custom_gemini,
+            allow_server_fallback=allow_server,
         )
 
         if total_tokens > 0 and license_rec.get("key_hash") not in ("godmode", "sheet_api", "byok_gemini"):
@@ -729,7 +792,31 @@ async def render_cv_endpoint(
             "lang": target_lang,
         }
 
-    # 4. [DEPRECATED] HTML — Soft deprecation: retorna JSON com aviso e o YAML
+    # 4. PDF Vetorial One-Shot (delega ao motor YAML -> PDF v3)
+    if target_format == "pdf":
+        from services.cv_yaml_pdf_renderer import render_yaml_to_pdf
+        pdf_bytes, meta = await render_yaml_to_pdf(
+            yaml_str=yaml_text,
+            layout=layout_name,
+            theme=theme_name,
+            view_mode=view_mode_name,
+            page_format="a4",
+            background_pattern=bg_pattern,
+        )
+        safe_fn = _sanitize_pdf_filename(f"{base_filename}.pdf")
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="{safe_fn}"',
+                "X-CV-Render-Engine": str(meta.get("engine", "unknown")),
+                "X-CV-ATS-Score": str(meta.get("ats_score", 0)),
+                "X-CV-Render-Ms": str(meta.get("render_ms", 0)),
+                "Access-Control-Expose-Headers": "Content-Disposition, X-CV-Render-Engine, X-CV-ATS-Score, X-CV-Render-Ms",
+            },
+        )
+
+    # 5. [DEPRECATED] HTML — Soft deprecation: retorna JSON com aviso e o YAML
     if target_format == "html":
         log.info("[CV Router] format=html deprecado em /render. Retornando JSON com aviso de migração.")
         return {
@@ -799,11 +886,13 @@ async def synthesize_cv_endpoint(
     log.info("[CV Router] service='cv' action='synthesize_level2' tier='%s' byok=%s", license_rec.get("tier"), bool(custom_gemini))
 
     try:
+        allow_server = license_rec.get("tier") in ("pro", "godmode")
         master_yaml, total_tokens = await generate_master_synthesis(
             archetypes=archetypes_map,
             job_description=payload.job_description,
             lang=payload.lang or "auto",
             custom_api_key=custom_gemini,
+            allow_server_fallback=allow_server,
         )
 
         if total_tokens > 0 and license_rec.get("key_hash") not in ("godmode", "sheet_api", "byok_gemini"):
@@ -902,7 +991,7 @@ async def compile_cv_bundle_endpoint(
 
 
 class CVExportPDFRequest(BaseModel):
-    html: str = Field(..., min_length=20, description="Snapshot HTML completo e autocontido gerado pelo cliente (DOMSnapshotSerializer)")
+    html: str = Field(..., min_length=20, max_length=2_000_000, description="Snapshot HTML completo e autocontido gerado pelo cliente (DOMSnapshotSerializer, máx. 2 MB)")
     filename: Optional[str] = Field(default="documento.pdf", description="Nome do arquivo PDF para download")
     format: Optional[str] = Field(default=None, description="Formato padrão opcional: a4, a3, a5, letter, legal, tabloid")
     width: Optional[str] = Field(default=None, description="Largura euclidiana customizada (ex: '210mm')")
@@ -910,12 +999,28 @@ class CVExportPDFRequest(BaseModel):
 
 
 @router.post("/export-pdf-headless", summary="Exportar PDF vetorial direto via Playwright Headless")
-async def export_pdf_headless(payload: CVExportPDFRequest, request: Request):
+async def export_pdf_headless(
+    payload: CVExportPDFRequest,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
+    x_license_key: Optional[str] = Header(None, alias="X-License-Key"),
+):
     """
     Compila o snapshot HTML fornecido pelo cliente em um documento PDF de alta fidelidade
     utilizando Playwright Chromium Headless com geometria euclidiana arbitrária e Tagged PDF para ATS.
-    Detecta desconexão do cliente para liberar semáforos e recursos imediatamente.
+    Segurança: JavaScript desativado no HTML externo, guarda SSRF com resolução DNS/IP global,
+    rate-limiting por IP/chave e detecção de desconexão do cliente.
     """
+    raw_key = extract_auth_key(authorization, x_api_key, x_license_key)
+    _check_pdf_rate_limit(request, raw_key)
+
+    if payload.format and payload.format.lower() not in ("a4", "a3", "a5", "letter", "legal", "tabloid", "custom"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Formato de página inválido: '{payload.format}'. Use: a4, a3, a5, letter, legal, tabloid ou custom.",
+        )
+
     if await request.is_disconnected():
         log.warning("[CV Router] Cliente desconectado antes de iniciar renderização do PDF.")
         raise HTTPException(status_code=499, detail="Client Closed Request")
@@ -924,12 +1029,14 @@ async def export_pdf_headless(payload: CVExportPDFRequest, request: Request):
         import asyncio
         from services.cv_pdf_service import PlaywrightPDFService
 
+        t0 = time.perf_counter()
         render_task = asyncio.create_task(
             PlaywrightPDFService.render_pdf_from_html(
                 html_content=payload.html,
                 page_format=payload.format,
                 page_width=payload.width,
-                page_height=payload.height
+                page_height=payload.height,
+                allow_javascript=False,
             )
         )
 
@@ -938,15 +1045,11 @@ async def export_pdf_headless(payload: CVExportPDFRequest, request: Request):
                 log.warning("[CV Router] Cliente desconectou durante renderização. Cancelando tarefa Playwright...")
                 render_task.cancel()
                 raise HTTPException(status_code=499, detail="Client Closed Request")
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(0.25)
 
         pdf_bytes = await render_task
-        import re
-        raw_name = payload.filename.strip() if payload.filename else "curriculo.pdf"
-        safe_filename = re.sub(r'[^a-zA-Z0-9_.-]', '-', raw_name)
-        safe_filename = re.sub(r'-+', '-', safe_filename).strip('-')
-        if not safe_filename.endswith(".pdf"):
-            safe_filename += ".pdf"
+        elapsed_ms = int((time.perf_counter() - t0) * 1000)
+        safe_filename = _sanitize_pdf_filename(payload.filename, default="curriculo.pdf")
 
         return Response(
             content=pdf_bytes,
@@ -954,8 +1057,15 @@ async def export_pdf_headless(payload: CVExportPDFRequest, request: Request):
             headers={
                 "Content-Disposition": f'attachment; filename="{safe_filename}"',
                 "Content-Type": "application/pdf",
-                "Access-Control-Expose-Headers": "Content-Disposition"
+                "X-CV-Render-Ms": str(elapsed_ms),
+                "Access-Control-Expose-Headers": "Content-Disposition, X-CV-Render-Ms"
             }
+        )
+    except TimeoutError as te:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(te),
+            headers={"Retry-After": "5"},
         )
     except asyncio.CancelledError:
         log.info("[CV Router] Tarefa Playwright cancelada por desconexão do cliente.")
@@ -968,4 +1078,99 @@ async def export_pdf_headless(payload: CVExportPDFRequest, request: Request):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Erro ao compilar PDF headless: {str(e)}"
         )
+
+
+class CVYamlToPDFRequest(BaseModel):
+    yaml_content: str = Field(..., alias="yaml", min_length=20, max_length=512_000, description="Conteúdo YAML canônico do currículo (JSON Resume v1.0.0)")
+    layout: Optional[str] = Field(default="linear", description="Layout A4: modular, linear, sidebar, compact_split, editorial_accent, corporate_timeline, warm_magazine, hero_matrix, dynamic_math, canvas_livre")
+    theme: Optional[str] = Field(default="executive", description="Tema visual: executive, creative, minimalist, white, terminal")
+    view_mode: Optional[str] = Field(default="cv", description="Modo: cv, cover_letter, both")
+    page_format: Optional[str] = Field(default="a4", description="Formato de página: a4, a3, a5, letter, legal, tabloid, custom")
+    custom_width_mm: Optional[float] = Field(default=None, ge=50, le=1000)
+    custom_height_mm: Optional[float] = Field(default=None, ge=50, le=1500)
+    auto_fit_single_page: bool = Field(default=True, description="Ajuste automático de densidade para encaixar em 1 folha")
+    background_pattern: Optional[str] = Field(default="none", description="Textura de fundo (ou 'none')")
+    job_description: Optional[str] = Field(default=None, description="Opcional: calcula X-CV-ATS-Score determinístico no header")
+    filename: Optional[str] = Field(default="curriculo.pdf", description="Nome do arquivo PDF")
+
+    model_config = {"populate_by_name": True}
+
+
+class CVAtsAuditRequest(BaseModel):
+    yaml_content: str = Field(..., alias="yaml", min_length=10, max_length=512_000, description="Conteúdo YAML do currículo")
+    job_description: Optional[str] = Field(default=None, description="Descrição da vaga alvo para cálculo de aderência ATS")
+
+    model_config = {"populate_by_name": True}
+
+
+@router.post("/pdf", summary="One-Shot YAML → PDF Vetorial A4/Letter (Agent-Native v3)")
+async def render_yaml_to_pdf_endpoint(
+    payload: CVYamlToPDFRequest,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
+    x_license_key: Optional[str] = Header(None, alias="X-License-Key"),
+):
+    """
+    Endpoint público v3 para terceiros e agentes autônomos (MCP / CLI / n8n / cURL).
+    Recebe apenas o YAML canônico (JSON Resume v1.0.0) e devolve diretamente o binário
+    `application/pdf` vetorial Tagged (PDF/UA-1) sem exigir HTML pré-renderizado.
+    """
+    raw_key = extract_auth_key(authorization, x_api_key, x_license_key)
+    _check_pdf_rate_limit(request, raw_key)
+
+    try:
+        from services.cv_yaml_pdf_renderer import render_yaml_to_pdf
+
+        pdf_bytes, meta = await render_yaml_to_pdf(
+            yaml_str=payload.yaml_content,
+            layout=payload.layout or "linear",
+            theme=payload.theme or "executive",
+            view_mode=payload.view_mode or "cv",
+            page_format=payload.page_format or "a4",
+            custom_width_mm=payload.custom_width_mm,
+            custom_height_mm=payload.custom_height_mm,
+            auto_fit_single_page=payload.auto_fit_single_page,
+            background_pattern=payload.background_pattern,
+            job_description=payload.job_description,
+        )
+        safe_filename = _sanitize_pdf_filename(payload.filename, default="curriculo.pdf")
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="{safe_filename}"',
+                "Content-Type": "application/pdf",
+                "X-CV-Render-Engine": str(meta.get("engine", "unknown")),
+                "X-CV-ATS-Score": str(meta.get("ats_score", 0)),
+                "X-CV-Fit-Scale": str(meta.get("fit_scale", 1.0)),
+                "X-CV-Page-Count": str(meta.get("page_estimate", 1)),
+                "X-CV-Fonts-Loaded": str(meta.get("fonts_loaded", 0)),
+                "X-CV-Render-Ms": str(meta.get("render_ms", 0)),
+                "Access-Control-Expose-Headers": "Content-Disposition, X-CV-Render-Engine, X-CV-ATS-Score, X-CV-Fit-Scale, X-CV-Page-Count, X-CV-Fonts-Loaded, X-CV-Render-Ms",
+            },
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(ve))
+    except TimeoutError as te:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(te), headers={"Retry-After": "5"})
+    except Exception as e:
+        log.error(f"[CV Router] Falha em POST /api/v1/cv/pdf: {e}", exc_info=True)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Erro ao gerar PDF a partir do YAML: {str(e)}")
+
+
+@router.post("/ats-audit", summary="Auditoria ATS Determinística (< 5ms, 0 Tokens LLM)")
+async def ats_audit_endpoint(payload: CVAtsAuditRequest):
+    """
+    Audita instantaneamente um currículo YAML contra uma Job Description usando
+    fronteira léxica estrita e fórmula Google/IBM X-Y-Z. Zero tokens, zero custo, < 5ms.
+    """
+    try:
+        from services.cv_yaml_pdf_renderer import compute_ats_audit_python
+        return compute_ats_audit_python(payload.yaml_content, payload.job_description)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(ve))
+    except Exception as e:
+        log.error(f"[CV Router] Falha em POST /api/v1/cv/ats-audit: {e}", exc_info=True)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Erro na auditoria ATS: {str(e)}")
 

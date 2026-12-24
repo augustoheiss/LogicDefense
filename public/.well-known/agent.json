@@ -1,0 +1,56 @@
+{
+  "name": "Heiss-Lab CV Maker 3.0",
+  "description": "Universal Document Compiler, Deterministic ATS Auditor (<5ms, 0 tokens), and Vector Tagged PDF Engine (YAML -> PDF) for autonomous AI agents.",
+  "url": "https://heisslab.com.br/laboratorio/cv-maker",
+  "version": "3.2.0",
+  "provider": {
+    "organization": "Heiss-Lab / LogicDefense",
+    "url": "https://heisslab.com.br"
+  },
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "stateTransitionHistory": false
+  },
+  "authentication": {
+    "schemes": ["Bearer", "ApiKey"],
+    "optionalForDeterministicRoutes": true
+  },
+  "endpoints": {
+    "openapi": "https://heisslab.com.br/api/v1/openapi.json",
+    "yamlToPdf": "https://heisslab.com.br/api/v1/cv/pdf",
+    "atsAudit": "https://heisslab.com.br/api/v1/cv/ats-audit",
+    "layouts": "https://heisslab.com.br/api/v1/cv/layouts",
+    "themes": "https://heisslab.com.br/api/v1/cv/themes",
+    "prompts": "https://heisslab.com.br/api/v1/cv/prompts",
+    "editorHandoffTemplate": "https://heisslab.com.br/cv-maker#import={base64url_json}"
+  },
+  "integrations": {
+    "mcp": {
+      "package": "@heisslab/cv-maker-mcp",
+      "command": "npx -y @heisslab/cv-maker-mcp",
+      "transports": ["stdio"]
+    },
+    "cli": {
+      "command": "npx @heisslab/cv-maker",
+      "subcommands": ["validate", "ats", "overlay", "render", "pack", "link", "track"]
+    }
+  },
+  "skills": [
+    {
+      "id": "cv-yaml-to-pdf",
+      "name": "One-Shot YAML to Vector Tagged PDF",
+      "description": "Compiles JSON Resume YAML into a Tagged PDF/UA-1 A4/Letter document across 10 layouts and 5 themes in a single call."
+    },
+    {
+      "id": "cv-ats-audit",
+      "name": "Deterministic ATS & Google X-Y-Z Audit",
+      "description": "Scores resume alignment against a Job Description in <5ms with zero LLM tokens."
+    },
+    {
+      "id": "cv-vault-overlay",
+      "name": "Master Career Vault Overlay with Anti-Hallucination Fact Gate",
+      "description": "Generates job-specific resume variants as patches over a verified master-career.yaml while blocking fabricated dates, employers, or metrics."
+    }
+  ]
+}

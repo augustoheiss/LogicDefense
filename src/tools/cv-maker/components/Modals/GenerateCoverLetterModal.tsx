@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import type { CoverLetter, CVData } from '../../types/cv'
+import { generateCoverLetterWithAI } from '../../services/cvService'
 
 interface GenerateCoverLetterModalProps {
   isOpen: boolean
@@ -34,39 +35,14 @@ export const GenerateCoverLetterModal: React.FC<GenerateCoverLetterModalProps> =
     const effectiveLanguage = language === 'custom' ? (customLanguage.trim() || 'Português') : language
 
     try {
-      const apiKey = localStorage.getItem('ld_pro_license_key') || 
-                     localStorage.getItem('am_user_license_key') || 
-                     localStorage.getItem('am_license_key') || 
-                     localStorage.getItem('ld_universal_api_key')
-      const geminiKey = localStorage.getItem('gemini_api_key')
-
-      if (!apiKey && !geminiKey) {
-        throw new Error('A adaptação de Carta com IA requer uma Chave de Licença Pro (Turso) ativada ou Chave Gemini própria (BYOK). Ative sua chave Pro para prosseguir.')
-      }
-
-      const response = await fetch('/api/v1/cv/generate-cover-letter', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(apiKey ? { 'Authorization': `Bearer ${apiKey}`, 'X-License-Key': apiKey, 'X-API-Key': apiKey } : {}),
-          ...(geminiKey ? { 'X-Gemini-API-Key': geminiKey, 'X-Gemini-Key': geminiKey } : {})
-        },
-        body: JSON.stringify({
-          cv_data: cvData,
-          job_description: jobDescription.trim() || undefined,
-          target_company: companyName.trim() || undefined,
-          recipient_name: recipientName.trim() || undefined,
-          tone,
-          language: effectiveLanguage
-        })
+      const generatedLetter: CoverLetter = await generateCoverLetterWithAI({
+        cv_data: cvData,
+        job_description: jobDescription.trim() || undefined,
+        target_company: companyName.trim() || undefined,
+        recipient_name: recipientName.trim() || undefined,
+        tone,
+        language: effectiveLanguage
       })
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}))
-        throw new Error(errorData.detail || `Falha ao gerar carta de apresentação com IA (${response.status}).`)
-      }
-
-      const generatedLetter: CoverLetter = await response.json()
       onCoverLetterGenerated(generatedLetter)
       onClose()
     } catch (err: any) {

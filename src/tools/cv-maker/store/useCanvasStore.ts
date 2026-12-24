@@ -45,7 +45,7 @@ export interface CanvasState {
   resetCanvasState: () => void
 }
 
-export const useCanvasStore = create<CanvasState>((set) => ({
+export const useCanvasStore = create<CanvasState>((set, get) => ({
   selectedBoxId: null,
   selectedZoneId: null,
   selectedElementId: null,
@@ -71,13 +71,13 @@ export const useCanvasStore = create<CanvasState>((set) => ({
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('cv-select-box', { detail: { id } }))
       if (id) {
-        window.dispatchEvent(new CustomEvent('cv-canvas-select-zone', { detail: { zoneId: null } }))
         window.dispatchEvent(new CustomEvent('cv-canvas-zone-selected', { detail: { zoneId: null } }))
       }
     }
   },
 
   selectZone: (id: string | null) => {
+    if (get().selectedZoneId === id && (id === null || get().selectedBoxId === null)) return
     set((state) => ({
       selectedZoneId: id,
       // Exclusão mútua: ao selecionar uma zona/sidebar, desmarca blocos do currículo e cancela modo de desenho
@@ -87,7 +87,6 @@ export const useCanvasStore = create<CanvasState>((set) => ({
       activeDrawingMode: id ? null : state.activeDrawingMode
     }))
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('cv-canvas-select-zone', { detail: { zoneId: id } }))
       window.dispatchEvent(new CustomEvent('cv-canvas-zone-selected', { detail: { zoneId: id } }))
       if (id) {
         window.dispatchEvent(new CustomEvent('cv-select-box', { detail: { id: null } }))
@@ -113,6 +112,7 @@ export const useCanvasStore = create<CanvasState>((set) => ({
   },
 
   setDrawingMode: (mode: 'rect' | 'polygon' | null) => {
+    if (get().activeDrawingMode === mode) return
     set({
       activeDrawingMode: mode,
       // Ao entrar em modo de desenho, fecha popovers abertos para não poluir a tela
@@ -123,11 +123,6 @@ export const useCanvasStore = create<CanvasState>((set) => ({
     })
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('cv-select-box', { detail: { id: null } }))
-      if (mode) {
-        window.dispatchEvent(new CustomEvent('cv-canvas-start-draw', { detail: { mode } }))
-      } else {
-        window.dispatchEvent(new CustomEvent('cv-canvas-cancel-draw'))
-      }
     }
   },
 
@@ -162,7 +157,7 @@ export const useCanvasStore = create<CanvasState>((set) => ({
     })
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('cv-select-box', { detail: { id: null } }))
-      window.dispatchEvent(new CustomEvent('cv-canvas-select-zone', { detail: { zoneId: null } }))
+      window.dispatchEvent(new CustomEvent('cv-canvas-zone-selected', { detail: { zoneId: null } }))
     }
   }
 }))

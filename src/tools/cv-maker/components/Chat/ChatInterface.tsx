@@ -42,12 +42,14 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
       return
     }
 
-    // Verificação proativa de Licença Pro no Client-Side
-    const hasLicenseKey = Boolean(
-      localStorage.getItem('ld_pro_license_key') || localStorage.getItem('am_license_key')
+    // Verificação proativa de Licença Pro OU chave BYOK Gemini no Client-Side
+    const hasLicenseOrByok = Boolean(
+      localStorage.getItem('ld_pro_license_key') ||
+      localStorage.getItem('am_license_key') ||
+      localStorage.getItem('gemini_api_key')
     )
-    if (!hasLicenseKey) {
-      setErrorMsg('Recurso Pro: É necessária uma Chave de Licença Pro ativa para utilizar o Motor de IA.')
+    if (!hasLicenseOrByok) {
+      setErrorMsg('Recurso Pro / BYOK: Ative sua Chave de Licença Pro ou configure sua chave Gemini própria (BYOK) para utilizar o Motor de IA.')
       setIsLicenseError(true)
       if (onOpenStoreModal) {
         onOpenStoreModal()

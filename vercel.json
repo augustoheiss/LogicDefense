@@ -3,6 +3,22 @@
   "trailingSlash": false,
   "rewrites": [
     {
+      "source": "/api/v1/cv/:path*",
+      "destination": "https://heiss-cv-engine.onrender.com/api/v1/cv/:path*"
+    },
+    {
+      "source": "/api/v1/api-keys/:path*",
+      "destination": "https://heiss-cv-engine.onrender.com/api/v1/api-keys/:path*"
+    },
+    {
+      "source": "/api/license/:path*",
+      "destination": "https://heiss-cv-engine.onrender.com/api/license/:path*"
+    },
+    {
+      "source": "/api/v1/openapi.json",
+      "destination": "https://heiss-cv-engine.onrender.com/api/v1/openapi.json"
+    },
+    {
       "source": "/signal/:path*",
       "destination": "https://ocorrencias-pdf-writer.onrender.com/signal/:path*"
     },

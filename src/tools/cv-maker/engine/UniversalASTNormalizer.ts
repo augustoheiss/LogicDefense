@@ -81,7 +81,9 @@ export function normalizeToUniversalAST(
     'themeConfig', 'designConfig', 'photo', 'summary', 'resumo'
   ])
 
-  // Detecta se o YAML possui quaisquer chaves customizadas/arbitrárias de outros domínios
+  const hasExplicitUniversalMarkers = Boolean(
+    safeRaw.isUniversalDocument || safeRaw.document_title || safeRaw.document_type
+  )
   const hasNonStandardKeys = Object.keys(safeRaw).some(
     (k) => !STANDARD_RESUME_KEYS.has(k) && safeRaw[k] !== undefined && safeRaw[k] !== null
   )
@@ -90,12 +92,9 @@ export function normalizeToUniversalAST(
     safeRaw.meta?.isUniversalDocument !== undefined
       ? safeRaw.meta.isUniversalDocument
       : (
-          safeRaw.isUniversalDocument ||
-          safeRaw.document_title ||
-          safeRaw.document_type ||
-          hasNonStandardKeys ||
-          !hasBasics ||
-          !hasWorkOrEdu
+          hasExplicitUniversalMarkers ||
+          (!hasBasics || !hasWorkOrEdu) ||
+          (hasNonStandardKeys && !hasWorkOrEdu)
         )
   )
 

@@ -44,14 +44,23 @@ export const STOPWORDS_EN = new Set([
   'don', 'should', 'now', 'responsible', 'working', 'acting', 'duties', 'including'
 ])
 
-// Verbos de ação fortes para classificador Google / IBM X-Y-Z
+// Verbos de ação fortes para classificador Google / IBM X-Y-Z (3ª e 1ª pessoa PT-BR + EN)
 export const ACTION_VERBS_PT = [
-  'arquitetou', 'desenvolveu', 'liderou', 'implementou', 'otimizou', 'reduziu', 'aumentou',
-  'automatizou', 'migrou', 'entregou', 'projetou', 'gerenciou', 'coordenou', 'construiu',
-  'estruturou', 'escalou', 'padronizou', 'reestruturou', 'acelerou', 'consolidou', 'orquestrou',
-  'solucionou', 'transformou', 'conduziu', 'idealizou', 'expandiu', 'remodelou', 'modernizou',
-  'eliminou', 'mitigou', 'superou', 'implantou', 'revisou', 'negociou', 'publicou', 'capacitou',
-  'mentorou', 'treinou', 'auditou', 'desenhou', 'refatorou', 'configurou', 'unificou'
+  'arquitetou', 'arquitetei', 'desenvolveu', 'desenvolvi', 'liderou', 'liderei',
+  'implementou', 'implementei', 'otimizou', 'otimizei', 'reduziu', 'reduzi',
+  'aumentou', 'aumentei', 'automatizou', 'automatizei', 'migrou', 'migrei',
+  'entregou', 'entreguei', 'projetou', 'projetei', 'gerenciou', 'gerenciei',
+  'coordenou', 'coordenei', 'construiu', 'construi', 'estruturou', 'estruturei',
+  'escalou', 'escalei', 'padronizou', 'padronizei', 'reestruturou', 'reestruturei',
+  'acelerou', 'acelerei', 'consolidou', 'consolidei', 'orquestrou', 'orquestrei',
+  'solucionou', 'solucionei', 'transformou', 'transformei', 'conduziu', 'conduzi',
+  'idealizou', 'idealizei', 'expandiu', 'expandi', 'remodelou', 'remodelei',
+  'modernizou', 'modernizei', 'eliminou', 'eliminei', 'mitigou', 'mitiguei',
+  'superou', 'superei', 'implantou', 'implantei', 'revisou', 'revisei',
+  'negociou', 'negociei', 'publicou', 'publiquei', 'capacitou', 'capacitei',
+  'mentorou', 'mentorei', 'treinou', 'treinei', 'auditou', 'auditei',
+  'desenhou', 'desenhei', 'refatorou', 'refatorei', 'configurou', 'configurei',
+  'unificou', 'unifiquei', 'criou', 'criei', 'lancou', 'lancei', 'elevou', 'elevei'
 ]
 
 export const ACTION_VERBS_EN = [
@@ -74,7 +83,7 @@ export const PRELOADED_TECH_DICTIONARY: Record<string, string[]> = {
   backend: [
     'node.js', 'python', 'fastapi', 'django', 'flask', 'java', 'spring boot', 'spring', 'go',
     'golang', 'c#', '.net', 'asp.net', 'ruby', 'ruby on rails', 'php', 'laravel', 'rust',
-    'elixir', 'microservices', 'grpc', 'kafka', 'rabbitmq', 'redis', 'celery'
+    'elixir', 'microservices', 'grpc', 'kafka', 'rabbitmq', 'celery'
   ],
   cloud_devops: [
     'aws', 'amazon web services', 'azure', 'google cloud', 'gcp', 'docker', 'kubernetes',
@@ -101,6 +110,8 @@ export const PRELOADED_TECH_DICTIONARY: Record<string, string[]> = {
 }
 
 /**
- * Array achatado de todas as tecnologias canônicas para busca e correspondência
+ * Array achatado e deduplicado de todas as tecnologias canônicas para busca e correspondência
  */
-export const ALL_CANONICAL_KEYWORDS: string[] = Object.values(PRELOADED_TECH_DICTIONARY).flat()
+export const ALL_CANONICAL_KEYWORDS: string[] = Array.from(
+  new Set(Object.values(PRELOADED_TECH_DICTIONARY).flat())
+)

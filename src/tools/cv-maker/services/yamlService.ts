@@ -51,12 +51,25 @@ export function cvToYaml(data: CVData): string {
 }
 
 /**
- * Creates a debounced version of a function.
+ * Creates a debounced version of a function with an explicit `.cancel()` handle.
  */
-export function debounce<T extends (...args: any[]) => void>(func: T, waitMs: number): (...args: Parameters<T>) => void {
+export function debounce<T extends (...args: any[]) => void>(
+  func: T,
+  waitMs: number
+): ((...args: Parameters<T>) => void) & { cancel: () => void } {
   let timeout: ReturnType<typeof setTimeout> | null = null
-  return (...args: Parameters<T>) => {
+  const debounced = (...args: Parameters<T>) => {
     if (timeout) clearTimeout(timeout)
-    timeout = setTimeout(() => func(...args), waitMs)
+    timeout = setTimeout(() => {
+      timeout = null
+      func(...args)
+    }, waitMs)
   }
+  debounced.cancel = () => {
+    if (timeout) {
+      clearTimeout(timeout)
+      timeout = null
+    }
+  }
+  return debounced
 }

@@ -36,9 +36,10 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition", "X-CV-Page-Count", "X-CV-Fit-Scale", "X-CV-ATS-Score", "X-CV-Render-Ms", "Retry-After"],
 )
 
 # ── Roteadores do CV Maker ───────────────────────────────────────────────────
@@ -72,6 +73,9 @@ async def root_index():
         "version": "2.0.0",
         "openapi_schema": "/api/v1/openapi.json",
         "primary_endpoints": {
+            "pdf_from_yaml": "/api/v1/cv/pdf",
+            "ats_audit": "/api/v1/cv/ats-audit",
+            "export_pdf_headless": "/api/v1/cv/export-pdf-headless",
             "generate": "/api/v1/cv/generate",
             "tailor": "/api/v1/cv/tailor",
             "synthesize": "/api/v1/cv/synthesize",
@@ -81,7 +85,6 @@ async def root_index():
             "themes": "/api/v1/cv/themes",
             "render_data": "/api/v1/cv/render",
             "compile_data": "/api/v1/cv/compile",
-            "export_pdf_headless": "/api/v1/cv/export-pdf-headless",
             "api_keys": "/api/v1/api-keys/generate",
             "license_validate": "/api/license/validate",
         },

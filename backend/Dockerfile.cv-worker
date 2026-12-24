@@ -1,0 +1,33 @@
+# Dockerfile.cv-worker — Container Zero-Divergence (React dist/ + FastAPI + Playwright Chromium)
+# Projetado para Cloud Run / Fly.io (1 GB RAM, scale-to-zero < 2s ou min-instances=1)
+
+# ── Stage 1: Build do Frontend React (gera dist/ com /__cv_print e 31 fontes WOFF2) ──
+FROM node:22-slim AS frontend-builder
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY index.html tsconfig*.json vite.config.ts ./
+COPY public ./public
+COPY src ./src
+RUN npx vite build
+
+# ── Stage 2: Runtime Python + FastAPI + Playwright Chromium Headless ──
+FROM mcr.microsoft.com/playwright/python:v1.51.0-noble
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PORT=8001 \
+    CV_FRONTEND_DIST_DIR=/app/dist
+
+COPY backend/requirements.txt ./backend/requirements.txt
+RUN pip install --no-cache-dir -r backend/requirements.txt
+
+COPY backend ./backend
+COPY --from=frontend-builder /app/dist ./dist
+COPY public/fonts ./public/fonts
+
+WORKDIR /app/backend
+EXPOSE 8001
+
+CMD ["uvicorn", "main_cv:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "1"]

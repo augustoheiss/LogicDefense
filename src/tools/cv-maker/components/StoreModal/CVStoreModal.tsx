@@ -149,11 +149,16 @@ export const CVStoreModal: React.FC<CVStoreModalProps> = ({
       window.open(directUrl, '_blank', 'noopener,noreferrer')
       return
     }
-    // Redireciona diretamente para suporte/pagamento rápido via WhatsApp/Pix
-    const msg = encodeURIComponent(
-      `Olá Augusto! Gostaria de adquirir uma Chave de Licença Pro para o CV Maker / Assistente Moeda no Plano ${planName}. Poderia me enviar os detalhes de ativação via Pix/Cartão?`
+    const supportUrl = (import.meta as any).env?.VITE_SUPPORT_URL || ''
+    if (supportUrl) {
+      window.open(supportUrl, '_blank', 'noopener,noreferrer')
+      return
+    }
+    const subject = encodeURIComponent(`Licença Pro CV Maker — Plano ${planName}`)
+    const body = encodeURIComponent(
+      `Olá equipe Heiss-Lab,\n\nGostaria de ativar uma Chave de Licença Pro para o CV Maker no Plano ${planName}.`
     )
-    window.open(`https://wa.me/5511981355495?text=${msg}`, '_blank', 'noopener,noreferrer')
+    window.location.href = `mailto:augustoheiss@gmail.com?subject=${subject}&body=${body}`
   }
 
   const tokenPercent = licenseData && licenseData.token_cap > 0
@@ -376,7 +381,7 @@ export const CVStoreModal: React.FC<CVStoreModalProps> = ({
 
         {/* Free Tier Reminder Banner */}
         <div style={{ fontSize: '0.75rem', color: '#94a3b8', background: 'rgba(15, 23, 42, 0.6)', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #1e293b' }}>
-          💡 <strong>Camada 100% Gratuita e Local:</strong> A edição manual, importação de YAML/JSON, preview dos 5 modelos e impressão em PDF continuam 100% gratuitos e ilimitados. A chave Pro é necessária apenas para a IA interna de geração concorrente e ATS match.
+          💡 <strong>Camada 100% Gratuita e Local:</strong> A edição manual, importação de YAML/JSON, preview dos 10 modelos A4, auditoria ATS (&lt;5ms) e impressão em PDF continuam 100% gratuitos e ilimitados. A chave Pro (ou sua própria chave Gemini BYOK) é necessária apenas para a IA interna de geração concorrente.
         </div>
       </div>
     </div>

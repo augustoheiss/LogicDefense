@@ -434,14 +434,92 @@ export const CVMakerApp: React.FC = () => {
     setHistoryList(getCVHistory())
   }
 
-  // LGPD Wipe all data
+  // Deep-link Agent Handoff (#import=<base64url-json>) — permite que agentes abram versões no estúdio
+  useEffect(() => {
+    try {
+      const hash = window.location.hash || ''
+      if (!hash.startsWith('#import=')) return
+      const encoded = hash.slice('#import='.length).trim()
+      if (!encoded || encoded.length > 200_000) return
+      const b64 = encoded.replace(/-/g, '+').replace(/_/g, '/')
+      const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4))
+      const binary = atob(b64 + pad)
+      const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0))
+      const jsonStr = new TextDecoder().decode(bytes)
+      const payload = JSON.parse(jsonStr) as {
+        yaml?: string
+        layout?: LayoutVariant
+        theme?: ThemeVariant
+        jd?: string
+      }
+      if (!payload?.yaml || typeof payload.yaml !== 'string') return
+
+      const existing = localStorage.getItem(STORAGE_DRAFT_KEY)
+      const hasCustomDraft = Boolean(existing && existing.trim() !== DEFAULT_JOHN_DOE_YAML.trim())
+      const shouldApply =
+        !hasCustomDraft ||
+        window.confirm(
+          '🤖 Link de Handoff de Agente detectado!\n\nDeseja importar o currículo personalizado deste link no editor? (Seu rascunho atual será salvo automaticamente no Histórico antes de substituir.)'
+        )
+      if (shouldApply) {
+        if (hasCustomDraft && existing) {
+          saveCVToHistory({
+            yaml: existing,
+            persona: activePersona,
+            theme: activeTheme,
+            source: 'yaml_editor',
+            customLabel: 'Snapshot Pré-Importação de Agente',
+          })
+          setHistoryList(getCVHistory())
+        }
+        setYamlInput(payload.yaml)
+        handleParse(payload.yaml)
+        localStorage.setItem(STORAGE_DRAFT_KEY, payload.yaml)
+        if (payload.layout) handleLayoutChange(payload.layout)
+        if (payload.theme) {
+          setActiveTheme(payload.theme)
+          localStorage.setItem(STORAGE_THEME_KEY, payload.theme)
+        }
+        if (typeof payload.jd === 'string') {
+          setJdText(payload.jd)
+          localStorage.setItem(STORAGE_ATS_JD_KEY, payload.jd)
+        }
+      }
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    } catch (err) {
+      console.warn('[CVMakerApp] Falha ao importar link #import=:', err)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // LGPD Wipe all data (com confirmação obrigatória e limpeza síncrona total sem regravação de rascunho)
   const handleWipeAllLGPD = () => {
+    const confirmed = window.confirm(
+      '⚠️ Apagar TODOS os dados locais (LGPD Art. 18)?\n\n' +
+        'Isso removerá permanentemente deste navegador:\n' +
+        '• Todo o histórico de versões (até 20 currículos)\n' +
+        '• Seu rascunho YAML ativo\n' +
+        '• A descrição da vaga colada no ATS\n' +
+        '• Preferências de design, layout e formato\n\n' +
+        'Deseja continuar?'
+    )
+    if (!confirmed) return
+
+    debouncedSaveDraft.cancel()
     clearAllCVDataAndHistory()
     setHistoryList([])
     setCvVersions(null)
+    setJdText('')
+    setIsAtsHeatmapActive(false)
+    setDesignConfig(DEFAULT_DESIGN_CONFIG)
+    setLayoutStructures({})
+    setActiveLayout('modular')
+    setActiveTheme('executive')
+    setActiveViewMode('cv')
+    setActivePageFormat('a4')
+    setCustomPageDimensions(undefined)
     setYamlInput(DEFAULT_JOHN_DOE_YAML)
-    handleParse(DEFAULT_JOHN_DOE_YAML)
-    debouncedSaveDraft(DEFAULT_JOHN_DOE_YAML)
+    handleParse(DEFAULT_JOHN_DOE_YAML, {})
     setActiveTab('editor')
   }
 
@@ -595,7 +673,7 @@ export const CVMakerApp: React.FC = () => {
   // AI Chat generation callback
   const handleCVGenerated = (versions: CVVersions) => {
     setCvVersions(versions)
-    const primaryYaml = versions[activePersona] || versions.professional
+    const primaryYaml = versions.official_master || versions[activePersona] || versions.professional
     setYamlInput(primaryYaml)
     handleParse(primaryYaml)
     debouncedSaveDraft(primaryYaml)
@@ -706,7 +784,7 @@ export const CVMakerApp: React.FC = () => {
   // Print PDF via Unified Deterministic DOM-to-PDF Engine (P3)
   const handlePrintPdf = async () => {
     try {
-      PageFormatEngine.applyFormat(activePageFormat)
+      PageFormatEngine.applyFormat(activePageFormat, document.documentElement, customPageDimensions)
       await CVPrintEngine.triggerDirectPrint({
         candidateName: cvData?.basics?.name,
         candidateLabel: cvData?.basics?.label,
@@ -853,7 +931,7 @@ export const CVMakerApp: React.FC = () => {
           {/* Left Dock: Editor / IA / Histórico / Elementos */}
           <aside
             className="cv-pro-left-dock cv-no-print"
-            style={{ width: `${leftDockWidth}px` }}
+            style={{ '--cv-left-dock-width': `${leftDockWidth}px` } as React.CSSProperties}
             aria-label="Painel de Edição e Código"
           >
             {/* Abas da Doca Esquerda com Ícones SVG Monolineares */}

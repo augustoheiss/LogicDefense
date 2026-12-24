@@ -142,7 +142,12 @@ export function validateAndNormalizeCV(
     'themeConfig', 'designConfig', 'photo', 'summary', 'resumo'
   ])
 
-  // Detecta se o YAML possui quaisquer chaves customizadas/arbitrárias de outros domínios
+  // Detecta se o YAML é um documento universal não-currículo.
+  // Se possui basics.name + work/education (JSON Resume válido), preserva o modo Currículo mesmo
+  // quando o usuário adiciona chaves extras benignas (ex: availability, portfolio, availability_date).
+  const hasExplicitUniversalMarkers = Boolean(
+    raw.isUniversalDocument || raw.document_title || raw.document_type
+  )
   const hasNonStandardKeys = Object.keys(raw).some(
     (k) => !STANDARD_RESUME_KEYS.has(k) && raw[k] !== undefined && raw[k] !== null
   )
@@ -151,12 +156,9 @@ export function validateAndNormalizeCV(
     raw.meta?.isUniversalDocument !== undefined
       ? raw.meta.isUniversalDocument
       : (
-          raw.isUniversalDocument ||
-          raw.document_title ||
-          raw.document_type ||
-          hasNonStandardKeys ||
-          !hasBasicsName ||
-          !hasWorkOrEdu
+          hasExplicitUniversalMarkers ||
+          (!hasBasicsName || !hasWorkOrEdu) ||
+          (hasNonStandardKeys && !hasWorkOrEdu)
         )
   )
   const docTitle = raw.title || raw.name || raw.document_title || 'Documento Universal'

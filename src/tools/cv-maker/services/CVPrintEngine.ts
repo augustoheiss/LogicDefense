@@ -275,10 +275,12 @@ export class CVPrintEngine {
       candidates.push(backendEnv.replace(/\/$/, ''))
     }
 
-    // 4.2. Se rodando localmente no desktop, tenta workers locais
+    // 4.2. Se rodando localmente no desktop, tenta workers locais; em produção tenta same-origin proxy primeiro
     if (isLocal) {
       candidates.push('http://localhost:8001')
       candidates.push('http://localhost:8000')
+      candidates.push('')
+    } else {
       candidates.push('')
     }
 

@@ -16,6 +16,13 @@
 - [Gerador de Ocorrências Escolares em PDF com IA (Zero Dados Retidos)](https://heisslab.com.br/laboratorio/ocorrencias): Faça upload do formulário escolar em PDF, redija ou formalize o relato pedagógico e preencha o documento oficial com precisão milimétrica. Zero dados armazenados.
 - [Porta USB Universal (API Port) · Interface Dinâmica OpenAPI](https://heisslab.com.br/laboratorio/api-port): Conecte sistemas legados sem interface gráfica. Carregue qualquer contrato OpenAPI/Swagger e gere formulários validados, tabelas e exportação HAR automaticamente.
 
+## APIs Agent-Native, MCP & CLI (CV Maker 3.0)
+- [Agent Card A2A](https://heisslab.com.br/.well-known/agent.json): Descoberta autônoma de capacidades, endpoints e integrações MCP/CLI do CV Maker 3.0.
+- [OpenAPI 3.1 Unificado](https://heisslab.com.br/api/v1/openapi.json): Contrato completo de geração, tailoring ATS e exportação vetorial.
+- `POST https://heisslab.com.br/api/v1/cv/pdf`: Compilação One-Shot YAML (JSON Resume v1.0.0) → PDF vetorial Tagged (PDF/UA-1) em 1 chamada (10 layouts A4/Letter, 5 temas, auto-fit 1 página).
+- `POST https://heisslab.com.br/api/v1/cv/ats-audit`: Auditoria ATS determinística (<5ms, 0 tokens LLM, fórmula Google/IBM X-Y-Z).
+- MCP Server & CLI: `npx -y @heisslab/cv-maker-mcp` e `npx @heisslab/cv-maker` (Master Career Vault + Overlay + Anti-Hallucination Fact Gate + Application Packager HITL).
+
 ## Jogos Educativos no Navegador
 - [Logic Defense · Tower Defense de Cálculo Mental](https://heisslab.com.br/jogos/logic-defense): Defenda o Museu dos Números contra invasores resolvendo contas em tempo real. Construa torres, gerencie energia e gire a Roleta SPIN Esfera no navegador.
 - [Logic Ascension · RPG Roguelike de Ordem das Operações (PEMDAS)](https://heisslab.com.br/jogos/logic-ascension): Explore masmorras com Névoa de Guerra, escolha entre Buff ou Sacrifício e derrote monstros gerados pelo Oráculo Matemático resolvendo PEMDAS em combate.

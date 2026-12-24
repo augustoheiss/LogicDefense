@@ -1,10 +1,10 @@
-import type { CVVersions } from '../types/cv'
+import type { CVData, CVVersions, CoverLetter } from '../types/cv'
 
 /**
  * Returns candidate backend URLs in priority order.
- * Ensures the app works on localhost, on Render, and when statically deployed without proxy.
+ * Ensures the app works on localhost, via Vercel proxy (/api/v1/cv/*), and directly on Render.
  */
-function getCandidateBackendUrls(): string[] {
+export function getCandidateBackendUrls(): string[] {
   const envUrl = import.meta.env.VITE_BACKEND_URL
   const isLocal =
     typeof window !== 'undefined' &&
@@ -12,9 +12,15 @@ function getCandidateBackendUrls(): string[] {
 
   const urls: string[] = []
   if (envUrl) urls.push(envUrl.replace(/\/$/, ''))
-  if (isLocal) urls.push('http://localhost:8000')
-  urls.push('https://ocorrencias-pdf-writer.onrender.com')
+  if (isLocal) {
+    urls.push('http://localhost:8000')
+    urls.push('http://localhost:8001')
+  } else {
+    // Same-origin Vercel rewrite (/api/v1/cv/* -> heiss-cv-engine) first
+    urls.push('')
+  }
   urls.push('https://heiss-cv-engine.onrender.com')
+  urls.push('https://ocorrencias-pdf-writer.onrender.com')
   return Array.from(new Set(urls))
 }
 
@@ -33,9 +39,17 @@ export async function generateCVFromText(req: GenerateCVRequest): Promise<CVVers
     'Content-Type': 'application/json',
   }
 
-  const storedKey = req.api_key || localStorage.getItem('ld_pro_license_key') || localStorage.getItem('am_license_key')
+  const storedKey =
+    req.api_key ||
+    localStorage.getItem('ld_pro_license_key') ||
+    localStorage.getItem('am_license_key') ||
+    localStorage.getItem('ld_universal_api_key')
+  const geminiKey = localStorage.getItem('gemini_api_key')
   if (storedKey) {
     headers['Authorization'] = `Bearer ${storedKey}`
+  }
+  if (geminiKey) {
+    headers['X-Gemini-API-Key'] = geminiKey
   }
 
   const candidateUrls = getCandidateBackendUrls()
@@ -55,6 +69,7 @@ export async function generateCVFromText(req: GenerateCVRequest): Promise<CVVers
       if (response.ok) {
         const data = await response.json()
         return {
+          official_master: data.official_master || undefined,
           professional: data.professional || '',
           architect: data.architect || data.professional || '',
           historian: data.historian || '',
@@ -215,6 +230,77 @@ export async function recoverLicenseKey(email: string): Promise<{ success: boole
     }
   }
   return { success: false, message: 'Falha ao conectar com o serviço de e-mail.' }
+}
+
+export interface GenerateCoverLetterParams {
+  cv_data: CVData
+  job_description?: string
+  target_company?: string
+  recipient_name?: string
+  tone?: 'professional' | 'enthusiastic' | 'direct'
+  language?: string
+}
+
+/**
+ * Generates a tailored Cover Letter via backend with multi-endpoint failover
+ * (fixes relative /api/* 404 on static production hosts).
+ */
+export async function generateCoverLetterWithAI(params: GenerateCoverLetterParams): Promise<CoverLetter> {
+  const apiKey =
+    localStorage.getItem('ld_pro_license_key') ||
+    localStorage.getItem('am_user_license_key') ||
+    localStorage.getItem('am_license_key') ||
+    localStorage.getItem('ld_universal_api_key')
+  const geminiKey = localStorage.getItem('gemini_api_key')
+
+  if (!apiKey && !geminiKey) {
+    throw new Error(
+      'A adaptação de Carta com IA requer uma Chave de Licença Pro (Turso) ativada ou Chave Gemini própria (BYOK). Ative sua chave Pro para prosseguir.'
+    )
+  }
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(apiKey ? { Authorization: `Bearer ${apiKey}`, 'X-License-Key': apiKey, 'X-API-Key': apiKey } : {}),
+    ...(geminiKey ? { 'X-Gemini-API-Key': geminiKey } : {}),
+  }
+
+  const candidateUrls = getCandidateBackendUrls()
+  let lastError: Error = new Error('Nenhum servidor de IA disponível no momento.')
+
+  for (const baseUrl of candidateUrls) {
+    try {
+      const response = await fetch(`${baseUrl}/api/v1/cv/generate-cover-letter`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(params),
+      })
+
+      const contentType = response.headers.get('content-type') || ''
+      if (response.ok && contentType.includes('application/json')) {
+        return (await response.json()) as CoverLetter
+      }
+
+      if (contentType.includes('application/json')) {
+        const errData = await response.json().catch(() => ({}))
+        const detail = errData.detail || `Falha ao gerar carta de apresentação com IA (${response.status}).`
+        lastError = new Error(detail)
+        if (response.status === 401 || response.status === 402 || response.status === 400) {
+          throw lastError
+        }
+      } else {
+        lastError = new Error(`Endpoint ${baseUrl || 'same-origin'} retornou resposta não-JSON (${response.status}).`)
+      }
+    } catch (err) {
+      const msg = (err as Error).message || ''
+      if (msg.includes('401') || msg.includes('402') || msg.toLowerCase().includes('licença') || msg.toLowerCase().includes('byok')) {
+        throw err
+      }
+      lastError = err as Error
+    }
+  }
+
+  throw lastError
 }
 
 

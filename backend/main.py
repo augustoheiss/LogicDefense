@@ -39,9 +39,10 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition", "X-CV-Page-Count", "X-CV-Fit-Scale", "X-CV-ATS-Score", "X-CV-Render-Ms", "Retry-After"],
 )
 
 # ── Roteadores do Ecossistema ────────────────────────────────────────────────
@@ -117,9 +118,18 @@ async def root_index(request: Request):
         "primary_endpoints": {
             "coin_analysis": "/api/v1/public/analysis-context",
             "coin_bulk_input": "/api/coin/bulk-input",
+            "cv_pdf_from_yaml": "/api/v1/cv/pdf",
+            "cv_ats_audit": "/api/v1/cv/ats-audit",
+            "cv_export_pdf_headless": "/api/v1/cv/export-pdf-headless",
             "cv_generator": "/api/v1/cv/generate",
             "cv_tailor": "/api/v1/cv/tailor",
             "cv_synthesize": "/api/v1/cv/synthesize",
+            "cv_cover_letter": "/api/v1/cv/generate-cover-letter",
+            "cv_render": "/api/v1/cv/render",
+            "cv_compile": "/api/v1/cv/compile",
+            "cv_layouts": "/api/v1/cv/layouts",
+            "cv_themes": "/api/v1/cv/themes",
+            "cv_prompts": "/api/v1/cv/prompts",
             "ocorrencias": "/api/ocorrencias/gerar",
             "api_keys": "/api/v1/api-keys/generate",
             "license_validate": "/api/license/validate",
