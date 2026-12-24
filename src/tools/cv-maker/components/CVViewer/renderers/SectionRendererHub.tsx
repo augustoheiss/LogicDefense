@@ -1,6 +1,6 @@
 import React from 'react'
 import type { CVData, LayoutStructureConfig } from '../../../types/cv'
-import { BlockPhoto } from '../../blocks/BlockPhoto'
+import { BlockPhoto, type PhotoShape } from '../../blocks/BlockPhoto'
 import { AtomicItemRenderer } from '../../blocks/AtomicItemRenderer'
 import { SectionWrapper } from './SectionWrapper'
 import { getAtomicItemId } from '../../../utils/atomicIdUtils'
@@ -85,29 +85,45 @@ export function useSectionRenderers({
     return wrapSection(sectionId, title, node, defZone, category)
   }
 
-  const renderPhotoSection = (targetZone?: 'left' | 'right', defZone: 'left' | 'right' = 'left'): React.ReactNode => {
+  const renderPhotoSection = (
+    targetZone?: 'left' | 'right',
+    defZone: 'left' | 'right' = 'left',
+    fallbackTitle = 'Foto de Perfil',
+    onlyInFreeCanvas = false
+  ): React.ReactNode => {
     const dims = structureConfig?.sectionDimensions?.['photo']
-    if (dims?.hidden) return null
+    if (dims?.hidden && !isFreeCanvas) return null
 
-    const standardNode = (
+    if (!isFreeCanvas && (onlyInFreeCanvas || !basics.image)) {
+      return null
+    }
+
+    const photoNode = (
       <BlockPhoto
         image={basics.image}
         altName={basics.name}
-        shape={(dims?.photoShape || dims?.variant || 'circle') as any}
-        size={dims?.photoSize}
-        borderWidth={dims?.photoBorderWidth}
-        borderColor={dims?.photoBorderColor}
-        shadow={dims?.photoShadow}
-        align={dims?.alignment || dims?.photoAlign}
-        posX={dims?.photoPosX ?? basics.imagePosX}
-        posY={dims?.photoPosY ?? basics.imagePosY}
-        scale={dims?.photoScale ?? basics.imageScale}
+        shape={(dims?.photoShape || (dims?.variant as PhotoShape | undefined) || 'circle')}
+        size={dims?.photoSize ?? 96}
+        borderWidth={dims?.photoBorderWidth ?? 0}
+        borderColor={dims?.photoBorderColor || '#0284c7'}
+        shadow={dims?.photoShadow ?? isFreeCanvas}
+        align={dims?.alignment || dims?.photoAlign || 'center'}
+        posX={dims?.photoPosX ?? basics.imagePosX ?? 50}
+        posY={dims?.photoPosY ?? basics.imagePosY ?? 50}
+        scale={dims?.photoScale ?? basics.imageScale ?? 1.0}
       />
     )
-    if (targetZone) {
-      return getSectionZone('photo', defZone) === targetZone ? standardNode : null
+
+    if (isFreeCanvas) {
+      return targetZone
+        ? renderZoneSection('photo', targetZone, defZone, fallbackTitle, photoNode, 'photo')
+        : wrapSection('photo', fallbackTitle, photoNode, defZone, 'photo')
     }
-    return standardNode
+
+    if (targetZone) {
+      return getSectionZone('photo', defZone) === targetZone ? photoNode : null
+    }
+    return photoNode
   }
 
   const renderWorkSection = (

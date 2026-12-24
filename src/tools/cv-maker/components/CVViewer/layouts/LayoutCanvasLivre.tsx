@@ -4,7 +4,6 @@ import { BlockHeader } from '../../blocks/BlockHeader'
 import { BlockContacts } from '../../blocks/BlockContacts'
 import { BlockCivilData } from '../../blocks/BlockCivilData'
 import { BlockSummary } from '../../blocks/BlockSummary'
-import { BlockSkillsTags } from '../../blocks/BlockSkillsTags'
 import { CVPageCard } from '../renderers/CVPageCard'
 import { UniversalSectionDispatcher } from '../../UniversalRenderers/UniversalSectionDispatcher'
 import { useCanvasStore } from '../../../store/useCanvasStore'
@@ -127,8 +126,8 @@ export const LayoutCanvasLivre: React.FC<BaseLayoutProps> = ({
       return renderSkillsSection(
         undefined,
         undefined,
-        'Competências',
-        <BlockSkillsTags skills={data.skills} />
+        'Competências & Tecnologias',
+        <h3 className="cv-section-title">Competências &amp; Tecnologias</h3>
       )
     }
     if (secId.startsWith('languages')) {
