@@ -29,4 +29,6 @@ regexes = [
   '''(0123456789abcdef){4}''',
   '''(abcdef0123456789){4}''',
   '''<SUA_CHAVE_API>''',
+  '''Territorio_[0-9]+(\.[A-Za-z0-9_]+)+''',
+  '''cap_modulo_operacional_[0-9]+''',
 ]
