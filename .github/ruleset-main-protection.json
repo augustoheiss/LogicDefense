@@ -1,5 +1,5 @@
 {
-  "name": "Protect main — 5-Pillar Multi-Architecture CI & Clean-Room Security Gate",
+  "name": "Protect main — 6-Pillar Multi-Architecture CI, Docker & Clean-Room Security Gate",
   "target": "branch",
   "enforcement": "active",
   "conditions": {
@@ -47,6 +47,15 @@
           },
           {
             "context": "Unified FastAPI Gateway v3.0 & Sekundo Signaling Gate"
+          },
+          {
+            "context": "Docker, Caddy, Trivy & Runtime Smoke Gate"
+          },
+          {
+            "context": "CodeQL Analyze (javascript-typescript)"
+          },
+          {
+            "context": "CodeQL Analyze (python)"
           }
         ]
       }

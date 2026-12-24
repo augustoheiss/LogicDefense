@@ -1,0 +1,79 @@
+# LogicDefense (Heiss-Lab) — Internal Web Router (Caddy 2)
+# Runs behind global-caddy on port 8080 and replicates 100% of vercel.json rewrites,
+# cleanUrls: true, trailingSlash: false, 37 prerendered SEO shells, and Expo Web sub-apps.
+{
+  auto_https off
+  admin off
+}
+
+:8080 {
+  root * /srv/www
+  encode zstd gzip
+
+  request_body {
+    max_size 25MB
+  }
+
+  header {
+    X-Content-Type-Options "nosniff"
+    Referrer-Policy "strict-origin-when-cross-origin"
+    X-Frame-Options "SAMEORIGIN"
+    Permissions-Policy "geolocation=(), microphone=(), camera=()"
+  }
+
+  # Internal healthcheck endpoint for Docker & CI smoke tests
+  handle /healthz-web {
+    respond "ok" 200
+  }
+
+  # Immutable cache for fingerprinted assets & fonts
+  @immutable path /assets/* /fonts/*
+  header @immutable Cache-Control "public, max-age=31536000, immutable"
+
+  # ── API & Webhook Reverse Proxy (replaces Vercel -> Render double proxy) ───
+  handle /api/* {
+    reverse_proxy {$API_UPSTREAM:logicdefense-api:8000} {
+      flush_interval -1
+    }
+  }
+
+  handle /webhooks/* {
+    reverse_proxy {$API_UPSTREAM:logicdefense-api:8000}
+  }
+
+  handle /signal/* {
+    reverse_proxy {$API_UPSTREAM:logicdefense-api:8000} {
+      flush_interval -1
+    }
+  }
+
+  # Replicates vercel.json: /share/:path* -> /signal/share/:path*
+  handle_path /share/* {
+    rewrite * /signal/share{uri}
+    reverse_proxy {$API_UPSTREAM:logicdefense-api:8000}
+  }
+
+  # ── Sekundo Expo Web Sub-App & Short Links (/s/:id) ────────────────────────
+  handle /s/* {
+    rewrite * /laboratorio/sekundo/index.html
+    file_server
+  }
+
+  handle /laboratorio/sekundo/* {
+    try_files {path} /laboratorio/sekundo/index.html
+    file_server
+  }
+
+  # ── Assistente Moeda Expo Web Sub-App ──────────────────────────────────────
+  handle /laboratorio/assistente-moeda/* {
+    try_files {path} /laboratorio/assistente-moeda/index.html
+    file_server
+  }
+
+  # ── Root Portal, 6 Games, CV Maker 4.0 & 37 Prerendered SEO Shells ────────
+  # Matches vercel.json cleanUrls: true & trailingSlash: false
+  handle {
+    try_files {path} {path}.html {path}/index.html /index.html
+    file_server
+  }
+}

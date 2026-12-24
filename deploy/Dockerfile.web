@@ -1,0 +1,57 @@
+# LogicDefense (Heiss-Lab) — Production Web Container (Multi-Stage)
+# Stage 1: Builds Assistente-Moeda Expo Web + Sekundo Expo Web + Vite Portal + 37 SEO Shells
+# Stage 2: Minimal non-root Caddy 2 server replicating all vercel.json cleanUrls & rewrites
+
+FROM node:24-slim AS builder
+WORKDIR /app
+
+# 1. Deterministic install of root portal dependencies
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+# 2. Deterministic install of Assistente-Moeda sub-app dependencies
+COPY Assistente-Moeda-App/package.json Assistente-Moeda-App/package-lock.json ./Assistente-Moeda-App/
+RUN npm --prefix Assistente-Moeda-App ci --no-audit --no-fund
+
+# 3. Deterministic install of Sekundo monorepo dependencies
+COPY Sekundo/package.json Sekundo/package-lock.json ./Sekundo/
+COPY Sekundo/packages/core/package.json ./Sekundo/packages/core/
+COPY Sekundo/packages/coin-engine/package.json ./Sekundo/packages/coin-engine/
+COPY Sekundo/packages/app/package.json ./Sekundo/packages/app/
+RUN npm --prefix Sekundo ci --no-audit --no-fund
+
+# 4. Copy project sources (respecting .dockerignore)
+COPY index.html tsconfig*.json vite.config.ts ./
+COPY public ./public
+COPY src ./src
+COPY scripts ./scripts
+COPY Assistente-Moeda-App ./Assistente-Moeda-App
+COPY Sekundo ./Sekundo
+
+# 5. Full production build (Expo Web sub-apps + OG assets + Vite + 37 SEO shells + sitemap/llms.txt)
+ENV NODE_OPTIONS="--max-old-space-size=4096"
+RUN node scripts/build-all.js && chmod -R a+rX /app/dist
+
+# ── Stage 2: Hardened non-root Caddy static & reverse-proxy runtime ──────────
+FROM caddy:2-alpine AS runner
+
+RUN apk upgrade --no-cache \
+    && addgroup -g 1000 -S appuser && adduser -u 1000 -S appuser -G appuser \
+    && mkdir -p /srv/www /config /data \
+    && chown -R 1000:1000 /srv/www /config /data
+
+COPY --from=builder --chown=1000:1000 /app/dist /srv/www
+COPY --chown=1000:1000 deploy/Caddyfile.web /etc/caddy/Caddyfile
+RUN chmod -R a+rX /srv/www && chmod 644 /etc/caddy/Caddyfile
+
+ENV XDG_CONFIG_HOME=/config \
+    XDG_DATA_HOME=/data \
+    API_UPSTREAM=logicdefense-api:8000
+
+USER 1000:1000
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:8080/healthz-web >/dev/null 2>&1 || exit 1
+
+CMD ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]

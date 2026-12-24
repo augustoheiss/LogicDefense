@@ -1,0 +1,193 @@
+name: Release & Auto-Deploy to Hostinger VPS (LogicDefense)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: logicdefense-production-vps-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    name: Build & Push Immutable Images to GHCR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      web_image: ${{ steps.meta.outputs.web_image }}
+      api_image: ${{ steps.meta.outputs.api_image }}
+    steps:
+      - name: Guard production branch (main only)
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::Production publish/deploy is strictly restricted to refs/heads/main."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve image tags
+        id: meta
+        run: |
+          SHORT_SHA="$(git rev-parse --short=12 HEAD)"
+          OWNER_LC="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          echo "web_image=ghcr.io/${OWNER_LC}/logicdefense-web:sha-${SHORT_SHA}" >> "${GITHUB_OUTPUT}"
+          echo "api_image=ghcr.io/${OWNER_LC}/logicdefense-api:sha-${SHORT_SHA}" >> "${GITHUB_OUTPUT}"
+          echo "web_latest=ghcr.io/${OWNER_LC}/logicdefense-web:latest" >> "${GITHUB_OUTPUT}"
+          echo "api_latest=ghcr.io/${OWNER_LC}/logicdefense-api:latest" >> "${GITHUB_OUTPUT}"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & Push logicdefense-web and logicdefense-api
+        run: |
+          set -euo pipefail
+          docker build -f deploy/Dockerfile.web \
+            -t "${{ steps.meta.outputs.web_image }}" \
+            -t "${{ steps.meta.outputs.web_latest }}" .
+          docker build -f deploy/Dockerfile.api \
+            -t "${{ steps.meta.outputs.api_image }}" \
+            -t "${{ steps.meta.outputs.api_latest }}" .
+          docker push "${{ steps.meta.outputs.web_image }}"
+          docker push "${{ steps.meta.outputs.web_latest }}"
+          docker push "${{ steps.meta.outputs.api_image }}"
+          docker push "${{ steps.meta.outputs.api_latest }}"
+
+  deploy-vps:
+    name: Zero-Build Auto-Deploy to Hostinger VPS
+    needs: build-and-publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Pull & Rollout on Hostinger VPS over SSH (with automatic rollback)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          TARGET_WEB_IMAGE: ${{ needs.build-and-publish.outputs.web_image }}
+          TARGET_API_IMAGE: ${{ needs.build-and-publish.outputs.api_image }}
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${VPS_HOST}" ] || [ -z "${VPS_SSH_KEY}" ]; then
+            echo "VPS deploy secrets not configured yet; skipping remote rollout."
+            exit 0
+          fi
+
+          if [ -z "${VPS_SSH_KNOWN_HOSTS}" ]; then
+            echo "::error::VPS_SSH_KNOWN_HOSTS secret is required when deploying over SSH."
+            exit 1
+          fi
+
+          # shellcheck source=scripts/ci-ssh-prep.sh
+          source scripts/ci-ssh-prep.sh
+
+          SSH_USER="${VPS_USER:-root}"
+          SSH_PORT="$(validate_ssh_port "${VPS_SSH_PORT:-22}")"
+          setup_ci_ssh_dir ~/.ssh "${VPS_SSH_KEY}" "${VPS_SSH_KNOWN_HOSTS}" "${SSH_PORT}"
+
+          umask 077
+          GHCR_READ_TOKEN_B64=""
+          if [ -n "${GHCR_READ_TOKEN:-}" ]; then
+            GHCR_READ_TOKEN_B64="$(printf '%s' "${GHCR_READ_TOKEN}" | base64 | tr -d '\r\n')"
+            echo "::add-mask::${GHCR_READ_TOKEN_B64}"
+          fi
+
+          DEPLOY_TMP="$(mktemp /tmp/logicdefense-vps-deploy.XXXXXX.sh)"
+          chmod 600 "${DEPLOY_TMP}"
+          {
+            printf 'TARGET_WEB_IMAGE=%q\n' "${TARGET_WEB_IMAGE}"
+            printf 'TARGET_API_IMAGE=%q\n' "${TARGET_API_IMAGE}"
+            printf 'GHCR_USERNAME=%q\n' "${GHCR_USERNAME}"
+            printf 'GHCR_READ_TOKEN_B64=%q\n' "${GHCR_READ_TOKEN_B64}"
+            tr -d '\r' < scripts/vps-deploy.sh
+          } > "${DEPLOY_TMP}"
+
+          trap 'rm -f ~/.ssh/id_ed25519 "${DEPLOY_TMP}"' EXIT
+
+          read -r -a RETRY_PORTS <<< "$(build_ssh_retry_ports "${SSH_PORT}")"
+          SSH_EXIT=0
+          attempt=0
+          for TRY_PORT in "${RETRY_PORTS[@]}"; do
+            attempt=$((attempt + 1))
+            set +e
+            ssh -4 -p "${TRY_PORT}" -i ~/.ssh/id_ed25519 \
+              -o StrictHostKeyChecking=yes -o BatchMode=yes \
+              -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+              "${SSH_USER}@${VPS_HOST}" 'bash -s' < "${DEPLOY_TMP}"
+            SSH_EXIT=$?
+            set -e
+            if [ "${SSH_EXIT}" -eq 0 ]; then
+              break
+            fi
+            if [ "${SSH_EXIT}" -eq 255 ]; then
+              echo "SSH connection error on port ${TRY_PORT} (exit 255, attempt ${attempt}/${#RETRY_PORTS[@]})."
+              diagnose_ssh_tcp "${VPS_HOST}" "${SSH_PORT}"
+              if [ "${attempt}" -lt "${#RETRY_PORTS[@]}" ]; then
+                sleep 10
+                continue
+              fi
+            fi
+            exit "${SSH_EXIT}"
+          done
+
+      - name: External HTTPS verification (global-caddy + TLS + live SEO & API)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          PUBLIC_WEB_DOMAIN: ${{ vars.LOGICDEFENSE_PUBLIC_DOMAIN || 'heisslab.com.br' }}
+          PUBLIC_API_DOMAIN: ${{ vars.LOGICDEFENSE_API_DOMAIN || 'api.heisslab.com.br' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${VPS_HOST}" ]; then
+            echo "VPS deploy secrets not configured; skipping external HTTPS check."
+            exit 0
+          fi
+
+          for URL in \
+            "https://${PUBLIC_API_DOMAIN}/health" \
+            "https://${PUBLIC_API_DOMAIN}/api/v1/openapi.json" \
+            "https://${PUBLIC_WEB_DOMAIN}/" \
+            "https://${PUBLIC_WEB_DOMAIN}/laboratorio/cv-maker" \
+            "https://${PUBLIC_WEB_DOMAIN}/laboratorio/sekundo" \
+            "https://${PUBLIC_WEB_DOMAIN}/laboratorio/assistente-moeda" \
+            "https://${PUBLIC_WEB_DOMAIN}/sitemap.xml" \
+            "https://${PUBLIC_WEB_DOMAIN}/llms.txt"; do
+            OK=0
+            CODE="000"
+            for attempt in 1 2 3 4 5; do
+              CODE="$(curl -sS --max-time 10 -o /tmp/ext-ld.txt -w "%{http_code}" "${URL}" || echo "000")"
+              echo "[ext ${attempt}/5] GET ${URL} -> HTTP ${CODE}"
+              if [ "${CODE}" = "200" ]; then
+                OK=1
+                break
+              fi
+              sleep 3
+            done
+            if [ "${OK}" -ne 1 ]; then
+              echo "::error::External HTTPS check failed on ${URL} (last HTTP ${CODE})"
+              exit 1
+            fi
+          done
+          echo "External HTTPS verification PASSED!"
