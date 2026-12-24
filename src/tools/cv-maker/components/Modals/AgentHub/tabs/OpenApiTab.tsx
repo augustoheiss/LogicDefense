@@ -27,13 +27,15 @@ export const OpenApiTab: React.FC<OpenApiTabProps> = ({ currentKeyDisplay }) => 
         }}
       >
         <strong style={{ color: '#34d399', fontSize: '0.9rem' }}>
-          🚀 Arquitetura 100% Agent-Native (Zero Chave do Google Cloud):
+          🚀 Arquitetura 100% Agent-Native v3 (Zero Chave de LLM para PDF &amp; ATS):
         </strong>
         <p style={{ margin: '0.35rem 0 0 0', color: '#94a3b8', lineHeight: 1.5 }}>
-          Você <strong>não precisa criar conta no Google AI Studio nem adicionar cartão de crédito</strong>. O seu
-          próprio Agente de IA (Claude Code, Antigravity, Cursor, ChatGPT) gera as 6 versões YAML diretamente no seu
-          ambiente. A API do LogicDefense é usada de forma ultra-rápida e gratuita apenas para compilar o Super
-          Dashboard HTML Standalone e os arquivos ZIP:
+          Qualquer pessoa ou agente (Claude Code, Antigravity, Cursor, ChatGPT, n8n) pode usar a API pública sob{' '}
+          <code>https://heisslab.com.br</code> <strong>sem criar conta no Google Cloud nem cartão de crédito</strong>:
+          seu agente gera o YAML no seu ambiente e a API entrega PDF vetorial Tagged (<code>PDF/UA-1</code>), auditoria
+          ATS (&lt; 5ms, 0 tokens) e pacotes ZIP. Descoberta automática em <code>/.well-known/agent.json</code> e{' '}
+          <code>/api/v1/openapi.json</code>, além do servidor local <code>@heisslab/cv-maker-mcp</code> e handoff visual{' '}
+          <code>/cv-maker#import=&lt;base64url&gt;</code>:
         </p>
         <ul style={{ margin: '0.4rem 0 0 1.2rem', padding: 0, lineHeight: 1.6 }}>
           <li>

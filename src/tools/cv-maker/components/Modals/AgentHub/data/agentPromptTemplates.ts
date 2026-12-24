@@ -51,9 +51,10 @@ A) PDF Vetorial Direto em 1 Chamada (Qualquer pessoa/agente — sem API key obri
     "theme": "executive",
     "page_format": "a4",
     "auto_fit_single_page": true,
+    "job_description": "<opcional: descrição da vaga para calcular X-CV-ATS-Score>",
     "filename": "curriculo-vaga.pdf"
   }
-- Retorno: application/pdf vetorial com headers X-ATS-Score, X-CV-Render-Engine e X-CV-Fonts-Loaded.
+- Retorno: application/pdf vetorial com headers X-CV-ATS-Score, X-CV-Render-Engine e X-CV-Fonts-Loaded.
 
 B) Pacote Multi-Persona ZIP (6 YAMLs validados):
 - Endpoint: POST https://heisslab.com.br/api/v1/cv/compile

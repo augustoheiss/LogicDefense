@@ -86,7 +86,10 @@ export const ApiKeyTab: React.FC<ApiKeyTabProps> = ({
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <p style={{ margin: 0, fontSize: '0.85rem', color: '#94a3b8', lineHeight: 1.5 }}>
-            Gere uma chave temporária para conectar seus bots, scripts Python ou agentes autônomos à API do CV Maker.
+            As rotas determinísticas (<code>POST /api/v1/cv/pdf</code> e <code>POST /api/v1/cv/ats-audit</code>) já
+            funcionam <strong>sem chave</strong> em cota pública. Gere uma chave temporária opcional para ampliar o
+            rate-limit em automações, bots, scripts Python ou no servidor MCP <code>@heisslab/cv-maker-mcp</code> (rotas
+            de IA também aceitam chave Pro ou BYOK via header <code>X-Gemini-API-Key</code>).
           </p>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>

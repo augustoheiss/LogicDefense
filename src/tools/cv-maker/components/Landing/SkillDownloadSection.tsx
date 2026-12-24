@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { SKILLS_CATALOG, SkillItem } from './skillsData'
 
 export const SkillDownloadSection: React.FC = () => {
-  const [selectedSkillId, setSelectedSkillId] = useState<string>('pdf-engine-architect')
+  const [selectedSkillId, setSelectedSkillId] = useState<string>('cv-maker-api')
   const [copied, setCopied] = useState<boolean>(false)
   const [copiedLink, setCopiedLink] = useState<boolean>(false)
 
