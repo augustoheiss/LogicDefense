@@ -212,7 +212,61 @@ Every substantial rewrite should include a short rationale: what changed, which 
 \`\`\`
 `
 
+export const CV_MAKER_API_SKILL_MD = `---
+name: cv-maker-api
+description: Official Agent-Native integration guide for CV Maker 3.0 — One-Shot YAML->PDF Public API, Deterministic ATS Audit (<5ms, 0 tokens), MCP Server @heisslab/cv-maker-mcp, CLI, Master Career Vault Overlay & Anti-Hallucination Fact Gate.
+---
+
+# CV Maker 3.0 — Hub Oficial Agent-Native (API v3, MCP, CLI & Career Vault)
+
+## 1. Fluxo Recomendado para Agentes (Zero Copiar/Colar no Navegador)
+
+1. **Descoberta Automática:**
+   - A2A Agent Card: \`GET https://heisslab.com.br/.well-known/agent.json\`
+   - OpenAPI 3.1: \`GET https://heisslab.com.br/api/v1/openapi.json\`
+   - Catálogos abertos: \`GET /api/v1/cv/prompts\`, \`/layouts\`, \`/themes\`
+2. **Fonte Única de Verdade (\`master-career.yaml\`):** mantenha o histórico profissional completo e verificado em um único YAML (JSON Resume v1.0.0).
+3. **Auditoria ATS Determinística (< 5ms, 0 tokens LLM):**
+   - \`POST https://heisslab.com.br/api/v1/cv/ats-audit\` com \`{ "yaml": "...", "job_description": "..." }\`
+   - MCP: \`cv_ats_audit\` | CLI: \`node packages/cv-maker-mcp/src/cli.mjs ats master.yaml --jd vaga.txt --json\`
+4. **Overlay por Vaga + Anti-Hallucination Fact Gate:**
+   - Gere apenas um \`overlay.yaml\` por vaga e valide via \`cv_apply_job_overlay\` (\`strict_fact_gate=true\`). Empresas, datas e métricas ausentes no Master Vault são bloqueadas automaticamente.
+5. **Compilação One-Shot YAML → PDF Vetorial Tagged (PDF/UA-1):**
+   - \`POST https://heisslab.com.br/api/v1/cv/pdf\` com \`{ "yaml": "...", "layout": "linear", "theme": "executive", "page_format": "a4", "auto_fit_single_page": true, "job_description": "...", "filename": "curriculo.pdf" }\`
+   - Retorno: \`application/pdf\` + headers \`X-CV-ATS-Score\`, \`X-CV-Render-Engine\`, \`X-CV-Fonts-Loaded\`, \`X-CV-Page-Count\`, \`X-CV-Fit-Scale\`, \`X-CV-Render-Ms\`.
+6. **Pacote de Candidatura HITL + Handoff Visual:**
+   - MCP: \`cv_prepare_application_pack\` gera \`CV.pdf\`, \`CoverLetter.txt\`, \`email_draft.eml\`, \`screening_answers.json\`, \`audit_report.json\`, \`handoff_url.txt\` e \`hitl_browser_plan.json\`.
+   - Handoff visual: \`https://heisslab.com.br/cv-maker#import=<base64url-yaml>\`.
+
+## 2. Configuração MCP (\`@heisslab/cv-maker-mcp\`)
+
+\`\`\`json
+{
+  "mcpServers": {
+    "cv-maker": {
+      "command": "node",
+      "args": ["packages/cv-maker-mcp/src/mcpServer.mjs"],
+      "env": { "CV_MAKER_API_URL": "https://heisslab.com.br" }
+    }
+  }
+}
+\`\`\`
+
+Tools disponíveis: \`cv_validate_yaml\`, \`cv_ats_audit\`, \`cv_apply_job_overlay\`, \`cv_render_pdf\`, \`cv_prepare_application_pack\`, \`cv_create_editor_link\`, \`cv_track_application\`.
+`
+
 export const SKILLS_CATALOG: SkillItem[] = [
+  {
+    id: 'cv-maker-api',
+    name: 'CV Maker 3.0 Agent-Native (API v3 + MCP)',
+    filename: 'cv-maker-api.md',
+    badge: 'API v3 • MCP • CLI',
+    emoji: '🚀',
+    description: 'Manual oficial de integração Agent-Native: One-Shot YAML → PDF, Auditoria ATS < 5ms, MCP Server @heisslab/cv-maker-mcp, Master Career Vault + Fact Gate e handoff #import=.',
+    content: CV_MAKER_API_SKILL_MD,
+    githubUrl: 'https://github.com/augustoheiss/LogicDefense/blob/main/packages/cv-maker-mcp/README.md',
+    rawUrl: 'https://raw.githubusercontent.com/augustoheiss/LogicDefense/main/packages/cv-maker-mcp/README.md'
+  },
   {
     id: 'pdf-engine-architect',
     name: 'PDF Engine Architect',

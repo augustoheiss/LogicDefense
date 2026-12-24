@@ -35,7 +35,7 @@ export const AgentPromptTab: React.FC<AgentPromptTabProps> = ({ currentKeyDispla
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
             <span style={{ fontSize: '1.3rem' }}>⚡</span>
             <strong style={{ fontSize: '1rem', color: '#f8fafc' }}>
-              Prompt Mestre do Agente (Nível 2 Completo)
+              Prompt Mestre do Agente (CV Maker 3.0 — One-Shot PDF)
             </strong>
             <span
               style={{
@@ -47,13 +47,14 @@ export const AgentPromptTab: React.FC<AgentPromptTabProps> = ({ currentKeyDispla
                 borderRadius: '4px',
               }}
             >
-              6 VERSÕES OFICIAIS
+              API v3 • ATS &lt; 5ms • MCP
             </span>
           </div>
           <p style={{ margin: 0, fontSize: '0.82rem', color: '#94a3b8', lineHeight: 1.4 }}>
             Copie com 1 clique e cole no <strong>Cursor</strong>, <strong>Claude Code</strong>,{' '}
-            <strong>Antigravity</strong>, <strong>ChatGPT</strong> ou <strong>n8n</strong>. O agente fará todo o
-            trabalho de gerar os 5 arquétipos + a 6ª Versão Oficial Master e compilar o Super Dashboard HTML.
+            <strong>Antigravity</strong>, <strong>ChatGPT</strong> ou <strong>n8n</strong>. O agente adapta o YAML para
+            a vaga sem fabricar fatos, audita o score ATS em <code>/api/v1/cv/ats-audit</code> (&lt; 5ms, 0 tokens) e
+            gera o PDF vetorial Tagged direto via <code>POST /api/v1/cv/pdf</code> (ou pacote ZIP / MCP local).
           </p>
         </div>
 

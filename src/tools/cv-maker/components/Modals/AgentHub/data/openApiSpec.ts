@@ -32,11 +32,17 @@ export function getOpenApiSpecJson(): string {
         },
       },
       paths: {
+        '/.well-known/agent.json': {
+          get: {
+            summary: 'A2A Agent Card oficial de descoberta (capacidades, endpoints v3 e MCP)',
+            responses: { '200': { description: 'Manifesto JSON A2A do CV Maker 3.0' } },
+          },
+        },
         '/api/v1/cv/pdf': {
           post: {
             summary: 'One-Shot YAML → PDF Vetorial A4/Letter (Tagged PDF/UA-1 para ATS)',
             description:
-              'Endpoint canônico para agentes e terceiros: envie APENAS o YAML (JSON Resume v1.0.0) + layout + tema + formato e receba diretamente o binário application/pdf vetorial com headers de diagnóstico (X-CV-ATS-Score, X-CV-Page-Count, X-CV-Render-Engine).',
+              'Endpoint canônico para agentes e terceiros: envie APENAS o YAML (JSON Resume v1.0.0) + layout + tema + formato e receba diretamente o binário application/pdf vetorial com headers de diagnóstico (X-CV-ATS-Score, X-CV-Render-Engine, X-CV-Fonts-Loaded, X-CV-Page-Count, X-CV-Fit-Scale, X-CV-Render-Ms).',
             requestBody: {
               required: true,
               content: {
@@ -173,6 +179,28 @@ export function getOpenApiSpecJson(): string {
             responses: { '200': { description: 'YAML, JSON, ZIP ou PDF (quando format=pdf)' } },
           },
         },
+        '/api/v1/cv/generate': {
+          post: {
+            summary: 'Geração paralela dos 5 arquétipos YAML + Síntese Master com IA (Pro ou BYOK)',
+            security: [{ BearerAuth: [] }, { GeminiBYOK: [] }],
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['raw_text'],
+                    properties: {
+                      raw_text: { type: 'string', description: 'Histórico profissional bruto do candidato' },
+                      job_description: { type: 'string', description: 'Descrição opcional da vaga alvo' },
+                    },
+                  },
+                },
+              },
+            },
+            responses: { '200': { description: 'JSON com os 5 arquétipos + official_master (ou pacote ZIP com ?format=zip)' } },
+          },
+        },
         '/api/v1/cv/synthesize': {
           post: {
             summary: 'Nível 2 — Síntese Master Oficial via Licença Pro ou BYOK',
@@ -259,12 +287,49 @@ export function getOpenApiSpecJson(): string {
                 'application/json': {
                   schema: {
                     type: 'object',
-                    properties: { ttlDays: { type: 'integer', enum: [1, 7, 30], default: 1 } },
+                    properties: {
+                      ttlDays: { type: 'integer', enum: [1, 7, 30], default: 1 },
+                      tableId: { type: 'string', description: 'Identificador opcional da sessão do agente' },
+                    },
                   },
                 },
               },
             },
             responses: { '200': { description: 'Chave criada com hint e expiração' } },
+          },
+        },
+        '/api/v1/api-keys/validate': {
+          post: {
+            summary: 'Valida se uma chave efêmera de agente está ativa',
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: { type: 'object', required: ['apiKey'], properties: { apiKey: { type: 'string' } } },
+                },
+              },
+            },
+            responses: { '200': { description: 'Status de validade, tableId e expiração' } },
+          },
+        },
+        '/api/v1/api-keys/revoke': {
+          post: {
+            summary: 'Revoga imediatamente uma chave efêmera (Kill-Switch)',
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      tableId: { type: 'string' },
+                      apiKey: { type: 'string' },
+                    },
+                  },
+                },
+              },
+            },
+            responses: { '200': { description: 'Chave revogada com sucesso' } },
           },
         },
       },
