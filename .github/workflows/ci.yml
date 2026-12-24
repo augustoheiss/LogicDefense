@@ -71,17 +71,28 @@ jobs:
           tar -xzf "${GL_TMP}/${GL_TAR}" -C "${GL_TMP}" gitleaks
           "${GL_TMP}/gitleaks" detect --source . --no-git --config .gitleaks.toml --redact --exit-code 1
 
-      - name: Vulnerability & secret scan (Trivy repo lockfiles)
+      - name: Secret scan (Trivy repo filesystem — blocking)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: "fs"
           scan-ref: "."
           skip-dirs: "node_modules,Assistente-Moeda-App/node_modules,Sekundo/node_modules"
-          scanners: "vuln,secret"
+          scanners: "secret"
+          severity: "CRITICAL,HIGH"
+          format: "table"
+          exit-code: "1"
+
+      - name: Dependency CVE visibility report (Trivy JS/Python lockfiles — tracked by Dependabot)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          skip-dirs: "node_modules,Assistente-Moeda-App/node_modules,Sekundo/node_modules"
+          scanners: "vuln"
           severity: "CRITICAL,HIGH"
           ignore-unfixed: true
           format: "table"
-          exit-code: "1"
+          exit-code: "0"
 
       - name: Run Clean-Room & LGPD Data Hygiene Audit (Assistente-Moeda + Backend)
         working-directory: ./Assistente-Moeda-App
@@ -268,18 +279,18 @@ jobs:
           docker build -f deploy/Dockerfile.api -t logicdefense-api:ci .
           restore_perms
 
-          # Prove non-root runtime users can read 100% of served assets & backend code
+          # Prove non-root runtime users can read 100% of served assets & backend code (POSIX/BusyBox-safe)
           docker run --rm --entrypoint sh logicdefense-web:ci -c '
             set -e
             test "$(id -u)" -ne 0
-            UNREADABLE=$(find /srv/www -type f ! -readable)
-            [ -z "${UNREADABLE}" ] || { echo "Unreadable web files: ${UNREADABLE}"; exit 1; }
+            find /srv/www -type f -exec sh -c '\''for f; do [ -r "$f" ] || { echo "Unreadable web file: $f"; exit 1; }; done'\'' _ {} +
+            echo "Verified 100% readable web assets for non-root UID $(id -u)."
           '
           docker run --rm --entrypoint sh logicdefense-api:ci -c '
             set -e
             test "$(id -u)" -ne 0
-            UNREADABLE=$(find /app/backend /app/dist -type f ! -readable)
-            [ -z "${UNREADABLE}" ] || { echo "Unreadable api files: ${UNREADABLE}"; exit 1; }
+            find /app/backend /app/dist -type f -exec sh -c '\''for f; do [ -r "$f" ] || { echo "Unreadable api file: $f"; exit 1; }; done'\'' _ {} +
+            echo "Verified 100% readable api files for non-root UID $(id -u)."
           '
 
       - name: Vulnerability & secret scan (Trivy production Docker images)
