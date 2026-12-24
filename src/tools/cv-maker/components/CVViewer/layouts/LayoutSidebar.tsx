@@ -36,7 +36,10 @@ export const LayoutSidebar: React.FC<BaseLayoutProps> = ({
   const splitRatio = structureConfig?.columnSplitRatio || 32
 
   const renderProfileBox = () => (
-    <div className="cv-sidebar-profile">
+    <div
+      className="cv-sidebar-profile"
+      style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.55rem' }}
+    >
       {!isFreeCanvas && basics.image && (
         <div className="cv-avatar-container has-photo">
           <img src={basics.image} alt={basics.name} className="cv-avatar-img" />

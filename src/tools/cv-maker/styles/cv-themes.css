@@ -433,8 +433,7 @@
 .cv-root .cv-header-profile h1,
 .cv-root .cv-header-profile h2,
 .cv-root .cv-name,
-.cv-root .cv-hero-name,
-.cv-root .cv-brand-greeting {
+.cv-root .cv-hero-name {
   color: var(--sec-header-title, var(--cv-color-primary, #0284c7)) !important;
 }
 
@@ -455,6 +454,18 @@
 .cv-root .cv-hero-role,
 .cv-root .cv-brand-label {
   color: var(--sec-header-text, var(--cv-color-text, #0f172a)) !important;
+}
+
+.cv-root [data-section-id="header"] .cv-brand-greeting,
+.cv-root .cv-brand-greeting {
+  background: var(--sec-header-title, var(--cv-color-primary, #0f172a)) !important;
+  color: #ffffff !important;
+}
+
+.cv-root[data-cv-theme="terminal"] .cv-brand-greeting,
+.cv-root.theme-terminal .cv-brand-greeting {
+  background: #166534 !important;
+  color: #ffffff !important;
 }
 
 /* 3. Experiência Profissional */

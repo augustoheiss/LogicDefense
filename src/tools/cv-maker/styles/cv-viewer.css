@@ -973,7 +973,7 @@ aside .cv-contacts,
   text-transform: lowercase;
   line-height: 1;
   padding: 0.35rem 0.6rem;
-  background: currentColor;
+  background: var(--sec-header-title, var(--cv-color-primary, #0f172a));
   color: #ffffff;
   border-radius: 4px;
   display: inline-block;
@@ -986,7 +986,7 @@ aside .cv-contacts,
 .layout-editorial_accent .cv-year-badge {
   display: inline-block;
   padding: 0.15rem 0.45rem;
-  background: currentColor;
+  background: var(--cv-color-primary, #0f172a);
   color: #ffffff !important;
   font-weight: 700;
   font-size: 0.74rem;
