@@ -104,7 +104,9 @@ jobs:
           # shellcheck source=scripts/ci-ssh-prep.sh
           source scripts/ci-ssh-prep.sh
 
-          SSH_USER="${VPS_USER:-root}"
+          SSH_HOST="$(printf '%s' "${VPS_HOST}" | tr -d '\r\n[:space:]')"
+          SSH_USER="$(printf '%s' "${VPS_USER:-root}" | tr -d '\r\n[:space:]')"
+          SSH_USER="${SSH_USER:-root}"
           SSH_PORT="$(validate_ssh_port "${VPS_SSH_PORT:-22}")"
           setup_ci_ssh_dir ~/.ssh "${VPS_SSH_KEY}" "${VPS_SSH_KNOWN_HOSTS}" "${SSH_PORT}"
 
@@ -136,7 +138,7 @@ jobs:
             ssh -4 -p "${TRY_PORT}" -i ~/.ssh/id_ed25519 \
               -o StrictHostKeyChecking=yes -o BatchMode=yes \
               -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
-              "${SSH_USER}@${VPS_HOST}" 'bash -s' < "${DEPLOY_TMP}"
+              "${SSH_USER}@${SSH_HOST}" 'bash -s' < "${DEPLOY_TMP}"
             SSH_EXIT=$?
             set -e
             if [ "${SSH_EXIT}" -eq 0 ]; then
@@ -144,7 +146,7 @@ jobs:
             fi
             if [ "${SSH_EXIT}" -eq 255 ]; then
               echo "SSH connection error on port ${TRY_PORT} (exit 255, attempt ${attempt}/${#RETRY_PORTS[@]})."
-              diagnose_ssh_tcp "${VPS_HOST}" "${SSH_PORT}"
+              diagnose_ssh_tcp "${SSH_HOST}" "${SSH_PORT}"
               if [ "${attempt}" -lt "${#RETRY_PORTS[@]}" ]; then
                 sleep 10
                 continue
