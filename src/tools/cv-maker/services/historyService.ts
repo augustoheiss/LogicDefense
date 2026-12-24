@@ -165,15 +165,54 @@ export function deleteHistoryItem(id: string): CVHistoryItem[] {
 }
 
 /**
- * Full LGPD & Privacy Reset:
- * Completely wipes history, drafts, last modified timestamps and themes.
+ * Canonical registry of all CV Maker localStorage keys (for complete LGPD Art. 18 wipe).
+ */
+export const CV_ALL_STORAGE_KEYS = [
+  STORAGE_HISTORY_KEY,
+  'cv_maker_active_yaml_draft_v1',
+  'cv_maker_theme_v1',
+  'cv_maker_layout_v1',
+  'cv_maker_view_mode_v1',
+  'cv_maker_layout_structures_v1',
+  'cv_maker_page_format_v1',
+  'cv_maker_zoom_mode_v1',
+  'cv_maker_custom_dimensions',
+  'cv_maker_design_config_v1',
+  'cv_maker_left_dock_width_px',
+  'cv_ats_jd_text',
+  'cv_ats_heatmap_active',
+  'ld_cv_draft_v2',
+  'ld_cv_theme_v2',
+  'ld_cv_last_modified',
+] as const
+
+/**
+ * Full LGPD & Privacy Reset (Art. 18 LGPD):
+ * Synchronously and completely wipes history, active YAML drafts, pasted Job Descriptions,
+ * custom design/layout state, and any legacy `cv_maker_*` / `cv_ats_*` / `ld_cv_*` keys.
  */
 export function clearAllCVDataAndHistory(): void {
   try {
-    localStorage.removeItem(STORAGE_HISTORY_KEY)
-    localStorage.removeItem('ld_cv_draft_v2')
-    localStorage.removeItem('ld_cv_theme_v2')
-    localStorage.removeItem('ld_cv_last_modified')
+    for (const key of CV_ALL_STORAGE_KEYS) {
+      localStorage.removeItem(key)
+    }
+    // Varredura defensiva por prefixo para eliminar quaisquer chaves futuras ou residuais do CV Maker
+    const keysToRemove: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (
+        k &&
+        (k.startsWith('cv_maker_') ||
+          k.startsWith('cv_ats_') ||
+          k.startsWith('cv_canvas_') ||
+          k.startsWith('ld_cv_'))
+      ) {
+        keysToRemove.push(k)
+      }
+    }
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k)
+    }
   } catch (err) {
     console.error('Falha ao limpar dados do navegador:', err)
   }

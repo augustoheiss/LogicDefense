@@ -90,8 +90,12 @@ export const CanvasDecorations: React.FC<CanvasDecorationsProps> = ({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        handleCancelDraw()
-        selectElement(null, null)
+        if (useCanvasStore.getState().activeDrawingMode !== null) {
+          handleCancelDraw()
+        }
+        if (useCanvasStore.getState().selectedElementId !== null) {
+          selectElement(null, null)
+        }
       }
     }
 

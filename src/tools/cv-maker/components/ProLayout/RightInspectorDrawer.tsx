@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react'
+import React, { useState, useRef, useMemo, useEffect } from 'react'
 import type { LayoutVariant, CVDesignConfig, SectionStyleOverride, PageFormat, CustomPageDimensions, CVData } from '../../types/cv'
 import { LAYOUT_OPTIONS, DEFAULT_DESIGN_CONFIG } from '../../types/cv'
 import { PAGE_FORMATS } from '../../engine/PageFormatEngine'
@@ -293,6 +293,17 @@ export const RightInspectorDrawer: React.FC<RightInspectorDrawerProps> = ({
   const [selectedBgCategory, setSelectedBgCategory] = useState<string>('all')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const sectionFileInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!isOpen) return
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', handleEsc)
+    return () => window.removeEventListener('keydown', handleEsc)
+  }, [isOpen, onClose])
 
   const atsReport = calculateAtsReport(cvData, jdText)
   const scoreColor = atsReport.overallScore >= 80 ? '#22c55e' : atsReport.overallScore >= 60 ? '#eab308' : '#ef4444'
@@ -1481,6 +1492,31 @@ export const RightInspectorDrawer: React.FC<RightInspectorDrawerProps> = ({
               <TargetIcon size={14} />
               <span>{isVisualHeatmapActive ? 'Desativar Heatmap na Folha' : 'Ativar Heatmap Visual na Folha'}</span>
             </button>
+
+            {atsReport.keywordAnalysis.matchedKeywords.length > 0 && (
+              <div>
+                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#6ee7b7' }}>
+                  Palavras-chave encontradas ({atsReport.keywordAnalysis.matchedKeywords.length}):
+                </span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginTop: '0.35rem' }}>
+                  {atsReport.keywordAnalysis.matchedKeywords.slice(0, 18).map((kw) => (
+                    <span
+                      key={kw}
+                      style={{
+                        fontSize: '0.7rem',
+                        padding: '0.15rem 0.4rem',
+                        borderRadius: '4px',
+                        background: 'rgba(16, 185, 129, 0.15)',
+                        border: '1px solid rgba(16, 185, 129, 0.35)',
+                        color: '#6ee7b7'
+                      }}
+                    >
+                      ✓ {kw}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {atsReport.keywordAnalysis.missingKeywords.length > 0 && (
               <div>

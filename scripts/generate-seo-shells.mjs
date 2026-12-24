@@ -160,6 +160,13 @@ function buildLlmsTxt(staticRoutes, lessonRoutes) {
 ## Ferramentas SaaS do Laboratório
 ${tools.map((t) => `- [${t.title.split('|')[0].trim()}](${SITE_ORIGIN}${t.path}): ${t.description}`).join('\n')}
 
+## APIs Agent-Native, MCP & CLI (CV Maker 3.0)
+- [Agent Card A2A](${SITE_ORIGIN}/.well-known/agent.json): Descoberta autônoma de capacidades, endpoints e integrações MCP/CLI do CV Maker 3.0.
+- [OpenAPI 3.1 Unificado](${SITE_ORIGIN}/api/v1/openapi.json): Contrato completo de geração, tailoring ATS e exportação vetorial.
+- \`POST ${SITE_ORIGIN}/api/v1/cv/pdf\`: Compilação One-Shot YAML (JSON Resume v1.0.0) → PDF vetorial Tagged (PDF/UA-1) em 1 chamada (10 layouts A4/Letter, 5 temas, auto-fit 1 página).
+- \`POST ${SITE_ORIGIN}/api/v1/cv/ats-audit\`: Auditoria ATS determinística (<5ms, 0 tokens LLM, fórmula Google/IBM X-Y-Z).
+- MCP Server & CLI: \`npx -y @heisslab/cv-maker-mcp\` e \`npx @heisslab/cv-maker\` (Master Career Vault + Overlay + Anti-Hallucination Fact Gate + Application Packager HITL).
+
 ## Jogos Educativos no Navegador
 ${games.map((g) => `- [${g.title.split('|')[0].trim()}](${SITE_ORIGIN}${g.path}): ${g.description}`).join('\n')}
 

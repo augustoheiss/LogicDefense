@@ -1,26 +1,130 @@
 /**
- * Especificação OpenAPI 3.1.0 completa do motor CV Maker 2.0 & Heiss-Lab AI Engine.
+ * Especificação OpenAPI 3.1.0 completa do motor CV Maker 3.0 & Heiss-Lab Agent-Native Engine.
+ * Sincronizada 1:1 com backend/routers/cv_router.py e vercel.json (/api/v1/cv/*).
  */
 export function getOpenApiSpecJson(): string {
   return JSON.stringify(
     {
       openapi: '3.1.0',
       info: {
-        title: 'CV Maker 2.0 & Heiss-Lab AI Engine (100% Agent-Native & Nível 2 Multi-Agent)',
-        version: '3.1.0',
+        title: 'CV Maker 3.0 & Heiss-Lab Agent-Native API',
+        version: '3.2.0',
         description:
-          'API de Renderização, Alfaiataria ATS e Compilação de Currículos de Alta Fidelidade para Agentes de IA (Claude, Cursor, Antigravity, ChatGPT). O seu agente gera os 5 YAMLs + a 6ª Versão Oficial Master e a API compila em Super Dashboard HTML Standalone e Pacote ZIP com zero custo de tokens de servidor.',
+          'API pública stateless para compilação One-Shot YAML → PDF Vetorial (Tagged PDF/UA-1), Auditoria ATS (<5ms, 0 tokens), Alfaiataria ATS e Síntese Multi-Agente. Projetada para consumo direto por agentes de IA (MCP, CLI, Claude, Cursor, Antigravity, ChatGPT, n8n).',
       },
       servers: [
-        { url: 'https://ocorrencias-pdf-writer.onrender.com', description: 'Servidor Primário (Render)' },
-        { url: 'https://heiss-cv-engine.onrender.com', description: 'Servidor Secundário (Failover)' },
+        { url: 'https://heisslab.com.br', description: 'Gateway Canônico Heiss-Lab (Vercel Proxy → CV Engine)' },
+        { url: 'https://heiss-cv-engine.onrender.com', description: 'Worker Direto CV Maker (Render)' },
       ],
+      components: {
+        securitySchemes: {
+          BearerAuth: {
+            type: 'http',
+            scheme: 'bearer',
+            description: 'Chave Pro (am_pro_...) ou Chave de Sessão Efêmera (am_sheet_live_...). Opcional em rotas determinísticas (rate-limit ampliado com chave).',
+          },
+          GeminiBYOK: {
+            type: 'apiKey',
+            in: 'header',
+            name: 'X-Gemini-API-Key',
+            description: 'Chave própria Google Gemini (AIzaSy...) para rotas de IA em modo BYOK gratuito.',
+          },
+        },
+      },
       paths: {
+        '/api/v1/cv/pdf': {
+          post: {
+            summary: 'One-Shot YAML → PDF Vetorial A4/Letter (Tagged PDF/UA-1 para ATS)',
+            description:
+              'Endpoint canônico para agentes e terceiros: envie APENAS o YAML (JSON Resume v1.0.0) + layout + tema + formato e receba diretamente o binário application/pdf vetorial com headers de diagnóstico (X-CV-ATS-Score, X-CV-Page-Count, X-CV-Render-Engine).',
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['yaml'],
+                    properties: {
+                      yaml: { type: 'string', minLength: 20, maxLength: 512000, description: 'Conteúdo YAML canônico do currículo (JSON Resume v1.0.0)' },
+                      layout: { type: 'string', enum: ['modular', 'linear', 'sidebar', 'compact_split', 'editorial_accent', 'corporate_timeline', 'warm_magazine', 'hero_matrix', 'dynamic_math', 'canvas_livre'], default: 'linear' },
+                      theme: { type: 'string', enum: ['executive', 'creative', 'minimalist', 'white', 'terminal'], default: 'executive' },
+                      view_mode: { type: 'string', enum: ['cv', 'cover_letter', 'both'], default: 'cv' },
+                      page_format: { type: 'string', enum: ['a4', 'a3', 'a5', 'letter', 'legal', 'tabloid'], default: 'a4' },
+                      auto_fit_single_page: { type: 'boolean', default: true, description: 'Executa bissecção espacial de 10 passos para encaixar em 1 página' },
+                      background_pattern: { type: 'string', default: 'none' },
+                      job_description: { type: 'string', description: 'Opcional: calcula e retorna X-CV-ATS-Score no header da resposta' },
+                      filename: { type: 'string', default: 'curriculo.pdf' },
+                    },
+                  },
+                },
+              },
+            },
+            responses: {
+              '200': {
+                description: 'Binário PDF vetorial Tagged retornado diretamente como application/pdf',
+                content: { 'application/pdf': { schema: { type: 'string', format: 'binary' } } },
+              },
+              '429': { description: 'Rate limit excedido (Retry-After informado no header)' },
+            },
+          },
+        },
+        '/api/v1/cv/ats-audit': {
+          post: {
+            summary: 'Auditoria ATS Determinística (< 5ms, 0 tokens LLM)',
+            description:
+              'Avalia um currículo YAML contra uma Job Description aplicando a Fórmula Google/IBM X-Y-Z, matching de palavras-chave com fronteira léxica estrita, parseabilidade estrutural e densidade de leitura.',
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['yaml'],
+                    properties: {
+                      yaml: { type: 'string', description: 'YAML do currículo' },
+                      job_description: { type: 'string', description: 'Texto da vaga alvo para cálculo de aderência' },
+                    },
+                  },
+                },
+              },
+            },
+            responses: { '200': { description: 'Relatório JSON AtsAuditReport (score 0–100, grade, matched/missing keywords e auditoria X-Y-Z por bullet)' } },
+          },
+        },
+        '/api/v1/cv/export-pdf-headless': {
+          post: {
+            summary: 'Compilação Direta HTML Snapshot → PDF Vetorial (Playwright Endurecido)',
+            description:
+              'Compila um snapshot HTML completo e autocontido em PDF vetorial Tagged. Executa com JavaScript desativado, guarda SSRF por IP global e rate-limit.',
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['html'],
+                    properties: {
+                      html: { type: 'string', minLength: 20, maxLength: 2000000 },
+                      filename: { type: 'string', default: 'curriculo_exportado.pdf' },
+                      format: { type: 'string', enum: ['a4', 'a3', 'a5', 'letter', 'legal', 'tabloid'], default: 'a4' },
+                      width: { type: 'string', description: 'Largura customizada (ex: 210mm)' },
+                      height: { type: 'string', description: 'Altura customizada (ex: 297mm)' },
+                    },
+                  },
+                },
+              },
+            },
+            responses: {
+              '200': {
+                description: 'Binário PDF retornado como application/pdf',
+                content: { 'application/pdf': { schema: { type: 'string', format: 'binary' } } },
+              },
+            },
+          },
+        },
         '/api/v1/cv/compile': {
           post: {
-            summary: 'Compila os 5 arquétipos + 6ª Versão Master em Super Dashboard HTML e ZIP',
-            description:
-              'Recebe os YAMLs gerados pelo Agente (incluindo official_master, professional, architect, historian, didactic e alien) e compila instantaneamente em um Dashboard HTML interativo com fotos, enquadramento dinâmico, 5 temas, 10 modelos A4 (incluindo Canvas Livre), customizador de cores/texturas e botão nativo de impressão A4.',
+            summary: 'Empacota os 5 arquétipos + 6ª Versão Master em JSON ou Pacote ZIP (.yaml)',
             requestBody: {
               required: true,
               content: {
@@ -28,31 +132,51 @@ export function getOpenApiSpecJson(): string {
                   schema: {
                     type: 'object',
                     properties: {
-                      official_master: { type: 'string', description: 'YAML da 6ª Versão Oficial Master Definitiva' },
-                      professional: { type: 'string', description: 'YAML do arquétipo Executivo / IBM Lead' },
-                      architect: { type: 'string', description: 'YAML do arquétipo Arquiteto de Soluções IA' },
-                      historian: { type: 'string', description: 'YAML do arquétipo Biográfico / Narrativo' },
-                      didactic: { type: 'string', description: 'YAML do arquétipo Didático / Learning Velocity' },
-                      alien: { type: 'string', description: 'YAML do arquétipo Observador Extraterrestre' },
+                      official_master: { type: 'string' },
+                      professional: { type: 'string' },
+                      architect: { type: 'string' },
+                      historian: { type: 'string' },
+                      didactic: { type: 'string' },
+                      alien: { type: 'string' },
                       default_theme: { type: 'string', enum: ['executive', 'creative', 'minimalist', 'white', 'terminal'], default: 'executive' },
                       default_layout: { type: 'string', enum: ['modular', 'linear', 'sidebar', 'compact_split', 'editorial_accent', 'corporate_timeline', 'warm_magazine', 'hero_matrix', 'dynamic_math', 'canvas_livre'], default: 'dynamic_math' },
-                      texture: { type: 'string', enum: ['none', 'bg-grid-tech', 'bg-luxury-minimal', 'bg-geometric-line', 'bg-corporate-waves', 'bg-stationery-clean', 'bg-technical-blueprint'], default: 'none' },
-                      format: { type: 'string', enum: ['html', 'zip', 'json'], default: 'html' },
-                      filename: { type: 'string', default: 'curriculos_completos' },
+                      format: { type: 'string', enum: ['json', 'zip'], default: 'json' },
+                      filename: { type: 'string', default: 'curriculos_6_versoes' },
                     },
                   },
                 },
               },
             },
-            responses: {
-              '200': { description: 'Super Dashboard HTML Standalone ou Pacote .ZIP retornado' },
+            responses: { '200': { description: 'JSON estruturado ou Pacote .ZIP de YAMLs' } },
+          },
+        },
+        '/api/v1/cv/render': {
+          post: {
+            summary: 'Valida, empacota ou renderiza 1 YAML (format: yaml, json, zip ou pdf)',
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      yaml_content: { type: 'string', description: 'YAML do currículo (alias: raw_text)' },
+                      theme: { type: 'string', enum: ['executive', 'creative', 'minimalist', 'white', 'terminal'], default: 'executive' },
+                      layout: { type: 'string', enum: ['modular', 'linear', 'sidebar', 'compact_split', 'editorial_accent', 'corporate_timeline', 'warm_magazine', 'hero_matrix', 'dynamic_math', 'canvas_livre'], default: 'dynamic_math' },
+                      view_mode: { type: 'string', enum: ['cv', 'cover_letter', 'both'], default: 'cv' },
+                      format: { type: 'string', enum: ['yaml', 'json', 'zip', 'pdf'], default: 'yaml' },
+                    },
+                  },
+                },
+              },
             },
+            responses: { '200': { description: 'YAML, JSON, ZIP ou PDF (quando format=pdf)' } },
           },
         },
         '/api/v1/cv/synthesize': {
           post: {
-            summary: 'Nível 2 — Síntese Master Oficial Automática via Gemini Pro / BYOK',
-            description: 'Recebe os 5 YAMLs e gera autonomamente a 6ª Versão Oficial Master utilizando fórmula X-Y-Z e zero alucinação.',
+            summary: 'Nível 2 — Síntese Master Oficial via Licença Pro ou BYOK',
+            security: [{ BearerAuth: [] }, { GeminiBYOK: [] }],
             requestBody: {
               required: true,
               content: {
@@ -66,10 +190,8 @@ export function getOpenApiSpecJson(): string {
                       didactic: { type: 'string' },
                       alien: { type: 'string' },
                       job_description: { type: 'string' },
-                      target_company: { type: 'string' },
-                      language: { type: 'string', default: 'pt' },
+                      lang: { type: 'string', enum: ['auto', 'pt', 'en', 'es'], default: 'auto' },
                     },
-                    required: ['professional', 'architect', 'historian', 'didactic', 'alien'],
                   },
                 },
               },
@@ -77,106 +199,22 @@ export function getOpenApiSpecJson(): string {
             responses: { '200': { description: 'YAML da 6ª Versão Oficial Master gerado' } },
           },
         },
-        '/api/v1/cv/render': {
-          post: {
-            summary: 'Renderiza 1 YAML em HTML Standalone de Alta Fidelidade',
-            description: 'Converte um esquema YAML para HTML puro com estilos embutidos, suporte a avatar/framing, escolha de Layout A4 01 a 10 (incluindo Canvas Livre), texturas IA e impressão A4 perfeita.',
-            requestBody: {
-              required: true,
-              content: {
-                'application/json': {
-                  schema: {
-                    type: 'object',
-                    properties: {
-                      yaml_content: { type: 'string', description: 'YAML do currículo' },
-                      theme: { type: 'string', enum: ['executive', 'creative', 'minimalist', 'white', 'terminal'], default: 'executive' },
-                      layout: { type: 'string', enum: ['modular', 'linear', 'sidebar', 'compact_split', 'editorial_accent', 'corporate_timeline', 'warm_magazine', 'hero_matrix', 'dynamic_math', 'canvas_livre'], default: 'dynamic_math' },
-                      texture: { type: 'string', enum: ['none', 'bg-grid-tech', 'bg-luxury-minimal', 'bg-geometric-line', 'bg-corporate-waves', 'bg-stationery-clean', 'bg-technical-blueprint'], default: 'none' },
-                      view_mode: { type: 'string', enum: ['cv', 'cover_letter', 'both'], default: 'cv' },
-                      format: { type: 'string', enum: ['html', 'yaml', 'zip', 'json'], default: 'html' },
-                    },
-                  },
-                },
-              },
-            },
-            responses: { '200': { description: 'Arquivo HTML, YAML ou ZIP retornado' } },
-          },
-        },
-        '/api/v1/cv/export-pdf-headless': {
-          post: {
-            summary: 'Exportação Direta de PDF Vetorial A4 via Playwright Chromium Headless (Agent-Native)',
-            description:
-              'Compila um snapshot HTML completo em documento PDF vetorial de alta definição com geometria euclidiana, suporte a Tagged PDF (PDF/UA-1 para pontuação máxima em parsers ATS de RH), semáforo atômico de memória e zero margens fantasmas.',
-            requestBody: {
-              required: true,
-              content: {
-                'application/json': {
-                  schema: {
-                    type: 'object',
-                    properties: {
-                      html: { type: 'string', minLength: 20, description: 'Snapshot HTML autocontido com estilos inline' },
-                      filename: { type: 'string', default: 'curriculo_exportado.pdf', description: 'Nome do arquivo de saída' },
-                      format: { type: 'string', enum: ['a4', 'a3', 'a5', 'letter', 'legal', 'tabloid'], default: 'a4', description: 'Formato de página padrão' },
-                      width: { type: 'string', description: 'Largura euclidiana arbitrária (ex: 210mm)' },
-                      height: { type: 'string', description: 'Altura euclidiana arbitrária (ex: 297mm)' },
-                    },
-                    required: ['html'],
-                  },
-                },
-              },
-            },
-            responses: {
-              '200': {
-                description: 'Binário do PDF retornado diretamente como application/pdf',
-                content: {
-                  'application/pdf': {
-                    schema: {
-                      type: 'string',
-                      format: 'binary',
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-        '/api/v1/cv/layouts': {
-          get: {
-            summary: 'Retorna o catálogo dos 10 modelos A4 declarativos (incluindo Canvas Livre)',
-            description: 'Lista todos os 10 Blueprints disponíveis com metadados de layout, colunas e suporte a foto/cover letter.',
-            responses: { '200': { description: 'Catálogo de layouts em JSON' } },
-          },
-        },
-        '/api/v1/cv/themes': {
-          get: {
-            summary: 'Retorna a lista de temas visuais, paletas e texturas de fundo IA',
-            description: 'Lista os 5 temas de design e 7 texturas gráficas disponíveis no motor de renderização.',
-            responses: { '200': { description: 'Lista de temas e texturas em JSON' } },
-          },
-        },
-        '/api/v1/cv/prompts': {
-          get: {
-            summary: 'Retorna as diretrizes das 5 personas + síntese master para o Agente',
-            description: 'Retorna os System Prompts completos (JSON Resume, fórmulas X-Y-Z, 5 personas e master synthesis).',
-            responses: { '200': { description: 'Lista de prompts em JSON' } },
-          },
-        },
         '/api/v1/cv/tailor': {
           post: {
-            summary: 'Alfaiataria ATS milimétrica contra Job Description',
-            description: 'Adapta palavras-chave e destaques de um currículo contra os requisitos de uma vaga alvo.',
+            summary: 'Alfaiataria ATS milimétrica contra Job Description (Pro ou BYOK)',
+            security: [{ BearerAuth: [] }, { GeminiBYOK: [] }],
             requestBody: {
               required: true,
               content: {
                 'application/json': {
                   schema: {
                     type: 'object',
+                    required: ['base_yaml', 'job_description'],
                     properties: {
                       base_yaml: { type: 'string' },
                       job_description: { type: 'string' },
                       persona: { type: 'string', default: 'professional' },
                     },
-                    required: ['base_yaml', 'job_description'],
                   },
                 },
               },
@@ -186,34 +224,36 @@ export function getOpenApiSpecJson(): string {
         },
         '/api/v1/cv/generate-cover-letter': {
           post: {
-            summary: 'Geração dedicada de Carta de Apresentação com IA',
-            description: 'Gera apenas o nó estruturado coverLetter com base no currículo e requisitos da vaga.',
+            summary: 'Geração dedicada de Carta de Apresentação com IA (Pro ou BYOK)',
+            security: [{ BearerAuth: [] }, { GeminiBYOK: [] }],
             requestBody: {
               required: true,
               content: {
                 'application/json': {
                   schema: {
                     type: 'object',
+                    required: ['cv_data'],
                     properties: {
                       cv_data: { type: 'object' },
                       job_description: { type: 'string' },
                       target_company: { type: 'string' },
                       recipient_name: { type: 'string' },
-                      tone: { type: 'string', default: 'professional' },
+                      tone: { type: 'string', enum: ['professional', 'enthusiastic', 'direct'], default: 'professional' },
                       language: { type: 'string', default: 'pt' },
                     },
-                    required: ['cv_data'],
                   },
                 },
               },
             },
-            responses: { '200': { description: 'Objeto de Cover Letter gerado' } },
+            responses: { '200': { description: 'Objeto estruturado CoverLetter' } },
           },
         },
+        '/api/v1/cv/layouts': { get: { summary: 'Catálogo dos 10 layouts declarativos A4', responses: { '200': { description: 'JSON de layouts' } } } },
+        '/api/v1/cv/themes': { get: { summary: 'Catálogo dos 5 temas visuais e texturas', responses: { '200': { description: 'JSON de temas' } } } },
+        '/api/v1/cv/prompts': { get: { summary: 'System Prompts das 5 personas + Síntese Master', responses: { '200': { description: 'JSON de prompts' } } } },
         '/api/v1/api-keys/generate': {
           post: {
-            summary: 'Auto-provisionamento de Chave Temporária de API',
-            description: 'Gera uma chave SHA-256 no SQLite Turso para uso autônomo por bots e agentes.',
+            summary: 'Auto-provisionamento de Chave Efêmera (1, 7 ou 30 dias)',
             requestBody: {
               content: {
                 'application/json': {
@@ -224,7 +264,7 @@ export function getOpenApiSpecJson(): string {
                 },
               },
             },
-            responses: { '200': { description: 'Chave criada com hint e data de expiração' } },
+            responses: { '200': { description: 'Chave criada com hint e expiração' } },
           },
         },
       },

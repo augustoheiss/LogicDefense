@@ -54,6 +54,32 @@ def _finish_reason(response: Any) -> str:
         return "UNKNOWN"
 
 
+def _resolve_genai_client(custom_api_key: str | None, allow_server_fallback: bool = False) -> genai.Client:
+    """
+    Resolve o cliente Google GenAI com isolamento estrito de custo:
+    1. Se o cliente enviou BYOK (`X-Gemini-API-Key`), usa a chave do cliente.
+    2. Se `allow_server_fallback=True` (apenas chaves Pro/Godmode autorizadas e com saldo em Turso),
+       usa a chave de servidor `GEMINI_API_KEY`.
+    3. Caso contrário (chaves comunitárias/gratuitas sem BYOK), bloqueia com orientação clara.
+    """
+    if custom_api_key and custom_api_key.strip():
+        return genai.Client(api_key=custom_api_key.strip())
+    if allow_server_fallback:
+        server_key = os.getenv("GEMINI_API_KEY")
+        if client is not None:
+            return client
+        if server_key and server_key.strip():
+            return genai.Client(api_key=server_key.strip())
+        raise RuntimeError(
+            "O servidor não possui GEMINI_API_KEY configurada para licenças Pro. "
+            "Informe sua chave própria no header X-Gemini-API-Key ou contate o administrador."
+        )
+    raise RuntimeError(
+        "Chave de API do Gemini não fornecida na requisição. "
+        "A geração opera em modelo BYOK (informe no header X-Gemini-API-Key) ou com Chave de Licença Pro ativa."
+    )
+
+
 async def generate_single_archetype(
     archetype: str,
     persona_instruction: str,
@@ -62,16 +88,14 @@ async def generate_single_archetype(
     lang: str = "auto",
     index: int = 0,
     custom_api_key: str | None = None,
+    allow_server_fallback: bool = False,
 ) -> tuple[str, int]:
     """
     Generates ONE CV archetype as a clean YAML string with retry logic.
-    Supports Bring-Your-Own-Key (BYOK) via custom_api_key.
+    Supports Bring-Your-Own-Key (BYOK) via custom_api_key and Pro server key fallback.
     Returns (yaml_string, total_tokens_used).
     """
-    if not custom_api_key:
-        raise RuntimeError("Chave de API do Gemini não fornecida na requisição. A geração de arquétipos opera em modelo BYOK (informe no header X-Gemini-API-Key) ou utilize a arquitetura 100% Agent-Native gerando os YAMLs no seu próprio agente.")
-
-    active_client = genai.Client(api_key=custom_api_key)
+    active_client = _resolve_genai_client(custom_api_key, allow_server_fallback=allow_server_fallback)
 
     if index > 0:
         await asyncio.sleep(index * STAGGER_STEP)
@@ -176,16 +200,14 @@ async def generate_master_synthesis(
     job_description: str | None = None,
     lang: str = "auto",
     custom_api_key: str | None = None,
+    allow_server_fallback: bool = False,
 ) -> tuple[str, int]:
     """
     NÍVEL 2 — Executa a Síntese Magna a partir dos 5 arquétipos em YAML.
     Retorna (master_yaml, total_tokens_used).
-    Opera sob o modelo BYOK (chave fornecida pelo cliente/agente).
+    Opera sob o modelo BYOK ou chave de servidor para licenças Pro autorizadas.
     """
-    if not custom_api_key:
-        raise RuntimeError("Chave de API do Gemini não fornecida na requisição. A síntese opera em modelo BYOK (informe no header X-Gemini-API-Key) ou utilize seu próprio agente de IA.")
-
-    active_client = genai.Client(api_key=custom_api_key)
+    active_client = _resolve_genai_client(custom_api_key, allow_server_fallback=allow_server_fallback)
 
     # Resolução de Idioma
     combined_sample = "\n".join(archetypes.values())
@@ -273,11 +295,12 @@ async def generate_all_archetypes(
     lang: str = "auto",
     custom_api_key: str | None = None,
     include_synthesis: bool = True,
+    allow_server_fallback: bool = False,
 ) -> tuple[Dict[str, str], int]:
     """
     Launches concurrent calls for all personas in parallel via asyncio.gather(),
     and then generates the 6th Master Synthesis version (Level 2).
-    Supports Bring-Your-Own-Key (BYOK) via custom_api_key.
+    Supports Bring-Your-Own-Key (BYOK) via custom_api_key and Pro server key fallback.
     Returns (dict_of_archetypes, total_tokens_used).
     """
     tasks = [
@@ -289,6 +312,7 @@ async def generate_all_archetypes(
             lang=lang,
             index=i,
             custom_api_key=custom_api_key,
+            allow_server_fallback=allow_server_fallback,
         )
         for i, (arch, persona) in enumerate(PERSONA_INSTRUCTIONS.items())
     ]
@@ -303,14 +327,15 @@ async def generate_all_archetypes(
         archetypes_map[arch] = yaml_content
         total_tokens += tokens
 
-    # Nível 2: Se solicitado e com chave, executa a Síntese Magna
-    if include_synthesis and custom_api_key:
+    # Nível 2: Se solicitado e com chave (BYOK ou Pro), executa a Síntese Magna
+    if include_synthesis and (custom_api_key or allow_server_fallback):
         try:
             master_yaml, synth_tokens = await generate_master_synthesis(
                 archetypes=archetypes_map,
                 job_description=job_description,
                 lang=lang,
                 custom_api_key=custom_api_key,
+                allow_server_fallback=allow_server_fallback,
             )
             archetypes_map["official_master"] = master_yaml
             total_tokens += synth_tokens
@@ -327,16 +352,26 @@ async def generate_standalone_cover_letter(
     tone: str = "professional",
     language: str = "pt",
     custom_api_key: str | None = None,
+    allow_server_fallback: bool = False,
 ) -> tuple[dict[str, Any], int]:
     """
     Gera uma carta de apresentação (Cover Letter) sob medida para o candidato e a vaga.
     """
-    from prompts.cv_prompts import COVER_LETTER_GENERATION_PROMPT
+    from prompts.cv_prompts import (
+        COVER_LETTER_GENERATION_PROMPT,
+        COVER_LETTER_GENERATION_PROMPT_EN,
+        COVER_LETTER_GENERATION_PROMPT_ES,
+    )
 
-    if not custom_api_key:
-        raise RuntimeError("Chave de API do Gemini não fornecida na requisição. A geração de cover letter opera em modelo BYOK (informe no header X-Gemini-API-Key) ou utilize seu próprio agente de IA.")
+    active_client = _resolve_genai_client(custom_api_key, allow_server_fallback=allow_server_fallback)
 
-    active_client = genai.Client(api_key=custom_api_key)
+    lang_norm = (language or "pt").strip().lower()
+    if lang_norm in ("en", "english", "inglês", "ingles"):
+        sys_prompt = COVER_LETTER_GENERATION_PROMPT_EN
+    elif lang_norm in ("es", "spanish", "español", "espanhol"):
+        sys_prompt = COVER_LETTER_GENERATION_PROMPT_ES
+    else:
+        sys_prompt = COVER_LETTER_GENERATION_PROMPT
 
     user_prompt = f"""
 DADOS ESTRUTURADOS DO CANDIDATO:
@@ -355,7 +390,7 @@ DESCRIÇÃO DA VAGA / REQUISITOS:
         model=MODEL,
         contents=user_prompt,
         config=types.GenerateContentConfig(
-            system_instruction=COVER_LETTER_GENERATION_PROMPT,
+            system_instruction=sys_prompt,
             temperature=0.4,
             max_output_tokens=3072,
             response_mime_type="application/json",

@@ -21,6 +21,50 @@ export interface SnapshotOptions {
 }
 
 export class DOMSnapshotSerializer {
+  private static fontBase64Cache = new Map<string, string>()
+
+  /**
+   * Reescreve URLs relativas de fontes (/fonts/*.woff2) dentro do CSS agregado
+   * para Base64 Data URIs (ou URLs absolutas como fallback), evitando Font Metric Shift
+   * quando o snapshot HTML é renderizado em `about:blank` no Playwright Headless.
+   */
+  private static async inlineFontUrlsInCss(cssText: string, inlineAssets: boolean): Promise<string> {
+    const fontUrlRegex = /url\(\s*["']?(\/fonts\/[^"')]+)["']?\s*\)/gi
+    const matches = Array.from(cssText.matchAll(fontUrlRegex))
+    if (matches.length === 0) return cssText
+
+    const origin = typeof window !== 'undefined' ? window.location.origin : ''
+    const uniquePaths = Array.from(new Set(matches.map((m) => m[1])))
+    const replacements = new Map<string, string>()
+
+    await Promise.all(
+      uniquePaths.map(async (relPath) => {
+        const absoluteUrl = origin ? `${origin}${relPath}` : relPath
+        if (!inlineAssets) {
+          replacements.set(relPath, absoluteUrl)
+          return
+        }
+        const cached = this.fontBase64Cache.get(relPath)
+        if (cached) {
+          replacements.set(relPath, cached)
+          return
+        }
+        try {
+          const dataUri = await this.urlToBase64(absoluteUrl)
+          this.fontBase64Cache.set(relPath, dataUri)
+          replacements.set(relPath, dataUri)
+        } catch {
+          replacements.set(relPath, absoluteUrl)
+        }
+      })
+    )
+
+    return cssText.replace(fontUrlRegex, (_full, relPath: string) => {
+      const resolved = replacements.get(relPath) || relPath
+      return `url("${resolved}")`
+    })
+  }
+
   public static async serialize(
     sourceElement: HTMLElement,
     options: SnapshotOptions = {}
@@ -237,6 +281,9 @@ export class DOMSnapshotSerializer {
         // Ignora folhas de estilo com restrição cross-origin do navegador
       }
     }
+
+    // 7.1. Resolver / embutir fontes locais (/fonts/*.woff2) para fidelidade 1:1 em about:blank (Playwright)
+    aggregatedCss = await this.inlineFontUrlsInCss(aggregatedCss, options.inlineAssets !== false)
 
     // 8. Injetar blindagem vetorial Skia contra rasterização em 72 DPI e geometria euclidiana
     const skiaVectorOverrides = `

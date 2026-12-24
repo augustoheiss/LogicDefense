@@ -94,17 +94,42 @@ const METRIC_PATTERNS = [
   /\b\d{2,}\b/
 ]
 
-/**
- * Normaliza e limpa o texto em tokens minúsculos sem pontuações supérfluas
- */
-export function tokenizeText(text: string): string[] {
-  if (!text) return []
+// Cache de regex com fronteira léxica segura para evitar falsos positivos de substring (ex: "go" em "cargo")
+const _TERM_REGEX_CACHE = new Map<string, RegExp>()
+
+function normalizeForMatch(text: string): string {
   return text
     .toLowerCase()
     .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '') // remove acentos para comparação uniforme
+    .replace(/[\u0300-\u036f]/g, '')
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function matchesWholeTerm(normalizedText: string, term: string): boolean {
+  const normTerm = normalizeForMatch(term).trim()
+  if (!normTerm) return false
+  let re = _TERM_REGEX_CACHE.get(normTerm)
+  if (!re) {
+    re = new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(normTerm)}(?:$|[^a-z0-9])`, 'i')
+    _TERM_REGEX_CACHE.set(normTerm, re)
+  }
+  return re.test(normalizedText)
+}
+
+/**
+ * Normaliza e limpa o texto em tokens minúsculos sem pontuações periféricas
+ * (preserva pontos/símbolos internos como node.js, next.js, c#, .net, ci/cd,
+ * mas remove pontuação terminal como "kafka." -> "kafka").
+ */
+export function tokenizeText(text: string): string[] {
+  if (!text) return []
+  return normalizeForMatch(text)
     .replace(/[^a-z0-9+#./\s-]/g, ' ')
     .split(/\s+/)
+    .map(token => token.replace(/^[-.,;/]+|[.,;:/-]+$/g, ''))
     .filter(token => token.length > 1)
 }
 
@@ -193,10 +218,10 @@ export function analyzeXYZBullet(bullet: string): XyzAnalysisResult {
   }
 
   const cleanBullet = bullet.trim()
-  const lowerBullet = cleanBullet.toLowerCase()
+  const normBullet = normalizeForMatch(cleanBullet)
 
-  // 1. Verbo de Ação
-  const actionVerbMatch = cleanBullet.match(ACTION_VERB_REGEX)
+  // 1. Verbo de Ação (normalizado sem acentos para suportar "construí", "lançou", etc.)
+  const actionVerbMatch = normBullet.match(ACTION_VERB_REGEX)
   const hasActionVerb = Boolean(actionVerbMatch)
   const actionVerbFound = actionVerbMatch ? actionVerbMatch[1] : undefined
 
@@ -213,12 +238,12 @@ export function analyzeXYZBullet(bullet: string): XyzAnalysisResult {
     }
   }
 
-  // 3. Ferramenta ou Contexto Técnico (Z)
+  // 3. Ferramenta ou Contexto Técnico (Z) — fronteira léxica estrita (evita "go" em "cargo")
   let hasToolOrContext = false
   let toolFound: string | undefined
 
   for (const tech of ALL_CANONICAL_KEYWORDS) {
-    if (lowerBullet.includes(tech)) {
+    if (matchesWholeTerm(normBullet, tech)) {
       hasToolOrContext = true
       toolFound = tech
       break
@@ -281,12 +306,12 @@ export function analyzeKeywords(cvText: string, jdText?: string): KeywordMatchRe
   const cvBigrams = new Set(extractNGrams(cvTokens, 2))
   const cvTrigrams = new Set(extractNGrams(cvTokens, 3))
 
-  const lowerCvText = cvText.toLowerCase()
+  const normCvText = normalizeForMatch(cvText)
 
-  // Detecta tecnologias pré-carregadas encontradas no CV
+  // Detecta tecnologias pré-carregadas encontradas no CV (com fronteira léxica estrita)
   const preloadedTechFound: string[] = []
   for (const tech of ALL_CANONICAL_KEYWORDS) {
-    if (lowerCvText.includes(tech.toLowerCase())) {
+    if (matchesWholeTerm(normCvText, tech)) {
       preloadedTechFound.push(tech)
     }
   }
@@ -315,15 +340,16 @@ export function analyzeKeywords(cvText: string, jdText?: string): KeywordMatchRe
   // Prioriza termos com maior frequência ou que coincidem com o dicionário de tech
   const uniqueJdTerms = Array.from(new Set(jdTokens))
   const candidateKeywords = uniqueJdTerms.filter(term => {
-    const isTech = ALL_CANONICAL_KEYWORDS.some(k => k.includes(term))
+    const isTech = ALL_CANONICAL_KEYWORDS.some(k => k === term || matchesWholeTerm(k, term))
     const freq = jdTokenFreq.get(term) || 0
     return isTech || freq >= 2 || term.length >= 4
   })
 
   // Extrai também bigrams da JD (ex: "machine learning", "cloud architecture")
+  const normJdText = normalizeForMatch(jdText)
   const jdBigrams = extractNGrams(tokenizeText(jdText), 2)
   const candidateBigrams = Array.from(new Set(jdBigrams)).filter(b => {
-    return ALL_CANONICAL_KEYWORDS.includes(b) || (jdText.toLowerCase().split(b).length - 1) >= 2
+    return ALL_CANONICAL_KEYWORDS.includes(b) || (normJdText.split(b).length - 1) >= 2
   })
 
   const allTargetKeywords = Array.from(new Set([...candidateBigrams, ...candidateKeywords])).slice(0, 30)
@@ -332,11 +358,11 @@ export function analyzeKeywords(cvText: string, jdText?: string): KeywordMatchRe
   const missingKeywords: string[] = []
 
   allTargetKeywords.forEach(kw => {
-    const lowerKw = kw.toLowerCase()
-    const matches = lowerCvText.includes(lowerKw) ||
-                    cvTokenSet.has(lowerKw) ||
-                    cvBigrams.has(lowerKw) ||
-                    cvTrigrams.has(lowerKw)
+    const normKw = normalizeForMatch(kw)
+    const matches = matchesWholeTerm(normCvText, normKw) ||
+                    cvTokenSet.has(normKw) ||
+                    cvBigrams.has(normKw) ||
+                    cvTrigrams.has(normKw)
 
     if (matches) {
       matchedKeywords.push(kw)

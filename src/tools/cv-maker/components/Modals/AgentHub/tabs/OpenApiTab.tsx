@@ -37,37 +37,25 @@ export const OpenApiTab: React.FC<OpenApiTabProps> = ({ currentKeyDisplay }) => 
         </p>
         <ul style={{ margin: '0.4rem 0 0 1.2rem', padding: 0, lineHeight: 1.6 }}>
           <li>
-            <strong>POST /api/v1/cv/compile</strong>: Valida e empacota as 6 versões (5 arquétipos + 6ª Master) em arquivo ZIP oficial,
-            pronto para importação no CV Maker Web e exportação em alta fidelidade.
+            <strong>POST /api/v1/cv/pdf</strong>: 👑 <strong>One-Shot YAML → PDF Vetorial A4/Letter</strong> — envie apenas o YAML e receba o PDF Tagged (ATS-compliant) pronto em 1 chamada, sem precisar gerar HTML!
           </li>
           <li>
-            <strong>POST /api/v1/cv/synthesize</strong>: Nível 2 — Síntese Master Oficial automática via IA do Agente ou
-            BYOK opcional (<code>X-Gemini-API-Key</code>).
+            <strong>POST /api/v1/cv/ats-audit</strong>: 🎯 Auditoria ATS determinística (&lt; 5ms, 0 tokens) retornando score, keywords matched/missing e análise Google X-Y-Z por bullet.
           </li>
           <li>
-            <strong>POST /api/v1/cv/render</strong>: Valida e formata esquemas YAML únicos nos modelos de dados A4 (formatos YAML/JSON/ZIP).
+            <strong>POST /api/v1/cv/compile</strong>: Valida e empacota as 6 versões (5 arquétipos + 6ª Master) em JSON ou arquivo ZIP oficial (.yaml).
           </li>
           <li>
-            <strong>GET /api/v1/cv/layouts</strong>: Retorna o catálogo dos 10 layouts declarativos A4 e suas especificações de
-            grid.
+            <strong>POST /api/v1/cv/synthesize</strong>: Nível 2 — Síntese Master Oficial automática via Licença Pro ou BYOK (<code>X-Gemini-API-Key</code>).
           </li>
           <li>
-            <strong>GET /api/v1/cv/themes</strong>: Retorna os 5 temas visuais e as 7 texturas de fundo IA.
+            <strong>POST /api/v1/cv/render</strong>: Valida, empacota ou renderiza 1 YAML (formatos <code>yaml</code>, <code>json</code>, <code>zip</code> ou <code>pdf</code>).
           </li>
           <li>
-            <strong>GET /api/v1/cv/prompts</strong>: Retorna as diretrizes das 5 personas + master synthesis prontas para o
-            Agente executar.
+            <strong>GET /api/v1/cv/layouts</strong>, <strong>/themes</strong> e <strong>/prompts</strong>: Catálogos abertos dos 10 layouts A4, 5 temas e System Prompts.
           </li>
           <li>
-            <strong>POST /api/v1/cv/tailor</strong>: Alfaiataria ATS automática contra uma Job Description sem fabricação de
-            dados.
-          </li>
-          <li>
-            <strong>POST /api/v1/cv/generate-cover-letter</strong>: Gerador dedicado de Carta de Apresentação com IA
-            preservando o currículo intacto.
-          </li>
-          <li>
-            <strong>POST /api/v1/cv/export-pdf-headless</strong>: 👑 Exportação direta de PDF vetorial A4 de alta definição via Chromium Playwright (Tagged PDF / ATS-compliant, semáforo atômico de concorrência e zero margens fantasmas).
+            <strong>POST /api/v1/cv/export-pdf-headless</strong>: Compilação direta HTML Snapshot → PDF Vetorial endurecida (sem JS, guarda SSRF e rate-limit).
           </li>
         </ul>
       </div>
@@ -106,7 +94,7 @@ export const OpenApiTab: React.FC<OpenApiTabProps> = ({ currentKeyDisplay }) => 
 
         <div>
           <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
-            <strong>A. Compilar as 6 Versões no Super Dashboard HTML (cURL):</strong>
+            <strong>A. One-Shot YAML → PDF Vetorial em 1 Chamada (cURL — Recomendado para Agentes):</strong>
           </span>
           <pre
             style={{
@@ -120,26 +108,24 @@ export const OpenApiTab: React.FC<OpenApiTabProps> = ({ currentKeyDisplay }) => 
               margin: '0.25rem 0 0 0',
             }}
           >
-{`curl -X POST "https://ocorrencias-pdf-writer.onrender.com/api/v1/cv/compile" \\
+{`curl -X POST "https://heisslab.com.br/api/v1/cv/pdf" \\
   -H "Content-Type: application/json" \\
   -H "Authorization: Bearer ${currentKeyDisplay}" \\
   -d '{
-    "official_master": "basics:\\n  name: Alexandre Silva...",
-    "professional": "basics:\\n  name: Alexandre Silva...",
-    "architect": "basics:\\n  name: Alexandre Silva...",
-    "historian": "basics:\\n  name: Alexandre Silva...",
-    "didactic": "basics:\\n  name: Alexandre Silva...",
-    "alien": "basics:\\n  name: Alexandre Silva...",
-    "default_layout": "dynamic_math",
-    "format": "zip"
+    "yaml": "basics:\\n  name: Alexandre Silva\\n  label: Staff Software Architect\\nwork:\\n  - name: Tech Corp\\n    position: Staff Engineer\\n    startDate: 2022-01",
+    "layout": "linear",
+    "theme": "executive",
+    "page_format": "a4",
+    "auto_fit_single_page": true,
+    "filename": "curriculo_vaga.pdf"
   }' \\
-  --output "pacote_curriculos.zip"`}
+  --output "curriculo_vaga.pdf"`}
           </pre>
         </div>
 
         <div>
           <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
-            <strong>B. Validar / Formatar 1 YAML via API (Python):</strong>
+            <strong>B. Auditoria ATS Determinística em &lt; 5ms (Python — 0 Tokens):</strong>
           </span>
           <pre
             style={{
@@ -156,23 +142,19 @@ export const OpenApiTab: React.FC<OpenApiTabProps> = ({ currentKeyDisplay }) => 
 {`import requests
 
 res = requests.post(
-    "https://ocorrencias-pdf-writer.onrender.com/api/v1/cv/render",
-    headers={"Authorization": "Bearer ${currentKeyDisplay}"},
+    "https://heisslab.com.br/api/v1/cv/ats-audit",
     json={
-        "yaml_content": open("cv.yaml").read(), 
-        "theme": "executive",
-        "layout": "corporate_timeline",
-        "format": "yaml"
+        "yaml": open("cv.yaml", encoding="utf-8").read(),
+        "job_description": "Staff Engineer com Kubernetes, Python, FastAPI e AWS."
     }
 )
-with open("meu_curriculo_validado.yaml", "w", encoding="utf-8") as f:
-    f.write(res.text)`}
+print(res.json()["overallScore"], res.json()["keywordAnalysis"]["missingKeywords"])`}
           </pre>
         </div>
 
         <div>
           <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
-            <strong>C. Exportar PDF Vetorial A4 Direto via Playwright Headless (cURL / Agente):</strong>
+            <strong>C. Exportar PDF Vetorial via HTML Snapshot (Avançado / Playwright Headless):</strong>
           </span>
           <pre
             style={{
@@ -186,11 +168,11 @@ with open("meu_curriculo_validado.yaml", "w", encoding="utf-8") as f:
               margin: '0.25rem 0 0 0',
             }}
           >
-{`curl -X POST "https://ocorrencias-pdf-writer.onrender.com/api/v1/cv/export-pdf-headless" \\
+{`curl -X POST "https://heisslab.com.br/api/v1/cv/export-pdf-headless" \\
   -H "Content-Type: application/json" \\
   -H "Authorization: Bearer ${currentKeyDisplay}" \\
   -d '{
-    "html": "<html><body><h1>Currículo do Agente</h1></body></html>",
+    "html": "<!DOCTYPE html><html><body><h1>Currículo do Agente</h1></body></html>",
     "filename": "curriculo_master.pdf",
     "format": "a4"
   }' \\

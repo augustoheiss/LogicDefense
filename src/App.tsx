@@ -13,6 +13,7 @@ import { LabPage } from './pages/LabPage'
 import { MaterialsPage } from './pages/MaterialsPage'
 import { LessonPage } from './pages/LessonPage'
 const ExamRepositoryPage = lazy(() => import('./pages/ExamRepositoryPage'))
+const CVPrintHeadlessPage = lazy(() => import('./pages/CVPrintHeadlessPage'))
 import { SobrePage } from './pages/SobrePage'
 import { DiarioIndexPage } from './pages/DiarioIndexPage'
 import { DiarioPostPage } from './pages/DiarioPostPage'
@@ -28,6 +29,16 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
+        {/* Dedicated Headless Print Shell (Zero Portal Chrome — used by API v3 / CLI / MCP PDF Engine) */}
+        <Route
+          path="/__cv_print"
+          element={
+            <Suspense fallback={null}>
+              <CVPrintHeadlessPage />
+            </Suspense>
+          }
+        />
+
         {/* All portal routes share the Layout (Navbar + Footer) */}
         <Route element={<Layout />}>
           <Route path="/"                          element={<Home />} />
