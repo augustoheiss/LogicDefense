@@ -2,7 +2,7 @@
 # Stage 1: Builds Sekundo Expo Web (with unified Coin-Engine) + Vite Portal + SEO Shells
 # Stage 2: Minimal non-root Caddy 2 server replicating all vercel.json cleanUrls & rewrites
 
-FROM node:24-slim AS builder
+FROM node:26-slim AS builder
 WORKDIR /app
 
 # 1. Deterministic install of root portal dependencies
