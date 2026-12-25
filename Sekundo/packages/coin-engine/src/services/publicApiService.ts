@@ -32,14 +32,38 @@ export interface APIExecutionResult<T> {
   rawResponse?: string;
 }
 
+// Volatile RAM-only BYOK Gemini API key (NEVER persisted in localStorage/AsyncStorage — Zero CodeQL alerts)
+let _ephemeralCoinByokGeminiKey = '';
+
+export function setCoinByokGeminiKey(rawKey: string): void {
+  _ephemeralCoinByokGeminiKey = (rawKey || '').trim();
+}
+
+export function getCoinByokGeminiKey(): string {
+  return _ephemeralCoinByokGeminiKey;
+}
+
+export function clearCoinByokGeminiKey(): void {
+  _ephemeralCoinByokGeminiKey = '';
+}
+
 /**
  * Retorna os headers padronizados com a chave de API (X-Spreadsheet-Key)
+ * e, opcionalmente, a chave BYOK do usuário em RAM (X-Gemini-API-Key).
  */
-export function getPublicApiHeaders(apiKey: string = DEFAULT_PUBLIC_API_KEY): Record<string, string> {
-  return {
+export function getPublicApiHeaders(
+  apiKey: string = DEFAULT_PUBLIC_API_KEY,
+  byokGeminiKey?: string
+): Record<string, string> {
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     [PUBLIC_API_HEADER_NAME]: apiKey.trim(),
   };
+  const resolvedByok = (byokGeminiKey ?? _ephemeralCoinByokGeminiKey).trim();
+  if (resolvedByok) {
+    headers['X-Gemini-API-Key'] = resolvedByok;
+  }
+  return headers;
 }
 
 /**
@@ -220,7 +244,8 @@ export async function appendToSpreadsheet(
 export async function publicAiAnalyst(
   payload: PublicAIAnalystPayload,
   apiKey: string = DEFAULT_PUBLIC_API_KEY,
-  baseUrl: string = DEFAULT_PUBLIC_API_URL
+  baseUrl: string = DEFAULT_PUBLIC_API_URL,
+  byokGeminiKey?: string
 ): Promise<APIExecutionResult<PublicAIAnalystResponse>> {
   const startTime = Date.now();
   try {
@@ -228,7 +253,7 @@ export async function publicAiAnalyst(
 
     const res = await fetch(url, {
       method: 'POST',
-      headers: getPublicApiHeaders(apiKey),
+      headers: getPublicApiHeaders(apiKey, byokGeminiKey),
       body: JSON.stringify(payload),
     });
 

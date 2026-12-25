@@ -12,7 +12,12 @@ module.exports = ({ config }) => {
   };
 
   if (isWebExport) {
-    experiments.baseUrl = '/laboratorio/sekundo';
+    const rawBaseUrl = process.env.SEKUNDO_WEB_BASE_URL;
+    if (rawBaseUrl === '' || rawBaseUrl === '/' || rawBaseUrl === 'root') {
+      delete experiments.baseUrl;
+    } else {
+      experiments.baseUrl = rawBaseUrl || '/laboratorio/sekundo';
+    }
   } else {
     delete experiments.baseUrl;
   }

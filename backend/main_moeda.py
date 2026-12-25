@@ -32,10 +32,17 @@ app = FastAPI(
     version="3.0.0",
 )
 
+_moeda_cors_raw = (os.getenv("CORS_ALLOWED_ORIGINS") or "").strip()
+_moeda_cors_origins = (
+    [o.strip().rstrip("/") for o in _moeda_cors_raw.split(",") if o.strip()]
+    if _moeda_cors_raw and _moeda_cors_raw != "*"
+    else ["https://heisslab.com.br", "https://sekundo.heisslab.com.br", "http://localhost:5173", "http://localhost:8081"]
+)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_moeda_cors_origins,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

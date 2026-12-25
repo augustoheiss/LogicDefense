@@ -8,6 +8,7 @@ const rootDir = process.cwd();
 const sekundoRootDir = path.join(rootDir, 'Sekundo');
 const sekundoAppDir = path.join(sekundoRootDir, 'packages', 'app');
 const targetSekundoPublicDir = path.join(rootDir, 'public', 'laboratorio', 'sekundo');
+const targetSekundoRootDir = path.join(rootDir, 'dist-sekundo-root');
 const legacyMoedaPublicDir = path.join(rootDir, 'public', 'laboratorio', 'assistente-moeda');
 
 process.env.NODE_OPTIONS = (process.env.NODE_OPTIONS || '') + ' --max-old-space-size=4096';
@@ -20,13 +21,17 @@ if (fs.existsSync(legacyMoedaPublicDir)) {
 }
 
 // -----------------------------------------------------------------------------
-// 1. Build Sekundo (includes unified Coin-Engine)
+// 1. Build Sekundo (includes unified Coin-Engine) — Subpath (/laboratorio/sekundo)
 // -----------------------------------------------------------------------------
 console.log('📦 Installing Sekundo monorepo dependencies...');
 execSync('npm install --no-audit --no-fund', { cwd: sekundoRootDir, stdio: 'inherit' });
 
-console.log('📦 Building Sekundo Expo Web app...');
-execSync('npm run build:web', { cwd: sekundoAppDir, stdio: 'inherit' });
+console.log('📦 Building Sekundo Expo Web app (subpath /laboratorio/sekundo)...');
+execSync('npm run build:web', {
+  cwd: sekundoAppDir,
+  stdio: 'inherit',
+  env: { ...process.env, SEKUNDO_WEB_BASE_URL: '/laboratorio/sekundo' },
+});
 
 console.log('🧹 Cleaning Sekundo target public directory...');
 if (fs.existsSync(targetSekundoPublicDir)) {
@@ -34,8 +39,27 @@ if (fs.existsSync(targetSekundoPublicDir)) {
 }
 fs.mkdirSync(targetSekundoPublicDir, { recursive: true });
 
-console.log('📋 Copying Sekundo web build to public assets...');
+console.log('📋 Copying Sekundo subpath build to public/laboratorio/sekundo...');
 copyRecursiveSync(path.join(sekundoAppDir, 'dist'), targetSekundoPublicDir);
+
+// -----------------------------------------------------------------------------
+// 1B. Build Sekundo Root Standalone PWA (for https://sekundo.heisslab.com.br/)
+// -----------------------------------------------------------------------------
+console.log('📦 Building Sekundo Expo Web app (isolated root PWA for sekundo.heisslab.com.br)...');
+execSync('npm run build:web', {
+  cwd: sekundoAppDir,
+  stdio: 'inherit',
+  env: { ...process.env, SEKUNDO_WEB_BASE_URL: '/' },
+});
+
+console.log('🧹 Cleaning Sekundo root standalone directory...');
+if (fs.existsSync(targetSekundoRootDir)) {
+  fs.rmSync(targetSekundoRootDir, { recursive: true, force: true });
+}
+fs.mkdirSync(targetSekundoRootDir, { recursive: true });
+
+console.log('📋 Copying Sekundo root PWA build to dist-sekundo-root...');
+copyRecursiveSync(path.join(sekundoAppDir, 'dist'), targetSekundoRootDir);
 
 // -----------------------------------------------------------------------------
 // 2. Ensure Open Graph Preview Cards (1200x630) & Page Icons exist in public/

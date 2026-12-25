@@ -8,7 +8,7 @@
  * Zero telemetry, zero external analytics.
  */
 
-const SHELL_CACHE = 'sekundo-shell-v3';
+const SHELL_CACHE = 'sekundo-shell-v4';
 const TILE_CACHE = 'sekundo-osm-tiles-v1';
 
 const BASE_PATH = self.location.pathname.replace(/\/sw\.js$/, '') || '';
@@ -67,12 +67,29 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Never intercept or cache API, A2A, signaling, capability blobs, short links, SW, or URLs with credentials
+  if (
+    url.origin === self.location.origin &&
+    (url.pathname.startsWith('/api/') ||
+      url.pathname.startsWith('/a2a/') ||
+      url.pathname.startsWith('/signal/') ||
+      url.pathname.startsWith('/share/') ||
+      url.pathname.startsWith('/s/') ||
+      url.pathname.startsWith('/webhooks/') ||
+      url.pathname.endsWith('/sw.js') ||
+      url.searchParams.has('api_key') ||
+      url.searchParams.has('token'))
+  ) {
+    return;
+  }
+
   // Network-first with cache fallback for same-origin navigation & static assets
   if (url.origin === self.location.origin) {
     event.respondWith(
       fetch(req)
         .then((resp) => {
-          if (resp && resp.ok) {
+          const cc = (resp?.headers?.get('cache-control') || '').toLowerCase();
+          if (resp && resp.ok && !resp.redirected && !cc.includes('no-store') && !cc.includes('private')) {
             const clone = resp.clone();
             caches.open(SHELL_CACHE).then((cache) => cache.put(req, clone)).catch(() => {});
           }

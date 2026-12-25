@@ -27,6 +27,7 @@ import {
   parseCapabilityUrl,
   decryptBlobWithReadKey,
   encryptBlobWithReadKey,
+  deriveBlobWriteToken,
   createLedgerOperation,
   signCollabPacket,
   encodeEncryptedCollabPacket,
@@ -230,12 +231,16 @@ export default function CapabilityRecipientScreen() {
 
         const signedPacket = signCollabPacket(unsignedPacket, signSeed);
         const cipherPacket = await encodeEncryptedCollabPacket(signedPacket, readKey);
+        const writeToken = await deriveBlobWriteToken(signSeed);
 
-        // Push updated blob & signed delta to stateless relay (best-effort)
+        // Push updated blob (authenticated with X-Sekundo-Write-Token — C-01) & signed delta to relay
         await Promise.allSettled([
           fetch(API.share.blob(blobId), {
             method: 'PUT',
-            headers: getHeaders(),
+            headers: {
+              ...getHeaders(),
+              'X-Sekundo-Write-Token': writeToken,
+            },
             body: JSON.stringify({ cipher_blob: updatedBlob }),
           }),
           fetch(API.signal.syncPush(blobId), {

@@ -267,4 +267,90 @@ describe('capabilityLink & signedPacket — Zero-Bureaucracy Capability URLs v3'
     const tampered = { ...entry, actorName: 'Outro Nome' };
     expect(verifyActivityLogEntrySignature(tampered, pub)).toBe(false);
   });
+
+  it('derives writeToken/writeTokenHash for edit links and rejects expired blobs (C-01 / M-03)', async () => {
+    const artifacts = await createCapabilityLink({
+      baseUrl: 'https://sekundo.app',
+      source: { eventId: 'evt_01', title: 'Edit Link', skeleton: SAMPLE_SKELETON },
+      scope: { kind: 'territories', keys: ['Territorio_01'], mode: 'edit', includeNotes: false },
+    });
+    expect(artifacts.writeToken).toMatch(/^[0-9a-f]{64}$/);
+    expect(artifacts.writeTokenHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(artifacts.writeToken).not.toBe(artifacts.writeTokenHash);
+
+    // Expired blob must be rejected even with the valid readKey (M-03)
+    const expiredBlob = await encryptBlobWithReadKey(
+      {
+        protocol: 'SEKUNDO_CAP_v3',
+        blobId: 'expired_blob_test',
+        projection: {
+          version: 3,
+          eventId: 'evt_1',
+          title: 'Expired',
+          scope: { kind: 'territories', keys: ['Territorio_01'], mode: 'read', includeNotes: false },
+          createdAt: new Date(Date.now() - 120_000).toISOString(),
+          expiresAt: new Date(Date.now() - 60_000).toISOString(),
+          expiresAtEpochSec: Math.floor(Date.now() / 1000) - 60,
+          nodes: [],
+        },
+      },
+      artifacts.readKey
+    );
+    await expect(decryptBlobWithReadKey(expiredBlob, artifacts.readKey)).rejects.toThrow(/expired/i);
+  });
+
+  it('rejects cross-room/cross-event injection and unsigned ACTIVITY_LOG when verifyPub is active (C-03)', () => {
+    const seed = generateSignSeed();
+    const verifyPub = derivePublicKeyFromSeed(seed);
+    const baseState = {
+      eventId: 'evt_cap',
+      roomId: 'room_expected',
+      skeleton: SAMPLE_SKELETON,
+      privilegeRoster: [],
+      ledger: [],
+      activityLog: [],
+      verifyPub,
+    };
+
+    // Unsigned ACTIVITY_LOG injection must be rejected BEFORE merging entries
+    const forgedAudit: CollabPacketPayloadV2 = {
+      protocol: 'SEKUNDO_COLLAB_v2',
+      packetId: 'pkt_audit_forged',
+      roomId: 'room_expected',
+      eventId: 'evt_cap',
+      kind: 'ACTIVITY_LOG',
+      sentAt: new Date().toISOString(),
+      author: {
+        peerId: 'viewer_1',
+        participantId: 'p_viewer',
+        fullName: 'Viewer',
+        groupTag: 'G1',
+        role: 'VIEWER',
+        hasAdminSeal: false,
+      },
+      activityEntries: [
+        createActivityLogEntry({
+          eventId: 'evt_cap',
+          actorId: 'fake_admin',
+          actorName: 'Admin Falso',
+          actorRole: 'ADMIN_SEAL',
+          actionType: 'CELL_EDITED',
+          summary: 'Entrada injetada',
+        }),
+      ],
+    };
+    const resAudit = applyIncomingCollabPacket(baseState, forgedAudit);
+    expect(resAudit.accepted).toBe(false);
+    expect(resAudit.rejectedReason).toBe('INVALID_ED25519_SIGNATURE');
+    expect(resAudit.updatedActivityLog.some((e) => e.summary === 'Entrada injetada')).toBe(false);
+
+    // Cross-room replay must be rejected even if validly signed
+    const wrongRoomPacket = signCollabPacket(
+      { ...forgedAudit, packetId: 'pkt_wrong_room', roomId: 'room_other', kind: 'DELTA_MUTATION' },
+      seed
+    );
+    const resWrongRoom = applyIncomingCollabPacket(baseState, wrongRoomPacket);
+    expect(resWrongRoom.accepted).toBe(false);
+    expect(resWrongRoom.rejectedReason).toBe('ROOM_ID_MISMATCH');
+  });
 });

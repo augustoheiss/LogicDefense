@@ -25,6 +25,7 @@ import {
   encodeEncryptedCollabPacket,
   decodeEncryptedCollabPacket,
   applyIncomingCollabPacket,
+  signCollabPacket,
   diffSkeletonToLedgerOperations,
 } from '@sekundo/core';
 import { API, getHeaders } from '../config/api';
@@ -35,6 +36,8 @@ export interface UseSimultaneousCollabProps {
   roomId: string;
   eventId: string;
   passphrase: string;
+  verifyPub?: string;
+  signSeed?: string;
   principal: AuthenticatedSessionPrincipal | null;
   skeleton: FlatSkeletonEntry[];
   privilegeRoster: ParticipantProfile[];
@@ -49,6 +52,8 @@ export function useSimultaneousCollab({
   roomId,
   eventId,
   passphrase,
+  verifyPub,
+  signSeed,
   principal,
   skeleton,
   privilegeRoster,
@@ -69,8 +74,11 @@ export function useSimultaneousCollab({
 
   // Keep fresh refs to avoid stale closures during polling/broadcast callbacks
   const stateRef = useRef({
+    roomId,
     eventId,
     passphrase,
+    verifyPub,
+    signSeed,
     principal,
     skeleton,
     privilegeRoster,
@@ -78,8 +86,11 @@ export function useSimultaneousCollab({
     activeSheet,
   });
   stateRef.current = {
+    roomId,
     eventId,
     passphrase,
+    verifyPub,
+    signSeed,
     principal,
     skeleton,
     privilegeRoster,
@@ -107,10 +118,12 @@ export function useSimultaneousCollab({
       const outcome = applyIncomingCollabPacket(
         {
           eventId: current.eventId,
+          roomId: current.roomId || undefined,
           skeleton: current.skeleton,
           privilegeRoster: current.privilegeRoster,
           ledger: localLedger,
           activityLog: current.activityLog,
+          verifyPub: current.verifyPub,
         },
         packet
       );
@@ -210,7 +223,7 @@ export function useSimultaneousCollab({
             hasAdminSeal: false,
           };
 
-      const packet: CollabPacketPayloadV2 = {
+      const unsignedPacket: CollabPacketPayloadV2 = {
         protocol: 'SEKUNDO_COLLAB_v2',
         packetId: `pkt_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
         roomId: roomId || current.eventId,
@@ -219,6 +232,10 @@ export function useSimultaneousCollab({
         author: authorInfo,
         ...partial,
       };
+      const packet: CollabPacketPayloadV2 =
+        current.signSeed && partial.kind !== 'PRESENCE_HEARTBEAT'
+          ? signCollabPacket(unsignedPacket, current.signSeed)
+          : unsignedPacket;
 
       seenPacketIdsRef.current.add(packet.packetId);
 

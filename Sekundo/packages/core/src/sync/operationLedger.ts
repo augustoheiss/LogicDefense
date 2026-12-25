@@ -44,6 +44,15 @@ export interface ReconcilePreview {
 /**
  * Creates an immutable ledger operation.
  */
+const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function generateSecureOpSuffix(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+  }
+  return Math.random().toString(36).substring(2, 10);
+}
+
 export function createLedgerOperation(
   eventId: string,
   nodeKey: string,
@@ -61,7 +70,7 @@ export function createLedgerOperation(
   const ts = options.timestamp || new Date().toISOString();
   const parsedTime = Date.parse(ts);
   const nowMs = Number.isFinite(parsedTime) ? parsedTime : Date.now();
-  const randomPart = Math.random().toString(36).substring(2, 10);
+  const randomPart = generateSecureOpSuffix();
   const opId = `op_${nowMs}_${randomPart}`;
   const hlc = options.hlc || packHLC({
     ...createHLC(authorId, nowMs),
@@ -88,16 +97,17 @@ export function createLedgerOperation(
  * Returns < 0 if `a` is older than `b`, > 0 if `a` is newer than `b`.
  */
 export function compareLedgerOperations(a: LedgerOperation, b: LedgerOperation): number {
-  const tA = Date.parse(a.timestamp);
-  const tB = Date.parse(b.timestamp);
-  if (Number.isFinite(tA) && Number.isFinite(tB) && tA !== tB) {
-    return tA - tB;
-  }
+  // M-02: Prefer HLC causal ordering before wall-clock timestamps
   const hlcA = unpackHLC(a.hlc);
   const hlcB = unpackHLC(b.hlc);
   if (hlcA && hlcB) {
     const cmp = compareHLC(hlcA, hlcB);
     if (cmp !== 0) return cmp;
+  }
+  const tA = Date.parse(a.timestamp);
+  const tB = Date.parse(b.timestamp);
+  if (Number.isFinite(tA) && Number.isFinite(tB) && tA !== tB) {
+    return tA - tB;
   }
   if ((a.sequence ?? 0) !== (b.sequence ?? 0)) {
     return (a.sequence ?? 0) - (b.sequence ?? 0);
@@ -169,12 +179,14 @@ export function applyOperationToRegistry(
       }
     } else if (op.field.startsWith('meta.')) {
       const metaKey = op.field.slice(5);
+      if (FORBIDDEN_PROTO_KEYS.has(metaKey)) return nextEntry;
       if (op.newValue === undefined || op.newValue === null) {
         delete nextEntry.meta![metaKey];
       } else {
         nextEntry.meta![metaKey] = op.newValue;
       }
     } else {
+      if (FORBIDDEN_PROTO_KEYS.has(op.field)) return nextEntry;
       if (op.newValue === undefined || op.newValue === null) {
         delete nextEntry.meta![op.field];
       } else {

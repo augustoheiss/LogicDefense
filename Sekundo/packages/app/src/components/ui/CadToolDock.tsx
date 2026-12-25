@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   StyleSheet,
   Text,
@@ -70,7 +70,11 @@ export function CadToolDock({
   rightSlot,
 }: CadToolDockProps) {
   const { width: viewportWidth } = useWindowDimensions();
-  const isMobile = viewportWidth < 640;
+  const [isHydrated, setIsHydrated] = useState(false);
+  useEffect(() => {
+    setIsHydrated(true);
+  }, []);
+  const isMobile = isHydrated && viewportWidth < 640;
   const [activeToolId, setActiveToolId] = useState<string | null>(null);
   const [anchorX, setAnchorX] = useState<number>(16);
 
@@ -79,6 +83,34 @@ export function CadToolDock({
   const closePopover = useCallback(() => {
     setActiveToolId(null);
   }, []);
+
+  // Wire real keyboard shortcuts on Web for every tool declaring a `shortcut` key (Wave 3)
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && activeToolId) {
+        setActiveToolId(null);
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+      const keyNorm = e.key.toLowerCase();
+      const matched = tools.find(
+        (t) => t.shortcut && !t.disabled && t.shortcut.trim().toLowerCase() === keyNorm
+      );
+      if (matched && matched.onConfirm) {
+        e.preventDefault();
+        setActiveToolId(null);
+        matched.onConfirm();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tools, activeToolId]);
 
   const handleIconPress = useCallback(
     (tool: CadToolDefinition, index: number, event?: any) => {

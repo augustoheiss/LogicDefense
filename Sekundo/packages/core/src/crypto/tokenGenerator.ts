@@ -24,8 +24,27 @@ export interface GenerateTokenOptions {
   privilegeRoster?: ParticipantProfile[];
   /** Ephemeral simultaneous collaboration room ID */
   roomId?: string;
+  /** Ed25519 verification public key (base64url) enforcing signed admin mutations in live collab rooms (C-03) */
+  verifyPub?: string;
   /** Initial immutable activity log trail */
   activityLog?: ActivityLogEntry[];
+}
+
+/**
+ * Strips plaintext `accessPin` from every participant profile before transport/serialization
+ * while preserving deterministic `pinVerifierHash` for zero-trust verification (C-03).
+ */
+export function sanitizePrivilegeRosterForTransport(
+  roster: ParticipantProfile[] | undefined
+): ParticipantProfile[] | undefined {
+  if (!roster) return undefined;
+  return roster.map((p) => {
+    const { accessPin, ...rest } = p;
+    const hash =
+      rest.pinVerifierHash ||
+      (accessPin ? computePinVerifierHash(accessPin, rest.id) : undefined);
+    return hash ? { ...rest, pinVerifierHash: hash } : { ...rest };
+  });
 }
 
 /**
@@ -50,6 +69,9 @@ export interface HorizonPayload {
 
   /** Simultaneous collaboration room ID */
   roomId?: string;
+
+  /** Ed25519 public key enforcing cryptographic admin signatures on room mutations (C-03) */
+  verifyPub?: string;
 
   /** Initial activity log entries */
   activityLog?: ActivityLogEntry[];
@@ -77,16 +99,8 @@ export function buildHorizonPayload(
   // Take only the most recent N snapshots
   const recentHistory = state.archive.slice(-HORIZON_WEEKS);
 
-  // Redact plaintext accessPin into deterministic pinVerifierHash so viewers cannot inspect other users' PINs
-  const sanitizedRoster: ParticipantProfile[] | undefined = options?.privilegeRoster
-    ? options.privilegeRoster.map((p) => {
-        const { accessPin, ...rest } = p;
-        const hash =
-          rest.pinVerifierHash ||
-          (accessPin ? computePinVerifierHash(accessPin, rest.id) : undefined);
-        return hash ? { ...rest, pinVerifierHash: hash } : { ...rest };
-      })
-    : undefined;
+  // Redact plaintext accessPin into deterministic pinVerifierHash so viewers cannot inspect other users' PINs (C-03)
+  const sanitizedRoster = sanitizePrivilegeRosterForTransport(options?.privilegeRoster);
 
   return {
     eventId: state.config.id,
@@ -96,6 +110,7 @@ export function buildHorizonPayload(
     recentHistory,
     privilegeRoster: sanitizedRoster,
     roomId: options?.roomId,
+    ...(options?.verifyPub ? { verifyPub: options.verifyPub } : {}),
     activityLog: options?.activityLog,
     generatedAt: new Date().toISOString(),
     version: sanitizedRoster ? 2 : 1,

@@ -304,7 +304,12 @@ export class SdocCstMutator {
   ): string {
     if (!yamlSource || !itemId) return yamlSource;
     try {
-      const doc = parseDocument(yamlSource, { keepSourceTokens: true });
+      const doc = parseDocument(
+        yamlSource.length <= 512_000 && (yamlSource.match(/(^|[\s,:[\]{}])\*[A-Za-z0-9_-]+/g) || []).length <= 100
+          ? yamlSource
+          : '',
+        { keepSourceTokens: true }
+      );
       const layersNode = doc.getIn(['layers']);
       if (isSeq(layersNode)) {
         for (let lIdx = 0; lIdx < layersNode.items.length; lIdx++) {
@@ -363,7 +368,12 @@ export class SdocCstMutator {
     targetLayerId?: string
   ): string {
     try {
-      const doc = parseDocument(yamlSource, { keepSourceTokens: true });
+      const doc = parseDocument(
+        yamlSource.length <= 512_000 && (yamlSource.match(/(^|[\s,:[\]{}])\*[A-Za-z0-9_-]+/g) || []).length <= 100
+          ? yamlSource
+          : '',
+        { keepSourceTokens: true }
+      );
       const layersNode = doc.getIn(['layers']);
       if (!isSeq(layersNode) || layersNode.items.length === 0) {
         doc.setIn(['layers'], [{ id: targetLayerId || 'camada_1', items: [primitive] }]);
@@ -401,7 +411,12 @@ export class SdocCstMutator {
    */
   public static setInPlace(yamlSource: string, path: (string | number)[], value: unknown): string {
     try {
-      const doc = parseDocument(yamlSource, { keepSourceTokens: true });
+      const doc = parseDocument(
+        yamlSource.length <= 512_000 && (yamlSource.match(/(^|[\s,:[\]{}])\*[A-Za-z0-9_-]+/g) || []).length <= 100
+          ? yamlSource
+          : '',
+        { keepSourceTokens: true }
+      );
       if (isMap(doc.contents) || isSeq(doc.contents)) {
         doc.setIn(path, value);
         return doc.toString();

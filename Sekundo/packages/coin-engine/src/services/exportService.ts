@@ -37,7 +37,7 @@ import {
   parseSelectedMonthsSpec,
   formatSelectedMonthsLabel,
 } from '../core/dateUtils';
-import { generateNewApiKey, getApiStorageItem, setApiStorageItem } from './apiKeyService';
+import { generateNewApiKey, getApiStorageItem, setApiStorageItem, setVolatileApiKey } from './apiKeyService';
 import { getStoredLicenseKey } from '../storage/authService';
 import { serializeDynamicCSV, serializeGranularCSV } from '../core/dynamicCsvSerializer';
 import { escapeHtml, generateSecureLocalApiKey, redactApiKeyForExport } from '../utils/securitySanitizer';
@@ -1068,8 +1068,8 @@ export async function ensureApiKeyForTable(tableId: string): Promise<string> {
     const storedLicenseKey = await getStoredLicenseKey();
     const newRes = await generateNewApiKey(tableId, storedLicenseKey || undefined, 1);
     if (newRes && newRes.apiKey) {
-      await setApiStorageItem(`coin_api_key_${tableId}`, newRes.apiKey);
-      await setApiStorageItem('coin_active_api_key', newRes.apiKey);
+      await setVolatileApiKey(`coin_api_key_${tableId}`, newRes.apiKey);
+      await setVolatileApiKey('coin_active_api_key', newRes.apiKey);
       if (newRes.expiresAt) {
         await setApiStorageItem(`coin_expires_at_${tableId}`, newRes.expiresAt);
       }
@@ -1081,8 +1081,8 @@ export async function ensureApiKeyForTable(tableId: string): Promise<string> {
 
   const fallbackKey = existingKey && existingKey.startsWith('am_sheet_live_') ? existingKey : generateLocalApiKey(tableId);
   const fallbackExp = new Date(Date.now() + 86_400_000).toISOString();
-  await setApiStorageItem(`coin_api_key_${tableId}`, fallbackKey);
-  await setApiStorageItem('coin_active_api_key', fallbackKey);
+  await setVolatileApiKey(`coin_api_key_${tableId}`, fallbackKey);
+  await setVolatileApiKey('coin_active_api_key', fallbackKey);
   await setApiStorageItem(`coin_expires_at_${tableId}`, fallbackExp);
   return fallbackKey;
 }

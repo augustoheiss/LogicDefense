@@ -566,22 +566,29 @@ export function isOmniCsvText(csvText: string): boolean {
 }
 
 /**
- * Neutralizes spreadsheet formula injection (CWE-1236) on untrusted text cells.
+ * Neutralizes spreadsheet formula injection (CWE-1236) on untrusted text cells (H-07),
+ * preserving pure signed numbers (e.g. `-150.50`) while neutralizing leading whitespace + `=`, `+`, `-`, `@`, `\t`, `\r`.
  */
 export function neutralizeCsvFormula(raw: string): string {
   if (!raw) return '';
-  if (/^[=@]/.test(raw) || /^[+-][A-Za-z_]/.test(raw)) {
+  if (/^[-+]\d+(\.\d+)?$/.test(raw.trim())) {
+    return raw;
+  }
+  const trimmed = raw.trimStart();
+  if (/^[=@\t\r]/.test(raw) || /^[=+\-@]/.test(trimmed)) {
     return `'${raw}`;
   }
   return raw;
 }
 
 /**
- * RFC-4180 CSV cell escaping.
+ * RFC-4180 CSV cell escaping with unconditional CWE-1236 formula neutralization (H-07).
  */
 function escapeCsvCell(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const str = String(value);
+  const rawStr = String(value);
+  // Preserve JSON metadata objects (`_meta_json`) intact; neutralize all formula-like text cells
+  const str = rawStr.startsWith('{') || rawStr.startsWith('[') ? rawStr : neutralizeCsvFormula(rawStr);
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -1108,9 +1115,10 @@ export function exportOmniCsvBundle(
         secondary_assignee: p.lastPartnerId || '',
         status_or_readiness: (p.statusFlags || []).join('|'),
         capabilities_or_tags: activeCapKeys.join('|'),
-        contact_or_location: p.phone || p.email || (p.accessPin ? `PIN:${p.accessPin}` : ''),
+        // H-02: Never export plaintext accessPin in Omni-CSV or _meta_json
+        contact_or_location: p.phone || p.email || '',
         notes_or_payload: (p.capabilityTags || []).join('|'),
-        _meta_json: JSON.stringify(p),
+        _meta_json: JSON.stringify((({ accessPin: _redacted, ...safeParticipant }) => safeParticipant)(p)),
       });
     }
     buildSheetBlock('participant_privilege', rows);
