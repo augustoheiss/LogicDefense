@@ -95,7 +95,7 @@ def test_c02_api_key_takeover_and_unauthorized_revoke_blocked():
 
     rev_wrong = client.post(
         "/api/v1/api-keys/revoke",
-        headers={"X-Spreadsheet-Key": "am_sheet_live_00000000000000000000000000000000"},
+        headers={"X-Spreadsheet-Key": "am_sheet_live_test_wrong_0000000000000000"},
         json={"tableId": "tbl_wave0_owner"},
     )
     assert rev_wrong.status_code == 403

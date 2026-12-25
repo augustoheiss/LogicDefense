@@ -10,7 +10,18 @@ import { resolveCoinApiBaseUrl } from '../config/api';
 
 const getApiUrl = () => resolveCoinApiBaseUrl();
 
+// Keep raw API keys in volatile RAM only on Web (never cleartext localStorage)
+const _volatileApiKeyMemory = new Map<string, string>();
+
+function isSensitiveApiKeySlot(key: string): boolean {
+  return key === 'coin_active_api_key' || key.startsWith('coin_api_key_');
+}
+
 export async function getApiStorageItem(key: string): Promise<string | null> {
+  if (isSensitiveApiKeySlot(key)) {
+    const inMem = _volatileApiKeyMemory.get(key);
+    if (inMem !== undefined) return inMem;
+  }
   if (typeof window !== 'undefined' && window.localStorage) {
     const val = window.localStorage.getItem(key);
     if (val !== null) return val;
@@ -23,6 +34,16 @@ export async function getApiStorageItem(key: string): Promise<string | null> {
 }
 
 export async function setApiStorageItem(key: string, value: string): Promise<void> {
+  if (isSensitiveApiKeySlot(key)) {
+    _volatileApiKeyMemory.set(key, value);
+    // Evict any legacy plaintext entry from persistent browser storage
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.removeItem(key);
+      } catch {}
+    }
+    return;
+  }
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
       window.localStorage.setItem(key, value);
@@ -34,6 +55,7 @@ export async function setApiStorageItem(key: string, value: string): Promise<voi
 }
 
 export async function removeApiStorageItem(key: string): Promise<void> {
+  _volatileApiKeyMemory.delete(key);
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
       window.localStorage.removeItem(key);

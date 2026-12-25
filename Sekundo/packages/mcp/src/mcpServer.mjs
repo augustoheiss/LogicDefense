@@ -247,6 +247,14 @@ export const MCP_PROMPTS = [
   },
 ];
 
+function stripTrailingSlashes(value) {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
 const DID_KEY_RE = /^did:key:z[1-9A-HJ-NP-Za-km-z]{40,64}$/;
 const PII_RE = /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/;
 
@@ -282,7 +290,7 @@ export async function executeTool(name, args = {}) {
     }
 
     case 'sekundo_agent_card_discover': {
-      const base = String(args.baseUrl || DEFAULT_SEKUNDO_API).replace(/\/+$/, '');
+      const base = stripTrailingSlashes(String(args.baseUrl || DEFAULT_SEKUNDO_API));
       return await fetchJsonSafe(`${base}/.well-known/agent-card.json`);
     }
 
@@ -367,7 +375,7 @@ export async function executeTool(name, args = {}) {
     }
 
     case 'sekundo_openride_discover': {
-      const orBase = String(args.openrideUrl || DEFAULT_OPENRIDE_API).replace(/\/+$/, '');
+      const orBase = stripTrailingSlashes(String(args.openrideUrl || DEFAULT_OPENRIDE_API));
       const u = new URL(`${orBase}/api/directory/discover`);
       if (args.role) u.searchParams.set('role', String(args.role));
       if (args.city) u.searchParams.set('city', String(args.city));
@@ -378,7 +386,7 @@ export async function executeTool(name, args = {}) {
     }
 
     case 'sekundo_openride_finance_sync': {
-      const orBase = String(args.openrideUrl || DEFAULT_OPENRIDE_API).replace(/\/+$/, '');
+      const orBase = stripTrailingSlashes(String(args.openrideUrl || DEFAULT_OPENRIDE_API));
       const fKey = String(args.financeKey || process.env.OPENRIDE_FINANCE_KEY || '').trim();
       if (!fKey) return { ok: false, error: 'Missing financeKey (orfk_...) or OPENRIDE_FINANCE_KEY env.' };
       const path =

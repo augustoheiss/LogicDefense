@@ -168,7 +168,7 @@ async def generate_api_key(
             detail=str(rate_err),
         )
     except Exception:
-        log.error("Failed to generate API key for table %s", table_id, exc_info=True)
+        log.error("Failed to generate API key.", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Erro interno ao criar a chave de API.",
@@ -303,7 +303,7 @@ async def revoke_api_key_endpoint(
             tableId=table_id,
         )
     except Exception:
-        log.error("Erro ao revogar chave para table_id %s", table_id, exc_info=True)
+        log.error("Failed to revoke API key.", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Erro interno ao revogar a chave de API.",

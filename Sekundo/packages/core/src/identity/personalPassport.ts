@@ -438,6 +438,14 @@ export function verifyAgentCardSelfSignature(card: SekundoA2AAgentCard): {
   }
 }
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
 /**
  * Builds and self-signs a full A2A v1.0 AgentCard for the user's Sekundo workspace,
  * ready to federate with OpenRide Directory (`x.sekundo.*`) or external A2A v1.0 clients.
@@ -452,8 +460,8 @@ export function buildSignedSekundoAgentCard(
   }
 ): SekundoA2AAgentCard {
   const { passport, signSeed } = bundle;
-  const baseUrl = (options?.baseUrl || 'https://sekundo.heisslab.com.br').replace(/\/+$/, '');
-  const jsonRpcUrl = (options?.jsonRpcUrl || 'https://api.heisslab.com.br/a2a/jsonrpc').replace(/\/+$/, '');
+  const baseUrl = stripTrailingSlashes(options?.baseUrl || 'https://sekundo.heisslab.com.br');
+  const jsonRpcUrl = stripTrailingSlashes(options?.jsonRpcUrl || 'https://api.heisslab.com.br/a2a/jsonrpc');
 
   const unsignedCard: Omit<SekundoA2AAgentCard, 'signatures'> = {
     protocolVersion: '1.0',

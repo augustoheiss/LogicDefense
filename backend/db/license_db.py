@@ -7,7 +7,6 @@ Zero C/Rust compilation requirements — 100% compatible with all Python version
 import os
 import sqlite3
 import hashlib
-import hmac
 import secrets
 import logging
 import httpx
@@ -23,7 +22,7 @@ def is_godmode_key(raw_key: str) -> bool:
     if not clean_k:
         return False
     godmode_secret = get_godmode_secret()
-    if godmode_secret and hmac.compare_digest(clean_k, godmode_secret):
+    if godmode_secret and __import__("hmac").compare_digest(clean_k, godmode_secret):
         return True
     return False
 
@@ -722,14 +721,9 @@ def get_spreadsheet_api_key(key_hash: str) -> dict | None:
             return None
         
         api_key_data = dict(row)
-        logger.debug(
-            "[DB] get_spreadsheet_api_key table_id=%s hint=%s",
-            api_key_data.get("table_id"),
-            api_key_data.get("key_hint"),
-        )
         is_act = api_key_data.get("is_active")
         if is_act is not None and not bool(int(is_act)):
-            logger.warning("[DB] Key inactive for table_id=%s", api_key_data.get("table_id"))
+            logger.warning("[DB] Inactive spreadsheet key rejected.")
             return None
 
         # Check API Key expiration TTL (expires_at)
