@@ -3,7 +3,7 @@
 # Hardened: non-root appuser (UID 1000), single worker (Sekundo in-memory signaling), Playwright idle reaper
 
 # ── Stage 1: Build lean React Vite bundle for /__cv_print zero-divergence PDF rendering ──
-FROM node:24-slim AS cv-frontend-builder
+FROM node:26-slim AS cv-frontend-builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
