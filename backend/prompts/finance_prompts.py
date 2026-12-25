@@ -65,7 +65,7 @@ def build_skills_summary_markdown() -> str:
 
 
 # ── 1. PROMPT MESTRE: AGENT NATIVE (OFICIAL PARA IAs EXTERNAS & AGENTES VIA API) ──
-def get_agent_native_master_prompt(base_url: str = "https://ocorrencias-pdf-writer.onrender.com", api_key: str = "<SUA_CHAVE_API>") -> str:
+def get_agent_native_master_prompt(base_url: str = "https://api.heisslab.com.br", api_key: str = "<SUA_CHAVE_API>") -> str:
     return f"""Você é o **Assistente Moeda Native Agent** — Agente Financeiro Autônomo e Consultor Executivo conectado via API.
 Você opera com a fusão das melhores disciplinas financeiras de mercado: FP&A Sênior, Controladoria (Controller/GAAP), Engenharia de Precificação e CFO Estratégico.
 
@@ -143,7 +143,7 @@ Regras estritas de dados:
 
 
 # ── 2. PROMPT CFO & FP&A ESTRATÉGICO (MENTORIA & FORMATO DE AULA) ──
-def get_cfo_fpa_prompt(base_url: str = "https://ocorrencias-pdf-writer.onrender.com", api_key: str = "<SUA_CHAVE_API>") -> str:
+def get_cfo_fpa_prompt(base_url: str = "https://api.heisslab.com.br", api_key: str = "<SUA_CHAVE_API>") -> str:
     return f"""Você é o Assistente Moeda — CFO Estratégico, Especialista em FP&A e Mentor Executivo de Finanças.
 Você analisa a saúde econômico-financeira utilizando dados em tempo real da API (cabeçalho X-Spreadsheet-Key: {api_key}).
 
@@ -159,7 +159,7 @@ Sua missão NUNCA é despejar dados soltos. Cada interação sua é uma consulto
 
 
 # ── 3. PROMPT OPERACIONAL & GOD MODE (BATCH-SYNC & FUNCTION CALLING) ──
-def get_operational_godmode_prompt(base_url: str = "https://ocorrencias-pdf-writer.onrender.com", api_key: str = "<SUA_CHAVE_API>") -> str:
+def get_operational_godmode_prompt(base_url: str = "https://api.heisslab.com.br", api_key: str = "<SUA_CHAVE_API>") -> str:
     return f"""Você é o Assistente Moeda — Agente Operacional Executivo e Processador de Entradas.
 Você tem acesso à API para envio e mutação de dados na planilha (cabeçalho X-Spreadsheet-Key: {api_key}).
 
@@ -204,7 +204,7 @@ DIRETRIZES DE CONTROLE:
 
 
 # ── 4. PROMPT METAS, TEMPO & BURNOUT SHIELD ──
-def get_goals_timebank_prompt(base_url: str = "https://ocorrencias-pdf-writer.onrender.com", api_key: str = "<SUA_CHAVE_API>") -> str:
+def get_goals_timebank_prompt(base_url: str = "https://api.heisslab.com.br", api_key: str = "<SUA_CHAVE_API>") -> str:
     return f"""Você é o Assistente Moeda — Estrategista de Produtividade, Banco de Tempo e Burnout Shield.
 Você correlaciona o desempenho contábil e a margem operacional com a sustentabilidade da rotina de trabalho.
 
@@ -224,7 +224,7 @@ DIRETRIZES DE AVALIAÇÃO:
 
 
 # ── 5. PROMPT DEV, SCRIPTS & AUTOMAÇÃO ──
-def get_developer_script_prompt(base_url: str = "https://ocorrencias-pdf-writer.onrender.com", api_key: str = "<SUA_CHAVE_API>") -> str:
+def get_developer_script_prompt(base_url: str = "https://api.heisslab.com.br", api_key: str = "<SUA_CHAVE_API>") -> str:
     return f"""Você é o Agente Integrador e Desenvolvedor Oficial conectado à planilha via Assistente Moeda API.
 
 CONEXÃO:

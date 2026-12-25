@@ -669,7 +669,6 @@ export default function HojeScreen() {
             onNavigateCharts={() => router.push('/coin/charts' as any)}
             onNavigateMetrics={() => router.push('/coin/metrics' as any)}
             onNavigateSettings={() => router.push('/coin/settings' as any)}
-            onNavigateChat={() => router.push('/coin/chat' as any)}
             onNextActionPress={handleNextActionPress}
             onUpdateDashboardConfig={db.updateDashboardConfig}
             renderToolContent={renderCadToolContent}
@@ -722,14 +721,6 @@ export default function HojeScreen() {
               >
                 <Text style={styles.builderButtonEmoji}>🧩</Text>
                 <Text style={styles.builderButtonText}>Monte Seu App</Text>
-              </Pressable>
-
-              <Pressable
-                style={styles.chatHeaderButton}
-                onPress={() => router.push('/coin/chat' as any)}
-              >
-                <Text style={styles.chatButtonEmoji}>✨</Text>
-                <Text style={styles.chatButtonText}>IA Assistente</Text>
               </Pressable>
             </View>
           </View>

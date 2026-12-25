@@ -20,7 +20,7 @@ export function resolveApiBaseUrl(): string {
     return 'http://localhost:8000';
   }
 
-  return envUrl || 'http://localhost:8000';
+  return envUrl || '';
 }
 
 export interface FormalizeResult {

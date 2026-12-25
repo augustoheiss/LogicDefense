@@ -153,8 +153,7 @@ export class CVPrintEngine {
    */
   public static prewarmWorkers(): void {
     const workers = [
-      'https://heiss-cv-engine.onrender.com/health',
-      'https://ocorrencias-pdf-writer.onrender.com/health'
+      'https://api.heisslab.com.br/health',
     ]
     for (const url of workers) {
       try {
@@ -284,16 +283,10 @@ export class CVPrintEngine {
       candidates.push('')
     }
 
-    // 4.3. Worker oficial de alta velocidade do CV Maker no Render (heiss-cv-engine)
-    const officialCvWorker = 'https://heiss-cv-engine.onrender.com'
+    // 4.3. Gateway oficial unificado na VPS Hostinger (api.heisslab.com.br)
+    const officialCvWorker = 'https://api.heisslab.com.br'
     if (!candidates.includes(officialCvWorker)) {
       candidates.push(officialCvWorker)
-    }
-
-    // 4.4. Worker de contingência (ocorrencias-pdf-writer)
-    const backupWorker = 'https://ocorrencias-pdf-writer.onrender.com'
-    if (!candidates.includes(backupWorker)) {
-      candidates.push(backupWorker)
     }
 
     // 4.5. Fallback para VITE_API_URL se definida e diferente

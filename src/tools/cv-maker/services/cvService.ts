@@ -16,11 +16,10 @@ export function getCandidateBackendUrls(): string[] {
     urls.push('http://localhost:8000')
     urls.push('http://localhost:8001')
   } else {
-    // Same-origin Vercel rewrite (/api/v1/cv/* -> heiss-cv-engine) first
+    // Same-origin proxy (/api/v1/cv/* -> logicdefense-api) first
     urls.push('')
   }
-  urls.push('https://heiss-cv-engine.onrender.com')
-  urls.push('https://ocorrencias-pdf-writer.onrender.com')
+  urls.push('https://api.heisslab.com.br')
   return Array.from(new Set(urls))
 }
 
@@ -39,18 +38,16 @@ export async function generateCVFromText(req: GenerateCVRequest): Promise<CVVers
     'Content-Type': 'application/json',
   }
 
-  const storedKey =
-    req.api_key ||
-    localStorage.getItem('ld_pro_license_key') ||
-    localStorage.getItem('am_license_key') ||
-    localStorage.getItem('ld_universal_api_key')
-  const geminiKey = localStorage.getItem('gemini_api_key')
-  if (storedKey) {
-    headers['Authorization'] = `Bearer ${storedKey}`
+  const geminiKey =
+    (req.api_key && req.api_key.startsWith('AIzaSy') ? req.api_key : null) ||
+    localStorage.getItem('cv_byok_gemini_key') ||
+    localStorage.getItem('gemini_api_key')
+  if (!geminiKey) {
+    throw new Error(
+      'As rotas de IA do CV Maker operam exclusivamente em modo BYOK. Configure sua própria chave Google Gemini (X-Gemini-API-Key) ou use o modo Agent-Native (MCP/API).'
+    )
   }
-  if (geminiKey) {
-    headers['X-Gemini-API-Key'] = geminiKey
-  }
+  headers['X-Gemini-API-Key'] = geminiKey
 
   const candidateUrls = getCandidateBackendUrls()
   let lastError: Error = new Error('Nenhum servidor de IA disponível no momento.')
@@ -82,12 +79,12 @@ export async function generateCVFromText(req: GenerateCVRequest): Promise<CVVers
       const errorDetail = errData.detail || `Erro no servidor (${response.status})`
       lastError = new Error(errorDetail)
 
-      // Se foi erro de autenticação ou pagamento (401 / 402), não adianta tentar outros backends com a mesma chave inválida
-      if (response.status === 401 || response.status === 402) {
+      // Se foi erro de autenticação/BYOK (401 / 402 / 403), não adianta tentar outros backends
+      if (response.status === 401 || response.status === 402 || response.status === 403) {
         throw lastError
       }
     } catch (netErr) {
-      if ((netErr as Error).message && ((netErr as Error).message.includes('401') || (netErr as Error).message.includes('402') || (netErr as Error).message.toLowerCase().includes('licença'))) {
+      if ((netErr as Error).message && ((netErr as Error).message.includes('401') || (netErr as Error).message.includes('402') || (netErr as Error).message.includes('403') || (netErr as Error).message.toLowerCase().includes('byok'))) {
         throw netErr
       }
       lastError = netErr as Error
@@ -246,23 +243,19 @@ export interface GenerateCoverLetterParams {
  * (fixes relative /api/* 404 on static production hosts).
  */
 export async function generateCoverLetterWithAI(params: GenerateCoverLetterParams): Promise<CoverLetter> {
-  const apiKey =
-    localStorage.getItem('ld_pro_license_key') ||
-    localStorage.getItem('am_user_license_key') ||
-    localStorage.getItem('am_license_key') ||
-    localStorage.getItem('ld_universal_api_key')
-  const geminiKey = localStorage.getItem('gemini_api_key')
+  const geminiKey =
+    localStorage.getItem('cv_byok_gemini_key') ||
+    localStorage.getItem('gemini_api_key')
 
-  if (!apiKey && !geminiKey) {
+  if (!geminiKey) {
     throw new Error(
-      'A adaptação de Carta com IA requer uma Chave de Licença Pro (Turso) ativada ou Chave Gemini própria (BYOK). Ative sua chave Pro para prosseguir.'
+      'A adaptação de Carta com IA opera exclusivamente em modo BYOK. Informe sua própria chave Google Gemini (X-Gemini-API-Key) para prosseguir.'
     )
   }
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...(apiKey ? { Authorization: `Bearer ${apiKey}`, 'X-License-Key': apiKey, 'X-API-Key': apiKey } : {}),
-    ...(geminiKey ? { 'X-Gemini-API-Key': geminiKey } : {}),
+    'X-Gemini-API-Key': geminiKey,
   }
 
   const candidateUrls = getCandidateBackendUrls()

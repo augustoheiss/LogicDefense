@@ -23,7 +23,9 @@ export const AtsInspectorDrawer: React.FC<AtsInspectorDrawerProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'keywords' | 'bullets' | 'structure' | 'export'>('keywords')
   const [copiedNotification, setCopiedNotification] = useState(false)
-  const [byokKey, setByokKey] = useState<string>(() => localStorage.getItem('cv_byok_gemini_key') || '')
+  const [byokKey, setByokKey] = useState<string>(
+    () => localStorage.getItem('cv_byok_gemini_key') || localStorage.getItem('gemini_api_key') || ''
+  )
   const [byokSaved, setByokSaved] = useState(false)
 
   // Cálculo reativo e instantâneo da auditoria (< 5ms)
@@ -36,9 +38,16 @@ export const AtsInspectorDrawer: React.FC<AtsInspectorDrawerProps> = ({
   // Cores de Score
   const scoreColor = report.overallScore >= 80 ? '#22c55e' : report.overallScore >= 60 ? '#eab308' : '#ef4444'
 
-  // Salvar BYOK
+  // Salvar BYOK (sincronizado entre cv_byok_gemini_key e gemini_api_key)
   const handleSaveByok = () => {
-    localStorage.setItem('cv_byok_gemini_key', byokKey.trim())
+    const clean = byokKey.trim()
+    if (clean) {
+      localStorage.setItem('cv_byok_gemini_key', clean)
+      localStorage.setItem('gemini_api_key', clean)
+    } else {
+      localStorage.removeItem('cv_byok_gemini_key')
+      localStorage.removeItem('gemini_api_key')
+    }
     setByokSaved(true)
     setTimeout(() => setByokSaved(false), 2500)
   }

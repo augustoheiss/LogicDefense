@@ -145,19 +145,25 @@ async def run_all():
         assert fonts_loaded > 0, f"Fontes WOFF2 locais não carregaram no shell /__cv_print (fonts_loaded={fonts_loaded})"
         print(f"  [PASS] SIT-V3-05: POST /api/v1/cv/pdf OK! engine={engine_used}, fonts_loaded={fonts_loaded}, ATS={ats_hdr}, bytes={len(res_v3_pdf.content)}, Tagged=True, Vector=True.")
 
-        # 6. Paid Pro license key without BYOK now calls server fallback (verified with mock so 0 tokens spent)
+        # 6. Strict BYOK-only guard: even a legacy Pro key without X-Gemini-API-Key MUST be blocked (403); BYOK passes with allow_server_fallback=False
         raw_pro, _ = create_license_key(email="pro@example.com", tier="pro", initial_tokens=1000000)
+        res_pro_blocked = await client.post(
+            "/api/v1/cv/tailor",
+            headers={"Authorization": f"Bearer {raw_pro}"},
+            json={"base_yaml": SAMPLE_CV_YAML, "job_description": "Staff Engineer Python Kubernetes"},
+        )
+        assert res_pro_blocked.status_code == 403, f"Esperado 403 sem BYOK, recebido {res_pro_blocked.status_code}"
         with patch("routers.cv_router.generate_single_archetype") as mock_gen:
             mock_gen.return_value = ("basics:\n  name: Ana Costa\n", 150)
-            res_pro = await client.post(
+            res_byok = await client.post(
                 "/api/v1/cv/tailor",
-                headers={"Authorization": f"Bearer {raw_pro}"},
+                headers={"X-Gemini-API-Key": "AIza" + "SySyntheticClientKeyForSIT"},
                 json={"base_yaml": SAMPLE_CV_YAML, "job_description": "Staff Engineer Python Kubernetes"},
             )
-            assert res_pro.status_code == 200, f"Pro key falhou: {res_pro.status_code} {res_pro.text}"
+            assert res_byok.status_code == 200, f"BYOK key falhou: {res_byok.status_code} {res_byok.text}"
             _, kwargs = mock_gen.call_args
-            assert kwargs.get("allow_server_fallback") is True, "allow_server_fallback não foi True para licença Pro!"
-        print("  [PASS] SIT-PRO-06: Licença Pro sem BYOK aciona allow_server_fallback=True e debita tokens.")
+            assert kwargs.get("allow_server_fallback") is False, "allow_server_fallback deve ser sempre False (BYOK-only)!"
+        print("  [PASS] SIT-BYOK-06: Pro sem BYOK bloqueado (403) e BYOK executa com allow_server_fallback=False.")
 
         # 7. Rate-limit test (429 Too Many Requests + Retry-After)
         cv_router._PDF_RATE_BUCKETS.clear()

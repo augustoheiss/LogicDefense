@@ -92,13 +92,6 @@ function CoinEngineShell() {
             >
               <Text style={styles.quickSubBtnText}>🧪 API & Turso</Text>
             </Pressable>
-            <Pressable
-              testID="coin-quick-chat"
-              style={styles.quickSubBtn}
-              onPress={() => router.push('/coin/chat' as any)}
-            >
-              <Text style={styles.quickSubBtnText}>💬 Consultor IA</Text>
-            </Pressable>
           </View>
         </View>
         <MultiEngineSwitcherBar activeRoute="coin" />
