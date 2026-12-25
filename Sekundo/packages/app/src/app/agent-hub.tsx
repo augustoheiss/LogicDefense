@@ -33,7 +33,7 @@ import {
   detectConnectorKeyKind,
   validateApiKey,
   getApiStorageItem,
-  setApiStorageItem,
+  setVolatileApiKey,
 } from '@coin/services/apiKeyService';
 import {
   getCoinByokGeminiKey,
@@ -195,7 +195,7 @@ export default function AgentHubScreen() {
     try {
       const res = await validateApiKey(clean);
       if (res.valid) {
-        await setApiStorageItem('coin_active_api_key', clean);
+        await setVolatileApiKey('coin_active_api_key', clean);
         setConnectorStatus(
           kind === 'openride_finance'
             ? 'Conectado à Carteira OpenRide (/api/v1/finance/* — formato sekundo_omni pronto).'

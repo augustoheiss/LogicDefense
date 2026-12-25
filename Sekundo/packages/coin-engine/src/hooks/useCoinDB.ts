@@ -63,6 +63,7 @@ import {
   generateNewApiKey,
   getApiStorageItem,
   setApiStorageItem,
+  setVolatileApiKey,
   removeApiStorageItem,
   emitCoinSyncRequested,
 } from '../services/apiKeyService';
@@ -636,7 +637,7 @@ function useCoinDBInternal(): CoinDBState {
         tableKey = await ensureApiKeyForTable(activeTableId);
       }
       if (!cancelled && tableKey && tableKey.startsWith('am_sheet_live_')) {
-        await setApiStorageItem('coin_active_api_key', tableKey);
+        await setVolatileApiKey('coin_active_api_key', tableKey);
         emitCoinSyncRequested({ tableId: activeTableId, apiKey: tableKey });
       }
     })();
@@ -1593,8 +1594,8 @@ function useCoinDBInternal(): CoinDBState {
       }
     }
     if (activeApiKey && !isRedactedPlaceholder) {
-      await setApiStorageItem(`coin_api_key_${effectiveTableId}`, activeApiKey);
-      await setApiStorageItem('coin_active_api_key', activeApiKey);
+      await setVolatileApiKey(`coin_api_key_${effectiveTableId}`, activeApiKey);
+      await setVolatileApiKey('coin_active_api_key', activeApiKey);
     }
     if (payload.lastEventSeq !== undefined) {
       await setApiStorageItem(`coin_last_seq_${effectiveTableId}`, String(payload.lastEventSeq));

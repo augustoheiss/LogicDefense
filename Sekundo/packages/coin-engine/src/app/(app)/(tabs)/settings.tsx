@@ -45,7 +45,7 @@ import { SyncAuditPanel, APIManagementTester, ExampleCSVGalleryModal, Searchable
 import { formatCurrencySmart } from '@coin/core/formatCurrency';
 import { validateMobileLicenseKey, getStoredLicenseKey } from '@coin/storage/authService';
 import { ensureApiKeyForTable, generateLocalApiKey, buildCSV, shareCSVText, shareJSONBackup, shareSynthesisDocument } from '@coin/services/exportService';
-import { validateApiKey, generateNewApiKey, formatTimeRemaining, revokeApiKey, getApiStorageItem, setApiStorageItem, removeApiStorageItem } from '@coin/services/apiKeyService';
+import { validateApiKey, generateNewApiKey, formatTimeRemaining, revokeApiKey, getApiStorageItem, setApiStorageItem, setVolatileApiKey, removeApiStorageItem } from '@coin/services/apiKeyService';
 import {
   generateManualAiAnalystSynthesis,
   type ManualSynthesisFormat,
@@ -1657,8 +1657,8 @@ BOAS PRÁTICAS DE AMBIENTE:
               setApiKey(newRes.apiKey);
               setKeyHint(newRes.keyHint);
               setExpiresAt(newRes.expiresAt || null);
-              await setApiStorageItem(`coin_api_key_${tableId}`, newRes.apiKey);
-              await setApiStorageItem('coin_active_api_key', newRes.apiKey);
+              await setVolatileApiKey(`coin_api_key_${tableId}`, newRes.apiKey);
+              await setVolatileApiKey('coin_active_api_key', newRes.apiKey);
               if (newRes.expiresAt) {
                 await setApiStorageItem(`coin_expires_at_${tableId}`, newRes.expiresAt);
               }
@@ -1713,8 +1713,8 @@ BOAS PRÁTICAS DE AMBIENTE:
                 setApiKey(res.apiKey);
                 setKeyHint(res.keyHint);
                 setExpiresAt(res.expiresAt || null);
-                await setApiStorageItem(`coin_api_key_${tableId}`, res.apiKey);
-                await setApiStorageItem('coin_active_api_key', res.apiKey);
+                await setVolatileApiKey(`coin_api_key_${tableId}`, res.apiKey);
+                await setVolatileApiKey('coin_active_api_key', res.apiKey);
                 if (res.expiresAt) {
                   await setApiStorageItem(`coin_expires_at_${tableId}`, res.expiresAt);
                 }
@@ -1825,8 +1825,8 @@ BOAS PRÁTICAS DE AMBIENTE:
       setCopied(false);
 
       await removeApiStorageItem(`coin_api_revoked_${tableId}`);
-      await setApiStorageItem(`coin_api_key_${tableId}`, newKey);
-      await setApiStorageItem('coin_active_api_key', newKey);
+      await setVolatileApiKey(`coin_api_key_${tableId}`, newKey);
+      await setVolatileApiKey('coin_active_api_key', newKey);
       if (newExp) {
         await setApiStorageItem(`coin_expires_at_${tableId}`, newExp);
       }

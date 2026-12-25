@@ -275,8 +275,13 @@ def init_db():
         logger.error(f"Failed to initialize License Database: {e}")
 
 def hash_key(key: str) -> str:
-    """Calculates SHA-256 hash of a license key or API key."""
-    return hashlib.sha256(key.strip().encode("utf-8")).hexdigest()
+    """Calculates an OWASP PBKDF2-HMAC-SHA256 digest of a license key or API key."""
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        key.strip().encode("utf-8"),
+        b"logicdefense-key-kdf-v1",
+        210_000,
+    ).hex()
 
 def seed_godmode_keys():
     """Seeds and updates God Mode / Admin license keys in DB on startup if configured."""
@@ -332,8 +337,13 @@ def seed_godmode_keys():
 init_db()
 
 def hash_key(key: str) -> str:
-    """Calculates SHA-256 hash of a license key or API key."""
-    return hashlib.sha256(key.strip().encode("utf-8")).hexdigest()
+    """Calculates an OWASP PBKDF2-HMAC-SHA256 digest of a license key or API key."""
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        key.strip().encode("utf-8"),
+        b"logicdefense-key-kdf-v1",
+        210_000,
+    ).hex()
 
 def create_license_key(email: str | None, tier: str = "pro", initial_tokens: int = 1_000_000, expires_at: str | None = None, stripe_customer_id: str | None = None) -> tuple[str, str]:
     """Generates a new secure license key, saves to DB, and returns (raw_key, key_hash)."""

@@ -33,15 +33,18 @@ export async function getApiStorageItem(key: string): Promise<string | null> {
   }
 }
 
+export async function setVolatileApiKey(key: string, value: string): Promise<void> {
+  _volatileApiKeyMemory.set(key, value);
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {}
+  }
+}
+
 export async function setApiStorageItem(key: string, value: string): Promise<void> {
   if (isSensitiveApiKeySlot(key)) {
-    _volatileApiKeyMemory.set(key, value);
-    // Evict any legacy plaintext entry from persistent browser storage
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        window.localStorage.removeItem(key);
-      } catch {}
-    }
+    await setVolatileApiKey(key, value);
     return;
   }
   if (typeof window !== 'undefined' && window.localStorage) {
@@ -261,8 +264,8 @@ export async function generateNewApiKey(
     const rawKey = data.api_key || data.apiKey;
     if (rawKey) {
       await removeApiStorageItem(`coin_api_revoked_${tableId}`);
-      await setApiStorageItem(`coin_api_key_${tableId}`, rawKey);
-      await setApiStorageItem('coin_active_api_key', rawKey);
+      await setVolatileApiKey(`coin_api_key_${tableId}`, rawKey);
+      await setVolatileApiKey('coin_active_api_key', rawKey);
       return {
         apiKey: rawKey,
         keyHint: data.key_hint || data.keyHint || `...${rawKey.slice(-4)}`,

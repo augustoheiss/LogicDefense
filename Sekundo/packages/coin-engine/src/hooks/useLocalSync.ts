@@ -14,6 +14,7 @@ import { DEFAULT_PUBLIC_API_URL } from '../config/publicApiConfig';
 import {
   getApiStorageItem,
   setApiStorageItem,
+  setVolatileApiKey,
   subscribeCoinSyncRequested,
 } from '../services/apiKeyService';
 
@@ -67,7 +68,7 @@ export function useLocalSync() {
     apiKeyRef.current = key;
     setApiKeyState(key);
     if (targetId) {
-      setApiStorageItem(`coin_api_key_${targetId}`, key).catch(() => {});
+      setVolatileApiKey(`coin_api_key_${targetId}`, key).catch(() => {});
     }
   }, [tableId]);
 
