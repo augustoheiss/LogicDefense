@@ -1,10 +1,10 @@
 /**
- * Root Layout — Sekundo
+ * Root Layout — Sekundo v3
  *
- * Configures the top-level Expo Router Stack, dark theme styling,
- * status bar, and splash screen lifecycle.
- *
- * Sekundo is 100% Local-First and serverless (no database/auth context wrapping required).
+ * Wraps the entire Expo Router Stack with:
+ * - `SekundoThemeProvider` (3 global themes: Claro Editorial, Escuro Studio, Alto Contraste Campo)
+ * - Global `CommandPaletteModal` (`Ctrl+K` / `⌘K` across ALL 22 Sekundo routes)
+ * - Dynamic Web `document.title` and `RootErrorBoundary`
  */
 
 import React, { useEffect } from 'react';
@@ -14,8 +14,9 @@ import { Platform, View, Text, Pressable, StyleSheet } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import * as NavigationBar from 'expo-navigation-bar';
 import { CosmicBackground } from '../components/ui/CosmicBackground';
+import { SekundoThemeProvider, useSekundoTheme } from '../theme/ThemeContext';
+import { CommandPaletteModal } from '../components/ui/CommandPaletteModal';
 
-// Prevent auto-hiding splash screen initially on native
 if (Platform.OS !== 'web') {
   SplashScreen.preventAutoHideAsync().catch(() => {});
 }
@@ -54,14 +55,15 @@ class RootErrorBoundary extends React.Component<
   }
 }
 
-export default function RootLayout() {
+function SekundoShellContent() {
   const pathname = usePathname();
+  const { theme } = useSekundoTheme();
 
-  // UX-08: Set dynamic document.title on Web per active route
   useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
       const routeTitles: Record<string, string> = {
-        '/': 'Sekundo — Painel Operacional Local-First',
+        '/': 'Sekundo — Workspace Soberano & Agentes',
+        '/agent-hub': 'Sekundo — Agent Hub · A2A v1.0 & Passaporte did:key',
         '/schedule-hub': 'Sekundo — Programação, Escala & WhatsApp',
         '/territory-checklist': 'Sekundo — Prancheta de Territórios',
         '/territory-map': 'Sekundo — Mapa de Territórios CAD 2D',
@@ -71,19 +73,19 @@ export default function RootLayout() {
         '/hoje': 'Sekundo — Cockpit Hoje',
         '/csv-import': 'Sekundo — Central Omni-CSV',
         '/create-event': 'Sekundo — Novo Evento Multi-Engine',
+        '/p2p-sync': 'Sekundo — Sincronização P2P WebRTC',
       };
       const cleanPath = (pathname || '/').replace(/\/+$/, '') || '/';
       if (cleanPath.startsWith('/s/')) {
         document.title = 'Sekundo — Escopo Compartilhado';
       } else if (cleanPath.startsWith('/coin')) {
-        document.title = 'Sekundo — Assistente Moeda';
+        document.title = 'Sekundo — Finanças (Coin-Engine)';
       } else {
-        document.title = routeTitles[cleanPath] || 'Sekundo — Painel Operacional';
+        document.title = routeTitles[cleanPath] || 'Sekundo — Workspace Soberano';
       }
     }
   }, [pathname]);
 
-  // Hide splash screen on mount on native (with safety fallback timer)
   useEffect(() => {
     if (Platform.OS !== 'web') {
       SplashScreen.hideAsync().catch(() => {});
@@ -94,7 +96,6 @@ export default function RootLayout() {
     }
   }, []);
 
-  // Configure Android system navigation bar for fullscreen immersive feel
   useEffect(() => {
     if (Platform.OS === 'android') {
       Promise.resolve(NavigationBar.setVisibilityAsync('hidden')).catch(() => {});
@@ -106,19 +107,28 @@ export default function RootLayout() {
   }, []);
 
   return (
+    <View style={[styles.rootWrapper, { backgroundColor: theme.colors.canvas }]}>
+      <StatusBar style={theme.isDark ? 'light' : 'dark'} />
+      {theme.isDark && <CosmicBackground />}
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: 'transparent' },
+        }}
+      >
+        <Stack.Screen name="index" />
+      </Stack>
+      <CommandPaletteModal />
+    </View>
+  );
+}
+
+export default function RootLayout() {
+  return (
     <RootErrorBoundary>
-      <View style={styles.rootWrapper}>
-        <StatusBar style="light" />
-        <CosmicBackground />
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: 'transparent' }, // Allows CosmicBackground to shine through!
-          }}
-        >
-          <Stack.Screen name="index" />
-        </Stack>
-      </View>
+      <SekundoThemeProvider>
+        <SekundoShellContent />
+      </SekundoThemeProvider>
     </RootErrorBoundary>
   );
 }
@@ -131,17 +141,16 @@ const styles = StyleSheet.create({
     height: Platform.OS === 'web' ? ('100dvh' as any) : '100%',
     maxHeight: Platform.OS === 'web' ? ('100dvh' as any) : '100%',
     overflow: 'hidden',
-    backgroundColor: '#0C0E15',
   },
   errorContainer: {
     flex: 1,
-    backgroundColor: '#07090E',
+    backgroundColor: '#0D1117',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
   },
   errorTitle: {
-    color: '#FFB800',
+    color: '#3B82F6',
     fontSize: 18,
     fontWeight: '700',
     marginBottom: 8,
@@ -153,13 +162,13 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   retryButton: {
-    backgroundColor: '#FFB800',
+    backgroundColor: '#1D4ED8',
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 8,
   },
   retryButtonText: {
-    color: '#07090E',
+    color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 14,
   },

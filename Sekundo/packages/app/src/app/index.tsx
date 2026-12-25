@@ -1,10 +1,12 @@
 /**
- * Landing Dashboard — Sekundo (AutoCAD Icon-Only Command Station)
+ * Sekundo v3 — Workspace Hub (Editorial Precision Studio)
  *
- * Fixed 100dvh Zero-Roll-Down viewport:
- * - Icon-only command buttons (`Click-to-Reveal`) for all Hubs, Engines, Privilege Matrix,
- *   and Unified Master CSV ("CSV Geral" saved state + sample)
- * - Zero clipped controls on Mobile (`390x844`) and Desktop (`1280x720`)
+ * Inspired by Microsoft 365, Google Workspace, Adobe Creative Cloud, and Linear:
+ * - Persistent vector SVG App Rail (desktop) + compact utility bar (mobile)
+ * - Global 3-theme selector (Claro Editorial · Escuro Studio · Alto Contraste Campo)
+ * - Instant Command Palette (`Ctrl+K` / `⌘K`)
+ * - Dedicated Agent-Native strip (Passaporte did:key · A2A v1.0 · @heisslab/sekundo-mcp · OpenRide Bridge)
+ * - Zero emoji chrome, zero horizontal overflow, hydration-safe SSR (`isHydrated` guard)
  */
 
 import React, { useEffect, useState } from 'react';
@@ -23,7 +25,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useLocalEvent } from '../hooks/useLocalEvent';
 import {
-  engineRegistry,
   getActiveEngines,
   DEFAULT_PRIVILEGE_MATRIX_PARTICIPANTS,
   generateOmniMasterSampleCsv,
@@ -38,37 +39,39 @@ import {
   savePrivilegeParticipants,
   exportFullSiteOmniCsvFromStorage,
 } from '../storage/omniStorageBridge';
+import { useSekundoTheme } from '../theme/ThemeContext';
+import { SekundoIcon, type SekundoIconName } from '../components/ui/SekundoIcons';
+import type { SekundoThemeMode } from '../theme/tokens';
+
+interface WorkspaceDomainCard {
+  id: string;
+  title: string;
+  description: string;
+  route: string;
+  secondaryLabel?: string;
+  secondaryRoute?: string;
+  icon: SekundoIconName;
+  accentTone: 'accent' | 'emerald' | 'amber' | 'violet';
+  meta: string;
+}
 
 export default function Dashboard() {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const isLargeScreen = width >= 768;
+  const { theme, mode, setMode, openCommandPalette } = useSekundoTheme();
+  const { colors } = theme;
 
+  const [isHydrated, setIsHydrated] = useState(false);
   const { events, loading, deleteEventState } = useLocalEvent();
-  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
-  const [showInspector, setShowInspector] = useState<boolean>(false);
-  const [selectedToolInfo, setSelectedToolInfo] = useState<{
-    code: string;
-    title: string;
-    desc: string;
-    route?: string;
-    badge: string;
-  }>({
-    code: 'CAD-01',
-    title: '📅 Programação & WhatsApp',
-    desc: 'Compromissos, Grupos 1–3, WhatsApp, Territórios, CSV Geral e PDF.',
-    route: '/schedule-hub',
-    badge: 'HUB',
-  });
-
   const [participants, setParticipants] = useState<ParticipantProfile[]>(
     DEFAULT_PRIVILEGE_MATRIX_PARTICIPANTS
   );
   const [privilegeModalOpen, setPrivilegeModalOpen] = useState(false);
-  const [simpleMode, setSimpleMode] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
+    setIsHydrated(true);
     if (typeof window !== 'undefined' && window.location?.hash?.startsWith('#/view')) {
       const tok = extractTokenFromURL(window.location.href) || '';
       const rm = extractRoomFromURL(window.location.href) || '';
@@ -93,16 +96,16 @@ export default function Dashboard() {
   const handleSaveParticipants = async (next: ParticipantProfile[]) => {
     setParticipants(next);
     await savePrivilegeParticipants(next);
-    showToast(`🛡️ ${next.length} usuários salvos.`);
+    showToast(`${next.length} perfis salvos na matriz de privilégios.`);
   };
 
   const handleDownloadOmniCsvGeral = async () => {
     try {
       const csv = await exportFullSiteOmniCsvFromStorage({ participants });
       await deliverFile(csv, 'sekundo_omni_geral.csv', 'text/csv;charset=utf-8');
-      showToast('🌐 CSV Geral (Estado Salvo no Site) exportado!');
+      showToast('Backup Omni-CSV integral exportado.');
     } catch (e: any) {
-      showToast(`Erro: ${e?.message ?? e}`);
+      showToast(`Erro ao exportar: ${e?.message ?? e}`);
     }
   };
 
@@ -110,758 +113,565 @@ export default function Dashboard() {
     try {
       const csv = generateOmniMasterSampleCsv();
       await deliverFile(csv, 'sekundo_omni_exemplo.csv', 'text/csv;charset=utf-8');
-      showToast('🧪 CSV Geral de Exemplo baixado!');
+      showToast('Arquivo modelo Omni-CSV baixado.');
     } catch (e: any) {
-      showToast(`Erro: ${e?.message ?? e}`);
+      showToast(`Erro ao gerar modelo: ${e?.message ?? e}`);
     }
   };
 
-  if (loading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#FFB800" />
-      </View>
-    );
-  }
+  const isDesktop = isHydrated && width >= 960;
+  const isTablet = isHydrated && width >= 640 && width < 960;
 
-  const explicitSelectedEvent = selectedEventId
-    ? events.find((e) => e.config.id === selectedEventId) || null
-    : null;
-  const activeSelectedEvent = explicitSelectedEvent || events[0] || null;
   const territoryEvents = events.filter((e) =>
     getActiveEngines(e.config).includes('territory_logistics')
   );
-  const userTerritoryEvents = territoryEvents.filter(
-    (e) => e.config.id !== 'seed-territorios-padrao'
-  );
   const activeTerritoryEvent =
-    explicitSelectedEvent &&
-    getActiveEngines(explicitSelectedEvent.config).includes('territory_logistics')
-      ? explicitSelectedEvent
-      : userTerritoryEvents[userTerritoryEvents.length - 1] ||
-        territoryEvents[territoryEvents.length - 1] ||
-        activeSelectedEvent;
+    territoryEvents.find((e) => e.config.id !== 'seed-territorios-padrao') ||
+    territoryEvents[0] ||
+    events[0] ||
+    null;
 
-  const webTitle = (title: string) => (Platform.OS === 'web' ? ({ title } as any) : {});
+  const territoryRoute = activeTerritoryEvent
+    ? `/territory-checklist?id=${encodeURIComponent(activeTerritoryEvent.config.id)}`
+    : '/territory-checklist';
+  const mapRoute = activeTerritoryEvent
+    ? `/territory-map?id=${encodeURIComponent(activeTerritoryEvent.config.id)}`
+    : '/territory-map';
+
+  const railItems: Array<{ label: string; route: string; icon: SekundoIconName; active?: boolean }> = [
+    { label: 'Início', route: '/', icon: 'home', active: true },
+    { label: 'Hoje & Rituais', route: '/hoje', icon: 'sparkles' },
+    { label: 'Finanças', route: '/coin', icon: 'wallet' },
+    { label: 'Territórios', route: territoryRoute, icon: 'checklist' },
+    { label: 'Mapa CAD 2D', route: mapRoute, icon: 'map' },
+    { label: 'Escalas & Agenda', route: '/schedule-hub', icon: 'calendar' },
+    { label: 'Estúdio PDF', route: '/studio', icon: 'studio' },
+    { label: 'Agent Hub (A2A)', route: '/agent-hub', icon: 'bot' },
+  ];
+
+  const domainCards: WorkspaceDomainCard[] = [
+    {
+      id: 'finance',
+      title: 'Finanças & Coin-Engine',
+      description: 'Planilha soberana com DRE determinística, modo privacidade, OpenAPI 3.1 e ponte direta com a carteira OpenRide.',
+      route: '/coin',
+      secondaryLabel: 'Console API',
+      secondaryRoute: '/coin/api-test',
+      icon: 'wallet',
+      accentTone: 'emerald',
+      meta: 'Local-First · sekundo_omni',
+    },
+    {
+      id: 'territories',
+      title: 'Territórios & Mapa CAD 2D',
+      description: 'Prancheta tática de campo, polígonos GIS (GeoJSON, KML, XLSX), simbologia dinâmica e rotas otimizadas.',
+      route: territoryRoute,
+      secondaryLabel: 'Abrir Mapa CAD',
+      secondaryRoute: mapRoute,
+      icon: 'map',
+      accentTone: 'amber',
+      meta: 'WebGIS · Offline Tiles',
+    },
+    {
+      id: 'schedules',
+      title: 'Programação & Escalas',
+      description: 'Matriz de 26 privilégios com rotação justa, anti-conflito, trocas auditadas e saída para WhatsApp e calendário ICS.',
+      route: '/schedule-hub',
+      secondaryLabel: 'Privilégios',
+      icon: 'calendar',
+      accentTone: 'accent',
+      meta: `${participants.length} perfis`,
+    },
+    {
+      id: 'studio',
+      title: 'Estúdio Documental SDOC',
+      description: 'Editor bidirecional YAML em milímetros, preenchimento AcroForm 4-Up e geração de PDF vetorial sem servidor.',
+      route: '/studio',
+      secondaryLabel: 'Formulários 1-Click',
+      secondaryRoute: '/pdf-forms',
+      icon: 'studio',
+      accentTone: 'violet',
+      meta: 'YAML ⇄ SVG ⇄ PDF',
+    },
+    {
+      id: 'hoje',
+      title: 'Cockpit Hoje & Rituais HITL',
+      description: 'Compõe pranchetas declarativas (sekundo.app.yaml) e executa rituais sob confirmação humana explícita.',
+      route: '/hoje',
+      secondaryLabel: 'Importar CSV/GIS',
+      secondaryRoute: '/csv-import',
+      icon: 'sparkles',
+      accentTone: 'accent',
+      meta: '10 Leis Universais',
+    },
+    {
+      id: 'agents',
+      title: 'Agent Hub · A2A v1.0 & MCP',
+      description: 'Passaporte Pessoal did:key (compatível com OpenRide), servidor MCP de 14 tools, caixa de propostas HITL e BYOK em RAM.',
+      route: '/agent-hub',
+      secondaryLabel: 'Compartilhar E2EE',
+      secondaryRoute: '/share',
+      icon: 'bot',
+      accentTone: 'violet',
+      meta: 'A2A v1.0 · Zero-PII',
+    },
+  ];
+
+  const tonePalette = (tone: WorkspaceDomainCard['accentTone']) => {
+    if (tone === 'emerald') return { fg: colors.emerald, bg: colors.emeraldSoft };
+    if (tone === 'amber') return { fg: colors.amber, bg: colors.amberSoft };
+    if (tone === 'violet') return { fg: colors.violet, bg: colors.violetSoft };
+    return { fg: colors.accent, bg: colors.accentSoft };
+  };
+
+  const themeOptions: Array<{ id: SekundoThemeMode; label: string; icon: SekundoIconName }> = [
+    { id: 'light', label: 'Claro', icon: 'sun' },
+    { id: 'dark', label: 'Escuro', icon: 'moon' },
+    { id: 'field', label: 'Campo', icon: 'contrast' },
+  ];
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Top Icon-Only AutoCAD Command Ribbon */}
-      <View style={styles.topRibbon}>
-        <View style={styles.brandRow}>
-          <Image
-            source={require('../../assets/images/app-icon.png')}
-            style={styles.brandIcon}
-          />
-          <Text
-            style={styles.logo}
-            accessibilityRole="header"
-            {...(Platform.OS === 'web' ? ({ 'aria-level': 1 } as any) : {})}
+    <SafeAreaView style={[styles.safeRoot, { backgroundColor: colors.canvas }]}>
+      <View style={styles.shellRow}>
+        {/* Left Navigation Rail (Desktop & Tablet — Google Workspace / Office / Linear) */}
+        {(isDesktop || isTablet) && (
+          <View
+            style={[
+              styles.appRail,
+              {
+                width: isDesktop ? 228 : 72,
+                backgroundColor: colors.rail,
+                borderRightColor: colors.border,
+              },
+            ]}
           >
-            Sekundo
-          </Text>
-          <Pressable
-            testID="home-toggle-simple-mode-btn"
-            accessibilityRole="button"
-            accessibilityLabel={simpleMode ? 'Alternar para Modo Avançado CAD' : 'Alternar para Modo Simples'}
-            onPress={() => setSimpleMode((prev) => !prev)}
-            style={styles.cadModePill}
-          >
-            <Text style={styles.cadModePillText}>{simpleMode ? 'SIMPLES' : 'CAD'}</Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.topRibbonActions}>
-          <Pressable
-            testID="home-open-coin-engine-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Assistente Moeda (Engine Financeira)"
-            {...webTitle('Abrir Assistente Moeda — Engine Financeira & Setorial')}
-            onPress={() => router.push('/coin' as any)}
-            style={[styles.iconRibbonBtn, styles.ribbonBtnEmerald]}
-          >
-            <Text style={styles.iconRibbonGlyph}>🪙</Text>
-          </Pressable>
-
-          <Pressable
-            testID="home-open-privileges-btn"
-            accessibilityRole="button"
-            accessibilityLabel={`Privilégios (${participants.length})`}
-            {...webTitle(`Matriz de Privilégios (${participants.length} usuários)`)}
-            onPress={() => setPrivilegeModalOpen(true)}
-            style={[styles.iconRibbonBtn, styles.ribbonBtnPurple]}
-          >
-            <Text style={styles.iconRibbonGlyph}>🛡️</Text>
-            <View style={styles.miniBadge}>
-              <Text style={styles.miniBadgeText}>{participants.length}</Text>
+            <View style={[styles.railBrand, { borderBottomColor: colors.border }]}>
+              <Image
+                source={require('../../assets/images/app-icon.png')}
+                style={styles.brandMark}
+              />
+              {isDesktop && (
+                <View>
+                  <Text style={[styles.brandName, { color: colors.inkPrimary }]}>Sekundo</Text>
+                  <Text style={[styles.brandVersion, { color: colors.inkMuted }]}>Sovereign v3</Text>
+                </View>
+              )}
             </View>
-          </Pressable>
 
-          <Pressable
-            testID="home-download-omni-csv-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Baixar CSV Geral"
-            {...webTitle('Baixar CSV Geral (Inclui tudo salvo no site)')}
-            onPress={handleDownloadOmniCsvGeral}
-            style={[styles.iconRibbonBtn, styles.ribbonBtnGold]}
-          >
-            <Text style={styles.iconRibbonGlyph}>🌐</Text>
-          </Pressable>
+            <ScrollView style={styles.railNav} contentContainerStyle={{ gap: 4 }}>
+              {railItems.map((item) => (
+                <Pressable
+                  key={item.label}
+                  onPress={() => router.push(item.route as any)}
+                  accessibilityLabel={item.label}
+                  style={[
+                    styles.railBtn,
+                    {
+                      backgroundColor: item.active ? colors.accentSoft : 'transparent',
+                      justifyContent: isDesktop ? 'flex-start' : 'center',
+                    },
+                  ]}
+                >
+                  <SekundoIcon
+                    name={item.icon}
+                    size={17}
+                    color={item.active ? colors.accent : colors.inkSecondary}
+                  />
+                  {isDesktop && (
+                    <Text
+                      style={[
+                        styles.railBtnText,
+                        {
+                          color: item.active ? colors.accent : colors.inkSecondary,
+                          fontWeight: item.active ? '700' : '500',
+                        },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {item.label}
+                    </Text>
+                  )}
+                </Pressable>
+              ))}
+            </ScrollView>
 
-          <Pressable
-            testID="home-download-sample-csv-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Baixar CSV Geral de Exemplo"
-            {...webTitle('Baixar CSV Geral de Exemplo')}
-            onPress={handleDownloadSampleOmniCsv}
-            style={styles.iconRibbonBtn}
-          >
-            <Text style={styles.iconRibbonGlyph}>🧪</Text>
-          </Pressable>
-
-          <Pressable
-            testID="home-import-omni-csv-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Importar CSV, XLSX, KML, GeoJSON ou JSON"
-            {...webTitle('Importar / Exportar (.CSV, .XLSX, .KML, .GeoJSON, .JSON)')}
-            onPress={() => router.push('/csv-import')}
-            style={[styles.iconRibbonBtn, styles.ribbonBtnEmerald]}
-          >
-            <Text style={styles.iconRibbonGlyph}>📥</Text>
-          </Pressable>
-
-          <Pressable
-            testID="home-create-event-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Novo Evento Multi-Engine"
-            {...webTitle('Criar Novo Evento Multi-Engine')}
-            onPress={() => router.push('/create-event')}
-            style={styles.iconRibbonBtn}
-          >
-            <Text style={styles.iconRibbonGlyph}>➕</Text>
-          </Pressable>
-
-          <Pressable
-            testID="home-toggle-info-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Informações do Módulo"
-            {...webTitle('Mostrar/Ocultar Detalhes do Módulo')}
-            onPress={() => setShowInspector((prev) => !prev)}
-            style={[styles.iconRibbonBtn, showInspector && styles.ribbonBtnActive]}
-          >
-            <Text style={styles.iconRibbonGlyph}>ℹ️</Text>
-          </Pressable>
-        </View>
-      </View>
-
-      {statusToast && (
-        <View style={styles.toastBanner}>
-          <Text style={styles.toastBannerText}>{statusToast}</Text>
-        </View>
-      )}
-
-      {simpleMode && (
-        <View
-          testID="home-simple-mode-bar"
-          style={{
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            gap: 8,
-            paddingHorizontal: 14,
-            paddingVertical: 8,
-            backgroundColor: '#0F172A',
-            borderBottomWidth: 1,
-            borderBottomColor: '#1E293B',
-          }}
-        >
-          <Pressable
-            testID="simple-card-schedule"
-            onPress={() => router.push('/schedule-hub' as any)}
-            style={{
-              flex: 1,
-              minWidth: 110,
-              minHeight: 48,
-              borderRadius: 10,
-              backgroundColor: 'rgba(56, 189, 248, 0.14)',
-              borderWidth: 1,
-              borderColor: '#38BDF8',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: 8,
-            }}
-          >
-            <Text style={{ color: '#E0F2FE', fontWeight: '800', fontSize: 13 }}>📅 Escala</Text>
-          </Pressable>
-          <Pressable
-            testID="simple-card-territories"
-            onPress={() =>
-              router.push(
-                activeTerritoryEvent
-                  ? (`/territory-checklist?id=${encodeURIComponent(activeTerritoryEvent.config.id)}` as any)
-                  : ('/territory-checklist' as any)
-              )
-            }
-            style={{
-              flex: 1,
-              minWidth: 110,
-              minHeight: 48,
-              borderRadius: 10,
-              backgroundColor: 'rgba(16, 185, 129, 0.14)',
-              borderWidth: 1,
-              borderColor: '#10B981',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: 8,
-            }}
-          >
-            <Text style={{ color: '#D1FAE5', fontWeight: '800', fontSize: 13 }}>🗺️ Territórios</Text>
-          </Pressable>
-          <Pressable
-            testID="simple-card-share"
-            onPress={() =>
-              router.push(
-                activeSelectedEvent
-                  ? (`/share?id=${encodeURIComponent(activeSelectedEvent.config.id)}` as any)
-                  : ('/schedule-hub' as any)
-              )
-            }
-            style={{
-              flex: 1,
-              minWidth: 110,
-              minHeight: 48,
-              borderRadius: 10,
-              backgroundColor: 'rgba(245, 158, 11, 0.14)',
-              borderWidth: 1,
-              borderColor: '#F59E0B',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: 8,
-            }}
-          >
-            <Text style={{ color: '#FEF3C7', fontWeight: '800', fontSize: 13 }}>🔗 Compartilhar</Text>
-          </Pressable>
-        </View>
-      )}
-
-      {/* Main Fixed Viewport Split Workspace */}
-      <View style={[styles.mainLayout, isLargeScreen && styles.rowLayout]}>
-        {/* Left Dock: Icon-Centric Quick Actions Matrix */}
-        <View style={[styles.column, isLargeScreen && styles.leftColumn]}>
-          <View style={styles.dockHeader}>
-            <Text style={styles.sectionTitle}>⚡ Módulos</Text>
-            <Text style={styles.dockMeta}>9</Text>
-          </View>
-
-          <View style={styles.commandGrid}>
-            <Pressable
-              testID="quick-action-territories"
-              accessibilityRole="button"
-              accessibilityLabel="Territórios"
-              {...webTitle('Checklist & Gestão de Territórios')}
-              onPress={() => {
-                setSelectedToolInfo({
-                  code: 'TERR',
-                  title: '📋 Territórios & Campo',
-                  desc: 'Checklist de Territórios, Transferência de Endereços, WhatsApp e Exportação CSV.',
-                  route: '/territory-checklist',
-                  badge: 'TERRITÓRIOS',
-                });
-                router.push(
-                  activeTerritoryEvent
-                    ? (`/territory-checklist?id=${encodeURIComponent(activeTerritoryEvent.config.id)}` as any)
-                    : ('/territory-checklist' as any)
-                );
-              }}
-              style={({ pressed }) => [
-                styles.actionButton,
-                { borderColor: '#10B981', backgroundColor: 'rgba(16, 185, 129, 0.12)' },
-                pressed && styles.buttonPressed,
-              ]}
-            >
-              <Text style={styles.actionBigIcon}>📋</Text>
-              <Text style={[styles.actionShortLabel, { color: '#34D399' }]} numberOfLines={1}>
-                Territórios
-              </Text>
-            </Pressable>
-
-            <Pressable
-              testID="quick-action-territory-map"
-              accessibilityRole="button"
-              accessibilityLabel="Mapa de Territórios"
-              {...webTitle('Mapa CAD 2D de Territórios e Rotas GPS')}
-              onPress={() => {
-                setSelectedToolInfo({
-                  code: 'MAPA',
-                  title: '🗺️ Mapa CAD 2D & Rotas GPS',
-                  desc: 'Polígonos de Quadra, Pins, Rotas Google Maps e Transferência de Endereços.',
-                  route: '/territory-map',
-                  badge: 'MAPA CAD',
-                });
-                router.push(
-                  activeTerritoryEvent
-                    ? (`/territory-map?id=${encodeURIComponent(activeTerritoryEvent.config.id)}` as any)
-                    : ('/territory-map' as any)
-                );
-              }}
-              style={({ pressed }) => [
-                styles.actionButton,
-                { borderColor: '#38BDF8', backgroundColor: 'rgba(56, 189, 248, 0.12)' },
-                pressed && styles.buttonPressed,
-              ]}
-            >
-              <Text style={styles.actionBigIcon}>🗺️</Text>
-              <Text style={[styles.actionShortLabel, { color: '#38BDF8' }]} numberOfLines={1}>
-                Mapa CAD
-              </Text>
-            </Pressable>
-
-            <Pressable
-              testID="quick-action-create-event"
-              accessibilityRole="button"
-              accessibilityLabel="Create New Event"
-              {...webTitle('Criar Novo Evento (9 Engines)')}
-              onPress={() => {
-                setSelectedToolInfo({
-                  code: 'E01-09',
-                  title: '➕ Novo Evento Multi-Engine',
-                  desc: 'Cria evento com qualquer uma das 9 Engines e Auto-Designação.',
-                  route: '/create-event',
-                  badge: '9 ENGINES',
-                });
-                router.push('/create-event');
-              }}
-              style={({ pressed }) => [styles.actionButton, pressed && styles.buttonPressed]}
-            >
-              <Text style={styles.actionBigIcon}>➕</Text>
-              <Text style={styles.actionShortLabel} numberOfLines={1}>
-                Novo
-              </Text>
-            </Pressable>
-
-            <Pressable
-              testID="quick-action-csv-import"
-              accessibilityRole="button"
-              accessibilityLabel="Importar ou Exportar Multi-Formato"
-              {...webTitle('Importar / Exportar (.CSV, .XLSX, .KML, .GeoJSON, .ZIP)')}
-              onPress={() => {
-                setSelectedToolInfo({
-                  code: 'CSV',
-                  title: '📥 Central Multi-Formato (.CSV / .XLSX / .KML / .GeoJSON)',
-                  desc: 'Importa e exporta múltiplas Engines e polígonos numerados (.csv, .xlsx, .kml, .geojson, .zip).',
-                  route: '/csv-import',
-                  badge: 'MULTI-IO',
-                });
-                router.push('/csv-import');
-              }}
-              style={({ pressed }) => [
-                styles.actionButton,
-                { borderColor: '#10B981' },
-                pressed && styles.buttonPressed,
-              ]}
-            >
-              <Text style={styles.actionBigIcon}>📥</Text>
-              <Text style={[styles.actionShortLabel, { color: '#34D399' }]} numberOfLines={1}>
-                CSV & GIS
-              </Text>
-            </Pressable>
-
-            <Pressable
-              testID="quick-action-schedule-hub"
-              accessibilityRole="button"
-              accessibilityLabel="Programação & WhatsApp"
-              {...webTitle('Engine de Programação, WhatsApp & Territórios')}
-              onPress={() => {
-                setSelectedToolInfo({
-                  code: 'HUB',
-                  title: '📅 Programação & WhatsApp',
-                  desc: 'Designações, Grupos 1–3, WhatsApp, Territórios, CSV e PDF.',
-                  route: '/schedule-hub',
-                  badge: 'ZAP + CSV',
-                });
-                router.push('/schedule-hub' as any);
-              }}
-              style={({ pressed }) => [
-                styles.actionButton,
-                { borderColor: '#38BDF8', backgroundColor: 'rgba(56, 189, 248, 0.08)' },
-                pressed && styles.buttonPressed,
-              ]}
-            >
-              <Text style={styles.actionBigIcon}>📅</Text>
-              <Text style={[styles.actionShortLabel, { color: '#38BDF8' }]} numberOfLines={1}>
-                Agenda
-              </Text>
-            </Pressable>
-
-            <Pressable
-              testID="quick-action-studio"
-              accessibilityRole="button"
-              accessibilityLabel="Estúdio Documental YAML PDF"
-              {...webTitle('Estúdio Documental YAML ⇄ PDF')}
-              onPress={() => {
-                setSelectedToolInfo({
-                  code: 'SDOC',
-                  title: '🖋️ Estúdio YAML ⇄ PDF',
-                  desc: 'Canvas em mm, Fichas 4-Up e Registro Multi-Ciclo.',
-                  route: '/studio',
-                  badge: 'PDF MM',
-                });
-                router.push('/studio' as any);
-              }}
-              style={({ pressed }) => [
-                styles.actionButton,
-                { borderColor: '#3B82F6', backgroundColor: 'rgba(59, 130, 246, 0.08)' },
-                pressed && styles.buttonPressed,
-              ]}
-            >
-              <Text style={styles.actionBigIcon}>🖋️</Text>
-              <Text style={[styles.actionShortLabel, { color: '#60A5FA' }]} numberOfLines={1}>
-                Estúdio
-              </Text>
-            </Pressable>
-
-            <Pressable
-              testID="quick-action-hoje"
-              accessibilityRole="button"
-              accessibilityLabel="Cockpit Hoje"
-              {...webTitle('Cockpit Hoje & Rituais')}
-              onPress={() => {
-                setSelectedToolInfo({
-                  code: 'HOJE',
-                  title: '☀️ Cockpit Hoje',
-                  desc: 'Compromissos do dia, Rituais e sekundo.app.yaml.',
-                  route: '/hoje',
-                  badge: 'HOJE',
-                });
-                router.push('/hoje' as any);
-              }}
-              style={({ pressed }) => [
-                styles.actionButton,
-                { borderColor: '#F59E0B', backgroundColor: 'rgba(245, 158, 11, 0.08)' },
-                pressed && styles.buttonPressed,
-              ]}
-            >
-              <Text style={styles.actionBigIcon}>☀️</Text>
-              <Text style={[styles.actionShortLabel, { color: '#FBBF24' }]} numberOfLines={1}>
-                Hoje
-              </Text>
-            </Pressable>
-
-            <Pressable
-              testID="quick-action-privileges"
-              accessibilityRole="button"
-              accessibilityLabel="Matriz de Privilégios"
-              {...webTitle('Matriz de Privilégios Dinâmica & Auto-Designação')}
-              onPress={() => {
-                setSelectedToolInfo({
-                  code: 'PRIV',
-                  title: '🛡️ Matriz de Privilégios',
-                  desc: 'Lê qualquer privilégio do CSV e executa rotação justa FIFO.',
-                  badge: `${participants.length} USUÁRIOS`,
-                });
-                setPrivilegeModalOpen(true);
-              }}
-              style={({ pressed }) => [
-                styles.actionButton,
-                { borderColor: '#8B5CF6', backgroundColor: 'rgba(139, 92, 246, 0.10)' },
-                pressed && styles.buttonPressed,
-              ]}
-            >
-              <Text style={styles.actionBigIcon}>🛡️</Text>
-              <Text style={[styles.actionShortLabel, { color: '#C4B5FD' }]} numberOfLines={1}>
-                Privilégios
-              </Text>
-            </Pressable>
-
-            <Pressable
-              testID="quick-action-coin-engine"
-              accessibilityRole="button"
-              accessibilityLabel="Engine Financeira Assistente Moeda"
-              {...webTitle('Assistente Moeda — Engine Financeira, Setores, Turso & API')}
-              onPress={() => {
-                setSelectedToolInfo({
-                  code: 'COIN',
-                  title: '🪙 Assistente Moeda (Finanças)',
-                  desc: 'Planilhas, 8 Setores CAD, FIRE, Frotas, Imóveis SAC, Turso e API Pública.',
-                  route: '/coin',
-                  badge: 'ENGINE 🪙',
-                });
-                router.push('/coin' as any);
-              }}
-              style={({ pressed }) => [
-                styles.actionButton,
-                { borderColor: '#10B981', backgroundColor: 'rgba(16, 185, 129, 0.12)' },
-                pressed && styles.buttonPressed,
-              ]}
-            >
-              <Text style={styles.actionBigIcon}>🪙</Text>
-              <Text style={[styles.actionShortLabel, { color: '#34D399' }]} numberOfLines={1}>
-                Finanças
-              </Text>
-            </Pressable>
-          </View>
-
-          {/* Click-to-Reveal Inspector Box (hidden unless user clicks ℹ️) */}
-          {showInspector && (
-            <View style={styles.inspectorBar}>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}
+            <View style={[styles.railFooter, { borderTopColor: colors.border }]}>
+              <Pressable
+                onPress={() => setPrivilegeModalOpen(true)}
+                accessibilityLabel="Matriz de Privilégios"
+                style={[styles.railBtn, { justifyContent: isDesktop ? 'flex-start' : 'center' }]}
               >
-                <Text style={styles.inspectorCode}>
-                  [{selectedToolInfo.code}] {selectedToolInfo.title}
-                </Text>
-                <Text style={styles.inspectorBadge}>{selectedToolInfo.badge}</Text>
+                <SekundoIcon name="shield" size={16} color={colors.inkMuted} />
+                {isDesktop && (
+                  <Text style={[styles.railFooterText, { color: colors.inkSecondary }]}>
+                    Privilégios ({participants.length})
+                  </Text>
+                )}
+              </Pressable>
+              <Pressable
+                onPress={handleDownloadOmniCsvGeral}
+                accessibilityLabel="Exportar Backup Omni-CSV"
+                style={[styles.railBtn, { justifyContent: isDesktop ? 'flex-start' : 'center' }]}
+              >
+                <SekundoIcon name="download" size={16} color={colors.inkMuted} />
+                {isDesktop && (
+                  <Text style={[styles.railFooterText, { color: colors.inkSecondary }]}>
+                    Backup Omni-CSV
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        )}
+
+        {/* Right Main Column: Top Utility Bar + Scrollable Workspace Canvas */}
+        <View style={styles.mainColumn}>
+          <View style={[styles.topBar, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+            {!isDesktop && !isTablet && (
+              <View style={styles.mobileBrand}>
+                <Image
+                  source={require('../../assets/images/app-icon.png')}
+                  style={styles.brandMarkSm}
+                />
+                <Text style={[styles.brandName, { color: colors.inkPrimary }]}>Sekundo</Text>
               </View>
-              <Text style={styles.inspectorDesc} numberOfLines={2}>
-                {selectedToolInfo.desc}
+            )}
+
+            {/* Global Command Palette Search Trigger */}
+            <Pressable
+              onPress={openCommandPalette}
+              accessibilityLabel="Abrir paleta de comandos"
+              style={[
+                styles.commandTrigger,
+                {
+                  backgroundColor: colors.surfaceMuted,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <SekundoIcon name="search" size={15} color={colors.inkMuted} />
+              <Text style={[styles.commandTriggerText, { color: colors.inkMuted }]} numberOfLines={1}>
+                {isDesktop ? 'Buscar módulo, comando, Passaporte ou tema...' : 'Buscar...'}
               </Text>
+              <View style={[styles.kbdChip, { backgroundColor: colors.kbdBg, borderColor: colors.kbdBorder }]}>
+                <Text style={[styles.kbdText, { color: colors.inkMuted }]}>⌘K</Text>
+              </View>
+            </Pressable>
+
+            {/* 3-Theme Segmented Switcher (Claro | Escuro | Campo) */}
+            <View style={[styles.themeSegment, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}>
+              {themeOptions.map((opt) => {
+                const active = mode === opt.id;
+                return (
+                  <Pressable
+                    key={opt.id}
+                    onPress={() => setMode(opt.id)}
+                    accessibilityLabel={`Tema ${opt.label}`}
+                    style={[
+                      styles.themeOption,
+                      active && { backgroundColor: colors.surface, borderColor: colors.border },
+                    ]}
+                  >
+                    <SekundoIcon
+                      name={opt.icon}
+                      size={14}
+                      color={active ? colors.accent : colors.inkMuted}
+                    />
+                    {isDesktop && (
+                      <Text
+                        style={[
+                          styles.themeOptionText,
+                          { color: active ? colors.inkPrimary : colors.inkMuted },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Pressable
+              onPress={() => router.push('/create-event' as any)}
+              style={[styles.newBtn, { backgroundColor: colors.accent }]}
+            >
+              <SekundoIcon name="plus" size={15} color={colors.accentInk} />
+              {isDesktop && <Text style={[styles.newBtnText, { color: colors.accentInk }]}>Novo</Text>}
+            </Pressable>
+          </View>
+
+          {statusToast && (
+            <View style={[styles.toastBar, { backgroundColor: colors.accent }]}>
+              <SekundoIcon name="check" size={14} color={colors.accentInk} />
+              <Text style={[styles.toastText, { color: colors.accentInk }]}>{statusToast}</Text>
             </View>
           )}
-        </View>
 
-        {/* Right Dock: Active Events Matrix with Icon-Only Engine Launchers */}
-        <View style={[styles.column, isLargeScreen && styles.rightColumn]}>
-          <View style={styles.dockHeader}>
-            <Text style={styles.sectionTitle}>🗂️ Eventos ({events.length})</Text>
-            <Text style={styles.dockMeta}>Ícones abrem as Engines</Text>
-          </View>
-
-          {events.length === 0 ? (
-            <View style={styles.emptyCard}>
-              <Text style={styles.emptyText}>Nenhum evento salvo.</Text>
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-                <Pressable
-                  onPress={() => router.push('/create-event')}
-                  style={[styles.iconRibbonBtn, styles.ribbonBtnGold]}
+          <ScrollView contentContainerStyle={styles.canvasScroll}>
+            {/* Editorial Workspace Header + Contextual 3-Action Ribbon */}
+            <View style={styles.heroSection}>
+              <View style={{ flex: 1, minWidth: 240 }}>
+                <Text
+                  accessibilityRole="header"
+                  {...(Platform.OS === 'web' ? ({ 'aria-level': 1 } as any) : {})}
+                  style={[styles.heroTitle, { color: colors.inkPrimary }]}
                 >
-                  <Text style={styles.iconRibbonGlyph}>➕</Text>
+                  Workspace Soberano Local-First
+                </Text>
+                <Text style={[styles.heroLead, { color: colors.inkSecondary }]}>
+                  Seus dados ficam no seu dispositivo. Opere finanças, mapas CAD, escalas e documentos PDF manualmente ou conecte agentes autônomos via A2A v1.0 e MCP.
+                </Text>
+              </View>
+
+              <View style={styles.ribbonActions}>
+                <Pressable
+                  onPress={() => router.push('/csv-import' as any)}
+                  style={[styles.ribbonBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                >
+                  <SekundoIcon name="upload" size={15} color={colors.inkPrimary} />
+                  <Text style={[styles.ribbonBtnText, { color: colors.inkPrimary }]}>Importar CSV / GIS</Text>
                 </Pressable>
                 <Pressable
-                  onPress={() => router.push('/csv-import')}
-                  style={[styles.iconRibbonBtn, styles.ribbonBtnEmerald]}
+                  onPress={handleDownloadOmniCsvGeral}
+                  style={[styles.ribbonBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
                 >
-                  <Text style={styles.iconRibbonGlyph}>📥</Text>
+                  <SekundoIcon name="download" size={15} color={colors.inkPrimary} />
+                  <Text style={[styles.ribbonBtnText, { color: colors.inkPrimary }]}>Exportar Backup</Text>
+                </Pressable>
+                <Pressable
+                  onPress={handleDownloadSampleOmniCsv}
+                  style={[styles.ribbonBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                >
+                  <SekundoIcon name="studio" size={15} color={colors.inkMuted} />
+                  <Text style={[styles.ribbonBtnText, { color: colors.inkSecondary }]}>Modelo CSV</Text>
                 </Pressable>
               </View>
             </View>
-          ) : (
-            <View style={styles.eventsContainer}>
-              <ScrollView
-                style={styles.eventsMatrixScroll}
-                contentContainerStyle={styles.eventsMatrixGrid}
+
+            {/* Agent-Native Callout Strip (Distinctive Architectural Focal Point) */}
+            <View
+              style={[
+                styles.agentBanner,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.accent,
+                },
+              ]}
+            >
+              <View style={[styles.agentIconBadge, { backgroundColor: colors.accentSoft }]}>
+                <SekundoIcon name="bot" size={20} color={colors.accent} />
+              </View>
+              <View style={{ flex: 1, minWidth: 220 }}>
+                <Text style={[styles.agentBannerTitle, { color: colors.inkPrimary }]}>
+                  Pronto para Agentes · A2A v1.0, Passaporte did:key e MCP
+                </Text>
+                <Text style={[styles.agentBannerDesc, { color: colors.inkSecondary }]}>
+                  Use o mesmo Cartão Pessoal Ed25519 do OpenRide, sincronize sua carteira (orfk_*) ou conecte Claude, Cursor e Antigravity com 14 tools determinísticas (0 tokens LLM).
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => router.push('/agent-hub' as any)}
+                style={[styles.agentCtaBtn, { backgroundColor: colors.accent }]}
               >
-                {events.map((event, idx) => {
-                  const activeEngines = getActiveEngines(event.config);
-                  const isSelected = activeSelectedEvent?.config.id === event.config.id;
+                <SekundoIcon name="key" size={15} color={colors.accentInk} />
+                <Text style={[styles.agentCtaText, { color: colors.accentInk }]}>Abrir Agent Hub</Text>
+              </Pressable>
+            </View>
+
+            {/* 6 Clean Workspace Modules Grid */}
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.inkPrimary }]}>Módulos do Workspace</Text>
+              <Text style={[styles.sectionMeta, { color: colors.inkMuted }]}>
+                Pressione ⌘K para saltar direto para qualquer ferramenta
+              </Text>
+            </View>
+
+            <View style={styles.domainGrid}>
+              {domainCards.map((card) => {
+                const tone = tonePalette(card.accentTone);
+                return (
+                  <Pressable
+                    key={card.id}
+                    onPress={() => router.push(card.route as any)}
+                    style={[
+                      styles.domainCard,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                        width: isDesktop ? '31.8%' : isTablet ? '48.2%' : '100%',
+                      },
+                    ]}
+                  >
+                    <View style={styles.domainTopRow}>
+                      <View style={[styles.domainIcon, { backgroundColor: tone.bg }]}>
+                        <SekundoIcon name={card.icon} size={18} color={tone.fg} />
+                      </View>
+                      <Text style={[styles.domainMeta, { color: colors.inkMuted }]}>{card.meta}</Text>
+                    </View>
+
+                    <Text style={[styles.domainTitle, { color: colors.inkPrimary }]}>{card.title}</Text>
+                    <Text style={[styles.domainDesc, { color: colors.inkSecondary }]}>
+                      {card.description}
+                    </Text>
+
+                    <View style={[styles.domainFooter, { borderTopColor: colors.border }]}>
+                      <Text style={[styles.domainPrimaryLink, { color: tone.fg }]}>Abrir módulo</Text>
+                      {card.secondaryLabel && (
+                        <Pressable
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            if (card.secondaryRoute) {
+                              router.push(card.secondaryRoute as any);
+                            } else if (card.id === 'schedules') {
+                              setPrivilegeModalOpen(true);
+                            }
+                          }}
+                          style={[styles.domainSecondaryChip, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}
+                        >
+                          <Text style={[styles.domainSecondaryText, { color: colors.inkSecondary }]}>
+                            {card.secondaryLabel}
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {/* Local Events & Workspaces List (Google Drive / Linear row aesthetics) */}
+            <View style={[styles.sectionHeader, { marginTop: 8 }]}>
+              <Text style={[styles.sectionTitle, { color: colors.inkPrimary }]}>
+                Bases & Eventos Locais ({events.length})
+              </Text>
+              <Pressable
+                onPress={() => router.push('/share' as any)}
+                style={[styles.inlineLinkBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
+              >
+                <SekundoIcon name="share" size={14} color={colors.accent} />
+                <Text style={[styles.inlineLinkText, { color: colors.accent }]}>Compartilhar E2EE</Text>
+              </Pressable>
+            </View>
+
+            <View style={[styles.eventsTable, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              {loading ? (
+                <View style={styles.emptyEvents}>
+                  <ActivityIndicator size="small" color={colors.accent} />
+                </View>
+              ) : events.length === 0 ? (
+                <View style={styles.emptyEvents}>
+                  <Text style={[styles.emptyTitle, { color: colors.inkPrimary }]}>
+                    Nenhuma base personalizada salva ainda
+                  </Text>
+                  <Text style={[styles.emptySub, { color: colors.inkMuted }]}>
+                    Crie um evento multi-engine ou importe uma planilha CSV, XLSX, KML ou GeoJSON para começar.
+                  </Text>
+                  <View style={styles.emptyActions}>
+                    <Pressable
+                      onPress={() => router.push('/create-event' as any)}
+                      style={[styles.agentCtaBtn, { backgroundColor: colors.accent }]}
+                    >
+                      <SekundoIcon name="plus" size={15} color={colors.accentInk} />
+                      <Text style={[styles.agentCtaText, { color: colors.accentInk }]}>Criar Evento</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => router.push('/csv-import' as any)}
+                      style={[styles.ribbonBtn, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}
+                    >
+                      <SekundoIcon name="upload" size={15} color={colors.inkPrimary} />
+                      <Text style={[styles.ribbonBtnText, { color: colors.inkPrimary }]}>Importar Arquivo</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                events.map((ev, idx) => {
+                  const engines = getActiveEngines(ev.config);
+                  const isConfirming = confirmDeleteId === ev.config.id;
                   return (
                     <View
-                      key={event.config.id}
-                      style={[styles.eventCard, isSelected && styles.eventCardActive]}
+                      key={ev.config.id}
+                      style={[
+                        styles.eventRow,
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border },
+                      ]}
                     >
-                      <Pressable
-                        onPress={() => setSelectedEventId(event.config.id)}
-                        style={styles.eventHeaderRow}
-                      >
-                        <View
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 6,
-                            flex: 1,
-                          }}
+                      <View style={{ flex: 1, minWidth: 180 }}>
+                        <Text style={[styles.eventName, { color: colors.inkPrimary }]}>
+                          {ev.config.name}
+                        </Text>
+                        <Text style={[styles.eventMeta, { color: colors.inkMuted }]}>
+                          {ev.config.frequency} · {engines.join(', ')}
+                        </Text>
+                      </View>
+                      <View style={styles.eventActions}>
+                        <Pressable
+                          onPress={() =>
+                            router.push(`/skeleton-editor?id=${encodeURIComponent(ev.config.id)}` as any)
+                          }
+                          style={[styles.rowActionBtn, { borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}
                         >
-                          <Text style={styles.eventIndexCode}>
-                            [{String(idx + 1).padStart(2, '0')}]
-                          </Text>
-                          <Text style={styles.eventName} numberOfLines={1}>
-                            {event.config.name}
-                          </Text>
-                        </View>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                          {activeEngines.slice(0, 3).map((engId) => {
-                            const eng = engineRegistry.get(engId);
-                            return (
-                              <View key={engId} style={styles.engineBadge}>
-                                <Text style={styles.engineBadgeText}>
-                                  {eng ? eng.name.slice(0, 10) : engId}
-                                </Text>
-                              </View>
-                            );
-                          })}
-                        </View>
-                      </Pressable>
-
-                      {/* Icon-Only Multi-Engine Action Bar for the Event */}
-                      <View style={styles.cardActions}>
-                        {activeEngines.includes('territory_logistics') && (
-                          <>
-                            <Pressable
-                              testID={`event-open-territory-${event.config.id}`}
-                              accessibilityRole="button"
-                              accessibilityLabel="📋 Campo"
-                              {...webTitle('📋 Campo (Engine de Territórios)')}
-                              onPress={() =>
-                                router.push(`/territory-checklist?id=${event.config.id}`)
-                              }
-                              style={[styles.eventIconBtn, { borderColor: '#10B981' }]}
-                            >
-                              <Text style={styles.eventIconGlyph}>📋</Text>
-                            </Pressable>
-                            <Pressable
-                              testID={`event-open-map-${event.config.id}`}
-                              accessibilityRole="button"
-                              accessibilityLabel="🗺️ Mapa"
-                              {...webTitle('🗺️ Mapa CAD 2D (Engine de Territórios)')}
-                              onPress={() =>
-                                router.push(`/territory-map?id=${event.config.id}`)
-                              }
-                              style={[styles.eventIconBtn, { borderColor: '#3B82F6' }]}
-                            >
-                              <Text style={styles.eventIconGlyph}>🗺️</Text>
-                            </Pressable>
-                          </>
-                        )}
-
-                        {activeEngines.includes('roster_assignments') && (
-                          <>
-                            <Pressable
-                              testID={`event-open-schedule-${event.config.id}`}
-                              accessibilityRole="button"
-                              accessibilityLabel="📲 Programação"
-                              {...webTitle('📅 Programação & WhatsApp')}
-                              onPress={() =>
-                                router.push(`/schedule-hub?id=${event.config.id}` as any)
-                              }
-                              style={[styles.eventIconBtn, { borderColor: '#FFB800' }]}
-                            >
-                              <Text style={styles.eventIconGlyph}>📅</Text>
-                            </Pressable>
-                            <Pressable
-                              testID={`event-open-privileges-${event.config.id}`}
-                              accessibilityRole="button"
-                              accessibilityLabel="🛡️ Privilégios"
-                              {...webTitle('🛡️ Matriz de Privilégios')}
-                              onPress={() => setPrivilegeModalOpen(true)}
-                              style={[styles.eventIconBtn, { borderColor: '#A855F7' }]}
-                            >
-                              <Text style={styles.eventIconGlyph}>🛡️</Text>
-                            </Pressable>
-                            <Pressable
-                              testID={`event-open-swap-${event.config.id}`}
-                              accessibilityRole="button"
-                              accessibilityLabel="🔄 Trocas"
-                              {...webTitle('🔄 Trocas de Designação')}
-                              onPress={() =>
-                                router.push(`/roster-swap?id=${event.config.id}`)
-                              }
-                              style={[styles.eventIconBtn, { borderColor: '#10B981' }]}
-                            >
-                              <Text style={styles.eventIconGlyph}>🔄</Text>
-                            </Pressable>
-                          </>
-                        )}
-
-                        {activeEngines.includes('live_production_ros') && (
+                          <Text style={[styles.rowActionText, { color: colors.inkPrimary }]}>Editor</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() =>
+                            router.push(`/p2p-sync?id=${encodeURIComponent(ev.config.id)}&role=admin` as any)
+                          }
+                          style={[styles.rowActionBtn, { borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}
+                        >
+                          <Text style={[styles.rowActionText, { color: colors.inkPrimary }]}>P2P</Text>
+                        </Pressable>
+                        {isConfirming ? (
                           <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="⏱️ Régie"
-                            {...webTitle('⏱️ Run-of-Show / Régie')}
-                            onPress={() =>
-                              router.push(`/run-of-show?id=${event.config.id}`)
-                            }
-                            style={[styles.eventIconBtn, { borderColor: '#EF4444' }]}
+                            onPress={async () => {
+                              await deleteEventState(ev.config.id);
+                              setConfirmDeleteId(null);
+                              showToast(`Evento "${ev.config.name}" removido.`);
+                            }}
+                            style={[styles.rowActionBtn, { borderColor: colors.danger, backgroundColor: colors.dangerSoft }]}
                           >
-                            <Text style={styles.eventIconGlyph}>⏱️</Text>
+                            <Text style={[styles.rowActionText, { color: colors.danger }]}>Confirmar</Text>
+                          </Pressable>
+                        ) : (
+                          <Pressable
+                            onPress={() => setConfirmDeleteId(ev.config.id)}
+                            style={[styles.rowActionBtn, { borderColor: colors.border, backgroundColor: 'transparent' }]}
+                          >
+                            <Text style={[styles.rowActionText, { color: colors.inkMuted }]}>Remover</Text>
                           </Pressable>
                         )}
-
-                        {activeEngines.includes('tournament_pairings') && (
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="🏆 Torneio"
-                            {...webTitle('🏆 Chaveamento de Torneio')}
-                            onPress={() =>
-                              router.push(`/tournament-bracket?id=${event.config.id}`)
-                            }
-                            style={[styles.eventIconBtn, { borderColor: '#F59E0B' }]}
-                          >
-                            <Text style={styles.eventIconGlyph}>🏆</Text>
-                          </Pressable>
-                        )}
-
-                        {activeEngines.includes('incident_command') && (
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="🚨 ICS"
-                            {...webTitle('🚨 Comando de Incidente ICS')}
-                            onPress={() =>
-                              router.push(`/ics-command?id=${event.config.id}`)
-                            }
-                            style={[styles.eventIconBtn, { borderColor: '#3B82F6' }]}
-                          >
-                            <Text style={styles.eventIconGlyph}>🚨</Text>
-                          </Pressable>
-                        )}
-
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="📄 PDF"
-                          {...webTitle('📄 Formulários PDF')}
-                          onPress={() =>
-                            router.push(`/pdf-forms?id=${event.config.id}`)
-                          }
-                          style={[styles.eventIconBtn, { borderColor: '#FFB800' }]}
-                        >
-                          <Text style={styles.eventIconGlyph}>📄</Text>
-                        </Pressable>
-
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="🖋️ Estúdio"
-                          {...webTitle('🖋️ Estúdio Documental YAML ⇄ PDF')}
-                          onPress={() =>
-                            router.push(`/studio?id=${event.config.id}` as any)
-                          }
-                          style={[styles.eventIconBtn, { borderColor: '#3B82F6' }]}
-                        >
-                          <Text style={styles.eventIconGlyph}>🖋️</Text>
-                        </Pressable>
-
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="Editar"
-                          {...webTitle('🌳 Editor de Esqueleto Multi-Engine')}
-                          onPress={() =>
-                            router.push(`/skeleton-editor?id=${event.config.id}`)
-                          }
-                          style={styles.eventIconBtn}
-                        >
-                          <Text style={styles.eventIconGlyph}>🌳</Text>
-                        </Pressable>
-
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="Excluir Evento"
-                          {...webTitle('🗑️ Excluir Evento')}
-                          onPress={() => deleteEventState(event.config.id)}
-                          style={[styles.eventIconBtn, styles.deleteButton]}
-                        >
-                          <Text style={styles.deleteButtonText}>✕</Text>
-                        </Pressable>
                       </View>
                     </View>
                   );
-                })}
-              </ScrollView>
+                })
+              )}
+            </View>
+          </ScrollView>
+
+          {/* Compact Bottom Bar on Mobile (< 640px) */}
+          {!isDesktop && !isTablet && (
+            <View style={[styles.mobileBottomBar, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+              {[
+                { label: 'Hoje', route: '/hoje', icon: 'sparkles' as SekundoIconName },
+                { label: 'Finanças', route: '/coin', icon: 'wallet' as SekundoIconName },
+                { label: 'Mapa', route: mapRoute, icon: 'map' as SekundoIconName },
+                { label: 'Estúdio', route: '/studio', icon: 'studio' as SekundoIconName },
+                { label: 'Agentes', route: '/agent-hub', icon: 'bot' as SekundoIconName },
+              ].map((tab) => (
+                <Pressable
+                  key={tab.label}
+                  onPress={() => router.push(tab.route as any)}
+                  style={styles.mobileTabBtn}
+                >
+                  <SekundoIcon name={tab.icon} size={18} color={colors.inkSecondary} />
+                  <Text style={[styles.mobileTabText, { color: colors.inkSecondary }]}>{tab.label}</Text>
+                </Pressable>
+              ))}
             </View>
           )}
         </View>
       </View>
 
-      {/* Dynamic Clean-Room Privilege Matrix Modal */}
       <PrivilegeMatrixModal
         visible={privilegeModalOpen}
         onClose={() => setPrivilegeModalOpen(false)}
@@ -873,325 +683,272 @@ export default function Dashboard() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    width: '100%',
-    maxWidth: '100%',
-    height: Platform.OS === 'web' ? ('100dvh' as any) : '100%',
-    maxHeight: Platform.OS === 'web' ? ('100dvh' as any) : '100%',
-    overflow: 'hidden',
-    backgroundColor: 'transparent',
+  safeRoot: { flex: 1 },
+  shellRow: { flex: 1, flexDirection: 'row' },
+  appRail: {
+    borderRightWidth: 1,
+    paddingVertical: 12,
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    justifyContent: 'space-between',
   },
-  loadingContainer: {
-    flex: 1,
-    backgroundColor: 'transparent',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  topRibbon: {
+  railBrand: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 6,
+    gap: 10,
+    paddingBottom: 14,
+    marginBottom: 10,
+    borderBottomWidth: 1,
+    paddingHorizontal: 4,
+  },
+  brandMark: { width: 32, height: 32, borderRadius: 8 },
+  brandMarkSm: { width: 26, height: 26, borderRadius: 6 },
+  brandName: { fontSize: 16, fontWeight: '700', letterSpacing: -0.3 },
+  brandVersion: { fontSize: 11, fontWeight: '500' },
+  railNav: { flex: 1 },
+  railBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: 'rgba(15, 23, 42, 0.92)',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#1E293B',
-    marginBottom: 6,
-  },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  brandIcon: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
-  },
-  logo: {
-    fontSize: 16,
-    fontWeight: '900',
-    color: '#F8FAFC',
-  },
-  cadModePill: {
-    backgroundColor: 'rgba(255, 184, 0, 0.16)',
-    borderWidth: 1,
-    borderColor: '#FFB800',
-    borderRadius: 4,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-  },
-  cadModePillText: {
-    fontSize: 8,
-    fontWeight: '900',
-    color: '#FFB800',
-  },
-  topRibbonActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 5,
-  },
-  iconRibbonBtn: {
-    width: 36,
-    height: 36,
+    paddingVertical: 9,
     borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#334155',
-    backgroundColor: '#1E293B',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
   },
-  iconRibbonGlyph: {
-    fontSize: 16,
-  },
-  miniBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    backgroundColor: '#0F172A',
-    borderWidth: 1,
-    borderColor: '#A855F7',
-    borderRadius: 7,
-    paddingHorizontal: 3,
-    minWidth: 14,
-    alignItems: 'center',
-  },
-  miniBadgeText: {
-    color: '#DDD6FE',
-    fontSize: 8,
-    fontWeight: '800',
-  },
-  ribbonBtnPurple: {
-    borderColor: '#8B5CF6',
-    backgroundColor: 'rgba(139, 92, 246, 0.22)',
-  },
-  ribbonBtnGold: {
-    borderColor: '#F59E0B',
-    backgroundColor: 'rgba(245, 158, 11, 0.22)',
-  },
-  ribbonBtnEmerald: {
-    borderColor: '#10B981',
-    backgroundColor: 'rgba(16, 185, 129, 0.22)',
-  },
-  ribbonBtnActive: {
-    borderColor: '#38BDF8',
-    backgroundColor: 'rgba(56, 189, 248, 0.25)',
-  },
-  toastBanner: {
-    backgroundColor: '#064E3B',
-    borderColor: '#10B981',
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    marginBottom: 6,
-  },
-  toastBannerText: {
-    color: '#A7F3D0',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  mainLayout: {
-    flex: 1,
-    gap: 8,
-    minHeight: 0,
-  },
-  rowLayout: {
-    flexDirection: 'row',
-  },
-  column: {
-    flex: 1,
-    minHeight: 0,
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#1E293B',
-    padding: 8,
-  },
-  leftColumn: {
-    flex: 1,
-  },
-  rightColumn: {
-    flex: 1.35,
-  },
-  dockHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  sectionTitle: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#F8FAFC',
-  },
-  dockMeta: {
-    fontSize: 10,
-    color: '#64748B',
-    fontWeight: '700',
-  },
-  commandGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    rowGap: 8,
-    columnGap: 6,
-  },
-  actionButton: {
-    width: '31.5%',
-    flexBasis: '31.5%',
-    maxWidth: '32%',
-    flexGrow: 0,
-    flexShrink: 0,
-    height: 68,
-    backgroundColor: 'rgba(30, 41, 59, 0.85)',
-    paddingVertical: 8,
-    paddingHorizontal: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#334155',
-    alignItems: 'center',
-    justifyContent: 'center',
+  railBtnText: { fontSize: 13 },
+  railFooter: {
+    paddingTop: 10,
+    borderTopWidth: 1,
     gap: 4,
   },
-  buttonPressed: {
-    opacity: 0.8,
-  },
-  actionBigIcon: {
-    fontSize: 20,
-    textAlign: 'center',
-  },
-  actionShortLabel: {
-    color: '#F8FAFC',
-    fontSize: 11,
-    fontWeight: '800',
-    textAlign: 'center',
-    width: '100%',
-  },
-  inspectorBar: {
-    marginTop: 6,
-    backgroundColor: '#090D16',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#1E293B',
-    padding: 8,
-  },
-  inspectorCode: {
-    color: '#38BDF8',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  inspectorBadge: {
-    color: '#FFB800',
-    fontSize: 9,
-    fontWeight: '800',
-  },
-  inspectorDesc: {
-    color: '#94A3B8',
-    fontSize: 10,
-    marginTop: 2,
-  },
-  eventsContainer: {
-    flex: 1,
-    minHeight: 0,
-  },
-  eventsMatrixScroll: {
-    flex: 1,
-  },
-  eventsMatrixGrid: {
-    gap: 6,
-    paddingBottom: 6,
-  },
-  eventCard: {
-    backgroundColor: 'rgba(30, 41, 59, 0.72)',
-    borderRadius: 8,
-    padding: 8,
-    borderWidth: 1,
-    borderColor: '#334155',
-    gap: 6,
-  },
-  eventCardActive: {
-    borderColor: '#FFB800',
-    backgroundColor: 'rgba(30, 41, 59, 0.95)',
-  },
-  eventHeaderRow: {
+  railFooterText: { fontSize: 12, fontWeight: '500' },
+  mainColumn: { flex: 1, minWidth: 0 },
+  topBar: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    gap: 10,
+  },
+  mobileBrand: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  commandTrigger: {
+    flex: 1,
+    maxWidth: 460,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    height: 36,
+    borderRadius: 9,
+    borderWidth: 1,
+  },
+  commandTriggerText: { flex: 1, fontSize: 13 },
+  kbdChip: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 5,
+    borderWidth: 1,
+  },
+  kbdText: { fontSize: 11, fontWeight: '600' },
+  themeSegment: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 3,
+    borderRadius: 9,
+    borderWidth: 1,
+    gap: 2,
+  },
+  themeOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  themeOptionText: { fontSize: 12, fontWeight: '600' },
+  newBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    paddingHorizontal: 12,
+    height: 36,
+    borderRadius: 8,
   },
-  eventIndexCode: {
-    color: '#FFB800',
-    fontSize: 10,
-    fontWeight: '900',
+  newBtnText: { fontSize: 13, fontWeight: '700' },
+  toastBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
   },
-  eventName: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#F8FAFC',
-    flex: 1,
+  toastText: { fontSize: 13, fontWeight: '600' },
+  canvasScroll: {
+    padding: 20,
+    gap: 20,
+    maxWidth: 1180,
+    width: '100%',
+    alignSelf: 'center',
+    paddingBottom: 40,
   },
-  engineBadge: {
-    backgroundColor: 'rgba(255, 184, 0, 0.14)',
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 184, 0, 0.35)',
-  },
-  engineBadgeText: {
-    color: '#FFB800',
-    fontSize: 8.5,
-    fontWeight: '800',
-  },
-  cardActions: {
+  heroSection: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 5,
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: 16,
   },
-  eventIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 7,
-    backgroundColor: 'rgba(15, 23, 42, 0.9)',
-    borderWidth: 1,
-    borderColor: '#475569',
+  heroTitle: { fontSize: 26, fontWeight: '700', letterSpacing: -0.5 },
+  heroLead: { fontSize: 14, lineHeight: 21, marginTop: 6, maxWidth: 640 },
+  ribbonActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  ribbonBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-  eventIconGlyph: {
-    fontSize: 15,
-  },
-  deleteButton: {
-    borderColor: 'rgba(239, 68, 68, 0.45)',
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
-  },
-  deleteButtonText: {
-    color: '#EF4444',
-    fontWeight: '900',
-    fontSize: 13,
-  },
-  emptyCard: {
-    flex: 1,
-    backgroundColor: 'rgba(30, 41, 59, 0.45)',
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
     borderRadius: 8,
+    borderWidth: 1,
+  },
+  ribbonBtnText: { fontSize: 13, fontWeight: '600' },
+  agentBanner: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 14,
     padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  agentIconBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  agentBannerTitle: { fontSize: 15, fontWeight: '700' },
+  agentBannerDesc: { fontSize: 13, lineHeight: 19, marginTop: 2 },
+  agentCtaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 8,
+  },
+  agentCtaText: { fontSize: 13, fontWeight: '700' },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  sectionTitle: { fontSize: 16, fontWeight: '700' },
+  sectionMeta: { fontSize: 12 },
+  domainGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 14,
+  },
+  domainCard: {
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    padding: 16,
+    gap: 10,
+    justifyContent: 'space-between',
   },
-  emptyText: {
-    color: '#CBD5E1',
-    fontSize: 12,
-    fontWeight: '700',
+  domainTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
+  domainIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  domainMeta: { fontSize: 11, fontWeight: '500' },
+  domainTitle: { fontSize: 15, fontWeight: '700' },
+  domainDesc: { fontSize: 13, lineHeight: 19 },
+  domainFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 10,
+    marginTop: 4,
+    borderTopWidth: 1,
+    gap: 8,
+  },
+  domainPrimaryLink: { fontSize: 13, fontWeight: '700' },
+  domainSecondaryChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  domainSecondaryText: { fontSize: 11, fontWeight: '600' },
+  inlineLinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  inlineLinkText: { fontSize: 12, fontWeight: '600' },
+  eventsTable: {
+    borderRadius: 12,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  emptyEvents: {
+    padding: 24,
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  emptyTitle: { fontSize: 15, fontWeight: '700' },
+  emptySub: { fontSize: 13, lineHeight: 19 },
+  emptyActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
+  eventRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    gap: 12,
+    flexWrap: 'wrap',
+  },
+  eventName: { fontSize: 14, fontWeight: '600' },
+  eventMeta: { fontSize: 12, marginTop: 2 },
+  eventActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  rowActionBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 7,
+    borderWidth: 1,
+  },
+  rowActionText: { fontSize: 12, fontWeight: '600' },
+  mobileBottomBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    paddingVertical: 8,
+    borderTopWidth: 1,
+  },
+  mobileTabBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  mobileTabText: { fontSize: 11, fontWeight: '600' },
 });

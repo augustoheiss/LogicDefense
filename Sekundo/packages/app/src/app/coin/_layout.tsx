@@ -31,6 +31,8 @@ import { UniversalHeaderSheetBar } from '@coin/components/ui/UniversalHeaderShee
 import { ErrorBoundary } from '@coin/components/ui/ErrorBoundary';
 import { useWebKeyboardShortcuts } from '@coin/hooks/useWebKeyboardShortcuts';
 import { MultiEngineSwitcherBar } from '../../components/ui/MultiEngineSwitcherBar';
+import { useSekundoTheme } from '../../theme/ThemeContext';
+import { SekundoIcon } from '../../components/ui/SekundoIcons';
 
 function TabIcon({ emoji, focused }: { emoji: string; focused: boolean }) {
   return <Text style={[styles.icon, focused && styles.iconFocused]}>{emoji}</Text>;
@@ -54,6 +56,7 @@ function CoinEngineShell() {
   const pathname = usePathname();
   const router = useRouter();
   const db = useCoinDB();
+  const { openCommandPalette, cycleMode, mode } = useSekundoTheme();
 
   useWebKeyboardShortcuts({
     onUndo: () => {
@@ -86,11 +89,36 @@ function CoinEngineShell() {
           <Text style={styles.bridgeBadge}>🪙 ENGINE FINANCEIRA</Text>
           <View style={styles.quickSubRoutes}>
             <Pressable
+              testID="coin-quick-agent-hub"
+              style={styles.quickSubBtn}
+              onPress={() => router.push('/agent-hub' as any)}
+            >
+              <Text style={styles.quickSubBtnText}>Agent Hub · A2A</Text>
+            </Pressable>
+            <Pressable
               testID="coin-quick-api-test"
               style={styles.quickSubBtn}
               onPress={() => router.push('/coin/api-test' as any)}
             >
-              <Text style={styles.quickSubBtnText}>🧪 API & Turso</Text>
+              <Text style={styles.quickSubBtnText}>API & OpenAPI</Text>
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Paleta de comandos"
+              style={styles.quickSubBtn}
+              onPress={openCommandPalette}
+            >
+              <Text style={styles.quickSubBtnText}>⌘K</Text>
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Alternar tema"
+              style={styles.quickSubBtn}
+              onPress={cycleMode}
+            >
+              <SekundoIcon
+                name={mode === 'light' ? 'sun' : mode === 'dark' ? 'moon' : 'contrast'}
+                size={13}
+                color="#F8FAFC"
+              />
             </Pressable>
           </View>
         </View>

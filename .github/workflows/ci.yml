@@ -236,6 +236,7 @@ jobs:
           python backend/tests/test_mid_year_metrics_parity.py
           python backend/tests/test_qar1_sit_public_api.py
           python backend/tests/test_byok_only_and_no_paywall.py
+          python -m pytest backend/tests/test_wave0_security_hardening.py backend/tests/test_a2a_v1_gateway.py -v
           python -m unittest backend/tests/test_playwright_idle_reaper.py -v
 
       - name: Run Sekundo Zero-Knowledge WebRTC & Encrypted Relay Hardening Suite (9 Tests)
@@ -284,8 +285,8 @@ jobs:
           docker run --rm --entrypoint sh logicdefense-web:ci -c '
             set -e
             test "$(id -u)" -ne 0
-            find /srv/www -type f -exec sh -c '\''for f; do [ -r "$f" ] || { echo "Unreadable web file: $f"; exit 1; }; done'\'' _ {} +
-            echo "Verified 100% readable web assets for non-root UID $(id -u)."
+            find /srv/www /srv/sekundo -type f -exec sh -c '\''for f; do [ -r "$f" ] || { echo "Unreadable web file: $f"; exit 1; }; done'\'' _ {} +
+            echo "Verified 100% readable web & sekundo-root assets for non-root UID $(id -u)."
           '
           docker run --rm --entrypoint sh logicdefense-api:ci -c '
             set -e
@@ -354,6 +355,7 @@ jobs:
             --name ld-smoke-web \
             --network ld-smoke-net \
             -p 127.0.0.1:8089:8080 \
+            -p 127.0.0.1:8090:8081 \
             -e API_UPSTREAM=logicdefense-api:8000 \
             logicdefense-web:ci
 
@@ -416,3 +418,19 @@ jobs:
             exit 1
           fi
           grep -q '"room_id"' /tmp/ld-smoke-body.txt
+
+          # Prove dedicated Sekundo standalone PWA origin (:8081 -> sekundo.heisslab.com.br)
+          for SROUTE in "/healthz-sekundo" "/" "/agent-hub" "/coin" "/manifest.json" "/icons/icon-192.png" "/.well-known/agent-card.json"; do
+            SCODE="$(curl -sS -o /tmp/ld-smoke-body.txt -w "%{http_code}" "http://127.0.0.1:8090${SROUTE}")"
+            echo "SMOKE SEKUNDO(:8081) GET ${SROUTE} -> HTTP ${SCODE}"
+            if [ "${SCODE}" != "200" ]; then
+              echo "::error::Sekundo standalone smoke failed on ${SROUTE} (HTTP ${SCODE})"
+              head -c 400 /tmp/ld-smoke-body.txt || true
+              exit 1
+            fi
+          done
+          SEK_MISSING="$(curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:8090/_expo/nonexistent-chunk.js")"
+          if [ "${SEK_MISSING}" != "404" ]; then
+            echo "::error::Sekundo missing _expo chunk returned ${SEK_MISSING} instead of 404"
+            exit 1
+          fi

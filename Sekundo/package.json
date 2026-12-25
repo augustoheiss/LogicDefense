@@ -9,9 +9,10 @@
     "packages/app"
   ],
   "scripts": {
-    "test": "npm run test:core && npm run test:coin",
+    "test": "npm run test:core && npm run test:coin && npm run test:mcp",
     "test:core": "cd packages/core && npx vitest run",
     "test:coin": "cd packages/coin-engine && node ./scripts/runTests.mjs",
+    "test:mcp": "node ./packages/mcp/tests/mcpServer.test.mjs",
     "typecheck:core": "cd packages/core && npx tsc --noEmit",
     "typecheck:app": "cd packages/app && npx tsc --noEmit",
     "dev": "cd packages/app && npx expo start",

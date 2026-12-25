@@ -1,6 +1,8 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet, Platform, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSekundoTheme } from '../../theme/ThemeContext';
+import { SekundoIcon, type SekundoIconName } from './SekundoIcons';
 
 export interface MultiEngineSwitcherBarProps {
   eventId?: string;
@@ -13,6 +15,7 @@ export interface MultiEngineSwitcherBarProps {
     | 'skeleton-editor'
     | 'hoje'
     | 'coin'
+    | 'agent-hub'
     | 'csv-import'
     | 'create-event';
   activeEngines?: string[];
@@ -22,7 +25,7 @@ export interface MultiEngineSwitcherBarProps {
 
 interface EngineIconButtonSpec {
   id: string;
-  icon: string;
+  icon: SekundoIconName;
   shortLabel: string;
   title: string;
   routeKey: MultiEngineSwitcherBarProps['activeRoute'] | 'privileges';
@@ -32,18 +35,10 @@ interface EngineIconButtonSpec {
 }
 
 /**
- * `<MultiEngineSwitcherBar />`
+ * `<MultiEngineSwitcherBar />` (v3 — Crisp SVG Workspace Switcher)
  *
- * Compact Icon-Only Multi-Engine Switcher (`36x36px` buttons, zero verbose labels)
- * so that importing a single CSV Geral lets the user jump between:
- * - 📅 Engine de Programação & WhatsApp
- * - 📋 Engine de Territórios (Prancheta de Campo)
- * - 🗺️ Engine de Territórios (Mapa CAD 2D)
- * - 🛡️ Engine de Privilégios & Rotação
- * - 🖋️ Engine Documental YAML ⇄ PDF
- * - 🌳 Editor Multi-Engine
- * - ☀️ Cockpit Hoje
- * - 🪙 Engine Financeira (Assistente Moeda)
+ * Replaces legacy OS emoji buttons with uniform geometric SVG icons, legible labels
+ * on desktop (`>= 860px`), 1-click Agent Hub access, Command Palette (`⌘K`), and global Theme toggle.
  */
 export function MultiEngineSwitcherBar({
   eventId,
@@ -53,57 +48,78 @@ export function MultiEngineSwitcherBar({
 }: MultiEngineSwitcherBarProps) {
   const router = useRouter();
   const { width } = useWindowDimensions();
+  const { theme, mode, cycleMode, openCommandPalette } = useSekundoTheme();
+  const { colors } = theme;
   const [isHydrated, setIsHydrated] = React.useState(false);
   React.useEffect(() => {
     setIsHydrated(true);
   }, []);
+  const showDesktopLabels = isHydrated && width >= 920;
   const isCompactMobile = isHydrated && width < 600;
   const query = eventId ? `?id=${encodeURIComponent(eventId)}` : '';
 
   const items: EngineIconButtonSpec[] = [
     {
       id: 'nav-home',
-      icon: '🏠',
+      icon: 'home',
       shortLabel: 'Início',
-      title: 'Painel Principal (Home)',
+      title: 'Painel Principal',
       routeKey: 'home',
-      accentColor: '#FFB800',
+      accentColor: colors.accent,
       onPress: () => router.push('/' as any),
     },
     {
-      id: 'nav-schedule',
-      icon: '📅',
-      shortLabel: 'Escala',
-      title: 'Engine de Programação & WhatsApp',
-      routeKey: 'schedule-hub',
-      accentColor: '#38BDF8',
-      onPress: () => router.push(`/schedule-hub${query}` as any),
+      id: 'nav-hoje',
+      icon: 'sparkles',
+      shortLabel: 'Hoje',
+      title: 'Cockpit Hoje & Rituais',
+      routeKey: 'hoje',
+      accentColor: colors.amber,
+      onPress: () => router.push('/hoje' as any),
+    },
+    {
+      id: 'nav-coin',
+      icon: 'wallet',
+      shortLabel: 'Finanças',
+      title: 'Engine Financeira (Coin-Engine)',
+      routeKey: 'coin',
+      accentColor: colors.emerald,
+      onPress: () => router.push('/coin' as any),
     },
     {
       id: 'nav-territory-checklist',
-      icon: '📋',
-      shortLabel: 'Campo',
-      title: 'Engine de Territórios (Prancheta de Campo)',
+      icon: 'checklist',
+      shortLabel: 'Territórios',
+      title: 'Prancheta de Territórios',
       routeKey: 'territory-checklist',
-      accentColor: '#10B981',
+      accentColor: colors.emerald,
       onPress: () => router.push(`/territory-checklist${query}` as any),
     },
     {
       id: 'nav-territory-map',
-      icon: '🗺️',
+      icon: 'map',
       shortLabel: 'Mapa',
-      title: 'Engine de Territórios (Mapa CAD 2D)',
+      title: 'Mapa de Territórios CAD 2D',
       routeKey: 'territory-map',
-      accentColor: '#34D399',
+      accentColor: colors.amber,
       onPress: () => router.push(`/territory-map${query}` as any),
     },
     {
+      id: 'nav-schedule',
+      icon: 'calendar',
+      shortLabel: 'Escalas',
+      title: 'Programação & Escalas',
+      routeKey: 'schedule-hub',
+      accentColor: colors.accent,
+      onPress: () => router.push(`/schedule-hub${query}` as any),
+    },
+    {
       id: 'nav-privileges',
-      icon: '🛡️',
+      icon: 'shield',
       shortLabel: 'Equipe',
-      title: 'Engine de Privilégios & Rotação Justa',
+      title: 'Matriz de Privilégios & Rotação',
       routeKey: 'privileges',
-      accentColor: '#A855F7',
+      accentColor: colors.violet,
       badge: participantsCount,
       onPress: () => {
         if (onOpenPrivileges) {
@@ -115,39 +131,30 @@ export function MultiEngineSwitcherBar({
     },
     {
       id: 'nav-studio',
-      icon: '🖋️',
+      icon: 'studio',
       shortLabel: 'PDF',
       title: 'Estúdio Documental YAML ⇄ PDF',
       routeKey: 'studio',
-      accentColor: '#F59E0B',
+      accentColor: colors.violet,
       onPress: () => router.push(`/studio${query}` as any),
     },
     {
       id: 'nav-skeleton',
-      icon: '🌳',
+      icon: 'layers',
       shortLabel: 'Árvore',
-      title: 'Editor Multi-Engine de Esqueleto',
+      title: 'Editor Multi-Engine',
       routeKey: 'skeleton-editor',
-      accentColor: '#60A5FA',
+      accentColor: colors.accent,
       onPress: () => router.push(`/skeleton-editor${query}` as any),
     },
     {
-      id: 'nav-hoje',
-      icon: '☀️',
-      shortLabel: 'Hoje',
-      title: 'Cockpit Hoje & Rituais',
-      routeKey: 'hoje',
-      accentColor: '#FBBF24',
-      onPress: () => router.push('/hoje' as any),
-    },
-    {
-      id: 'nav-coin',
-      icon: '🪙',
-      shortLabel: 'Moeda',
-      title: 'Engine Financeira (Assistente Moeda)',
-      routeKey: 'coin',
-      accentColor: '#10B981',
-      onPress: () => router.push('/coin' as any),
+      id: 'nav-agents',
+      icon: 'bot',
+      shortLabel: 'Agentes',
+      title: 'Agent Hub · Passaporte did:key, A2A v1.0 & MCP',
+      routeKey: 'agent-hub',
+      accentColor: colors.violet,
+      onPress: () => router.push('/agent-hub' as any),
     },
   ];
 
@@ -166,29 +173,80 @@ export function MultiEngineSwitcherBar({
             {...webTitleProps}
             style={[
               styles.iconBtn,
-              isCurrent && {
-                borderColor: item.accentColor,
-                backgroundColor: 'rgba(56, 189, 248, 0.18)',
+              {
+                backgroundColor: isCurrent ? colors.accentSoft : colors.surface,
+                borderColor: isCurrent ? item.accentColor : colors.border,
+                flexDirection: showDesktopLabels ? 'row' : 'column',
+                paddingHorizontal: showDesktopLabels ? 9 : 6,
+                gap: showDesktopLabels ? 6 : 2,
               },
             ]}
           >
-            <Text style={styles.iconGlyph}>{item.icon}</Text>
-            {isCompactMobile ? (
-              <Text style={styles.shortLabelText} numberOfLines={1}>
+            <SekundoIcon
+              name={item.icon}
+              size={15}
+              color={isCurrent ? item.accentColor : colors.inkSecondary}
+            />
+            {showDesktopLabels ? (
+              <Text
+                style={[
+                  styles.desktopLabelText,
+                  { color: isCurrent ? colors.inkPrimary : colors.inkSecondary },
+                ]}
+                numberOfLines={1}
+              >
+                {item.shortLabel}
+              </Text>
+            ) : isCompactMobile ? (
+              <Text style={[styles.shortLabelText, { color: colors.inkMuted }]} numberOfLines={1}>
                 {item.shortLabel}
               </Text>
             ) : null}
-            {isCurrent ? (
-              <View style={[styles.activeDot, { backgroundColor: item.accentColor }]} />
-            ) : null}
             {item.badge !== undefined ? (
-              <View style={[styles.badgePill, { borderColor: item.accentColor }]}>
-                <Text style={styles.badgeText}>{String(item.badge)}</Text>
+              <View style={[styles.badgePill, { borderColor: item.accentColor, backgroundColor: colors.surface }]}>
+                <Text style={[styles.badgeText, { color: colors.inkPrimary }]}>{String(item.badge)}</Text>
               </View>
             ) : null}
           </Pressable>
         );
       })}
+
+      {/* Global Command Palette & Theme Switcher available on every sub-screen */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Paleta de comandos Ctrl+K"
+        onPress={openCommandPalette}
+        {...(Platform.OS === 'web' ? ({ title: 'Paleta de Comandos (Ctrl+K / ⌘K)' } as any) : {})}
+        style={[
+          styles.iconBtn,
+          {
+            backgroundColor: colors.surfaceMuted,
+            borderColor: colors.border,
+            paddingHorizontal: 8,
+          },
+        ]}
+      >
+        <Text style={[styles.kbdText, { color: colors.inkSecondary }]}>⌘K</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Alternar tema Claro, Escuro ou Campo"
+        onPress={cycleMode}
+        {...(Platform.OS === 'web' ? ({ title: `Tema atual: ${theme.label} (clique para alternar)` } as any) : {})}
+        style={[
+          styles.iconBtn,
+          {
+            backgroundColor: colors.surfaceMuted,
+            borderColor: colors.border,
+          },
+        ]}
+      >
+        <SekundoIcon
+          name={mode === 'light' ? 'sun' : mode === 'dark' ? 'moon' : 'contrast'}
+          size={15}
+          color={colors.inkPrimary}
+        />
+      </Pressable>
     </View>
   );
 }
@@ -198,51 +256,41 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 4,
+    gap: 5,
   },
   iconBtn: {
-    minWidth: 44,
-    minHeight: 44,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
+    minWidth: 38,
+    minHeight: 36,
+    paddingVertical: 5,
     borderRadius: 8,
-    backgroundColor: 'rgba(15, 23, 42, 0.92)',
     borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.24)',
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
   },
-  iconGlyph: {
-    fontSize: 15,
-    textAlign: 'center',
+  desktopLabelText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   shortLabelText: {
     fontSize: 9,
-    color: '#94A3B8',
-    fontWeight: '700',
-    marginTop: 1,
+    fontWeight: '600',
   },
-  activeDot: {
-    position: 'absolute',
-    bottom: 2,
-    width: 5,
-    height: 5,
-    borderRadius: 3,
+  kbdText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   badgePill: {
     position: 'absolute',
-    top: -4,
-    right: -4,
-    backgroundColor: '#0F172A',
+    top: -5,
+    right: -5,
     borderWidth: 1,
     borderRadius: 7,
     paddingHorizontal: 3,
-    minWidth: 14,
+    minWidth: 15,
     alignItems: 'center',
   },
   badgeText: {
-    color: '#F8FAFC',
     fontSize: 8,
     fontWeight: '800',
   },

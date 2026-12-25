@@ -26,7 +26,9 @@ export function setPrivacyModeActive(active: boolean): void {
   _privacyModeMemory = active;
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
-      window.localStorage.setItem('coin_ui_privacy_mode', active ? 'true' : 'false');
+      const val = active ? 'true' : 'false';
+      window.localStorage.setItem('coin_privacy_mode', val);
+      window.localStorage.setItem('coin_ui_privacy_mode', val);
     } catch {}
   }
 }
@@ -35,7 +37,10 @@ export function isPrivacyModeActive(): boolean {
   if (_privacyModeMemory) return true;
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
-      return window.localStorage.getItem('coin_ui_privacy_mode') === 'true';
+      return (
+        window.localStorage.getItem('coin_privacy_mode') === 'true' ||
+        window.localStorage.getItem('coin_ui_privacy_mode') === 'true'
+      );
     } catch {}
   }
   return false;

@@ -169,7 +169,12 @@ function coerceEntryFromObject(raw: Record<string, any>, fallbackKey?: string): 
   };
 }
 
-function walkNodeList(list: unknown[], out: FlatSkeletonEntry[]): void {
+const MAX_YAML_WALK_DEPTH = 32;
+
+function walkNodeList(list: unknown[], out: FlatSkeletonEntry[], depth = 0): void {
+  if (depth > MAX_YAML_WALK_DEPTH) {
+    throw new Error(`YAML nesting depth exceeds maximum allowed (${MAX_YAML_WALK_DEPTH}).`);
+  }
   for (const item of list) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
     const obj = item as Record<string, any>;
@@ -178,24 +183,28 @@ function walkNodeList(list: unknown[], out: FlatSkeletonEntry[]): void {
       out.push(entry);
     }
     if (Array.isArray(obj.children)) {
-      walkNodeList(obj.children, out);
+      walkNodeList(obj.children, out, depth + 1);
     } else if (obj.children && typeof obj.children === 'object') {
-      walkKeyedMap(obj.children as Record<string, any>, out);
+      walkKeyedMap(obj.children as Record<string, any>, out, depth + 1);
     }
   }
 }
 
-function walkKeyedMap(mapObj: Record<string, any>, out: FlatSkeletonEntry[]): void {
+function walkKeyedMap(mapObj: Record<string, any>, out: FlatSkeletonEntry[], depth = 0): void {
+  if (depth > MAX_YAML_WALK_DEPTH) {
+    throw new Error(`YAML nesting depth exceeds maximum allowed (${MAX_YAML_WALK_DEPTH}).`);
+  }
   for (const [k, v] of Object.entries(mapObj)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
     if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
     const entry = coerceEntryFromObject(v, k);
     if (entry) {
       out.push(entry);
     }
     if (Array.isArray(v.children)) {
-      walkNodeList(v.children, out);
+      walkNodeList(v.children, out, depth + 1);
     } else if (v.children && typeof v.children === 'object') {
-      walkKeyedMap(v.children, out);
+      walkKeyedMap(v.children, out, depth + 1);
     }
   }
 }

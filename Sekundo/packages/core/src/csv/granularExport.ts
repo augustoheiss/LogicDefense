@@ -48,7 +48,14 @@ export interface GranularExportOptions {
 
 function escapeCsvCell(val: unknown, delim: string): string {
   if (val === undefined || val === null) return '';
-  const str = String(val);
+  const raw = String(val);
+  const isSignedNum = /^[-+]\d+(\.\d+)?$/.test(raw.trim());
+  const isJson = raw.startsWith('{') || raw.startsWith('[');
+  const trimmed = raw.trimStart();
+  const str =
+    raw && !isSignedNum && !isJson && (/^[=@\t\r]/.test(raw) || /^[=+\-@]/.test(trimmed))
+      ? `'${raw}`
+      : raw;
   if (str.includes(delim) || str.includes('"') || str.includes('\n') || str.includes('\r')) {
     return `"${str.replace(/"/g, '""')}"`;
   }

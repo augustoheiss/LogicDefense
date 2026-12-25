@@ -1,0 +1,20 @@
+{
+  "name": "@heisslab/sekundo-mcp",
+  "version": "3.0.0",
+  "type": "module",
+  "description": "Official Model Context Protocol (MCP) server for Sekundo Sovereign Workspace, Coin-Engine Finance Ledger, A2A v1.0 HITL Rituals, and OpenRide interoperability (zero external dependencies).",
+  "bin": {
+    "sekundo-mcp": "./src/mcpServer.mjs"
+  },
+  "exports": {
+    ".": "./src/mcpServer.mjs"
+  },
+  "scripts": {
+    "start": "node ./src/mcpServer.mjs",
+    "test": "node ./tests/mcpServer.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

@@ -183,6 +183,7 @@ export default function TokenViewer() {
     roomId: isSessionUnlocked ? effectiveRoomId : '',
     eventId: eventScopeId,
     passphrase: passphrase.trim(),
+    verifyPub: payload?.verifyPub,
     principal: isSessionUnlocked ? principal : null,
     skeleton: payload?.skeleton || [],
     privilegeRoster,

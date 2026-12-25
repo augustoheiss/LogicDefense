@@ -1075,7 +1075,13 @@ export function mergeTerritoryPartitionIntoRawRegistry(
 }
 
 function escapeCsvCell(val: unknown): string {
-  const str = val === null || val === undefined ? '' : String(val);
+  const raw = val === null || val === undefined ? '' : String(val);
+  const isSignedNum = /^[-+]\d+(\.\d+)?$/.test(raw.trim());
+  const trimmed = raw.trimStart();
+  const str =
+    raw && !isSignedNum && (/^[=@\t\r]/.test(raw) || /^[=+\-@]/.test(trimmed))
+      ? `'${raw}`
+      : raw;
   if (str.includes(';') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
     return `"${str.replace(/"/g, '""')}"`;
   }

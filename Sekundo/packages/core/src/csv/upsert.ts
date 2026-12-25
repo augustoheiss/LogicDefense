@@ -109,8 +109,8 @@ export function rowToFlatEntry(row: CSVRow): FlatSkeletonEntry {
     }
   }
 
-  // Also collect any extra columns in CSVRow not in standard headers
-  const standardHeaders = new Set(['_key', '_type', 'label', 'value', 'email', '_meta_json']);
+  // Also collect any extra columns in CSVRow not in standard headers (M-06: block prototype pollution)
+  const standardHeaders = new Set(['_key', '_type', 'label', 'value', 'email', '_meta_json', '__proto__', 'constructor', 'prototype']);
   for (const [col, val] of Object.entries(row)) {
     if (!standardHeaders.has(col) && val !== undefined && val !== '') {
       if (meta[col] === undefined) {

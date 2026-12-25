@@ -174,6 +174,7 @@ export function signCollabPacket(
 export function applyIncomingCollabPacket(
   currentState: {
     eventId: string;
+    roomId?: string;
     skeleton: FlatSkeletonEntry[];
     privilegeRoster: ParticipantProfile[];
     ledger: LedgerOperation[];
@@ -187,12 +188,38 @@ export function applyIncomingCollabPacket(
   let updatedLedger = currentState.ledger;
   let updatedActivityLog = currentState.activityLog;
 
-  // Always merge incoming activity log entries if present
-  if (Array.isArray(packet.activityEntries) && packet.activityEntries.length > 0) {
-    updatedActivityLog = mergeActivityLogs(updatedActivityLog, packet.activityEntries);
+  // C-03: Reject cross-event or cross-room packet injection
+  if (
+    currentState.eventId &&
+    packet.eventId &&
+    packet.eventId !== currentState.eventId
+  ) {
+    return {
+      accepted: false,
+      rejectedReason: 'EVENT_ID_MISMATCH',
+      updatedSkeleton,
+      updatedRoster,
+      updatedLedger,
+      updatedActivityLog,
+    };
+  }
+  if (
+    currentState.roomId &&
+    packet.roomId &&
+    packet.roomId !== currentState.roomId
+  ) {
+    return {
+      accepted: false,
+      rejectedReason: 'ROOM_ID_MISMATCH',
+      updatedSkeleton,
+      updatedRoster,
+      updatedLedger,
+      updatedActivityLog,
+    };
   }
 
-  if (packet.kind === 'PRESENCE_HEARTBEAT' || packet.kind === 'ACTIVITY_LOG') {
+  // Presence heartbeats are ephemeral telemetry only — never merge untrusted activityEntries from them
+  if (packet.kind === 'PRESENCE_HEARTBEAT') {
     return {
       accepted: true,
       updatedSkeleton,
@@ -203,7 +230,8 @@ export function applyIncomingCollabPacket(
     };
   }
 
-  // SEC-02: When `verifyPub` is present on the room state, require cryptographic Ed25519 verification
+  // SEC-02 / C-03: When `verifyPub` is configured, verify Ed25519 signature BEFORE merging
+  // any activity log entries or applying any state mutation (`ACTIVITY_LOG`, `DELTA_MUTATION`, `SNAPSHOT_SYNC`, `ROSTER_UPDATE`)
   if (currentState.verifyPub) {
     const expectedPub = currentState.verifyPub.trim();
     const hasValidSig =
@@ -223,7 +251,7 @@ export function applyIncomingCollabPacket(
         actorGroup: packet.author?.groupTag || '',
         actorRole: 'VIEWER',
         actionType: 'UNAUTHORIZED_EDIT_ATTEMPT',
-        summary: `Pacote de mutação rejeitado: assinatura digital Ed25519 ausente ou inválida (${packet.author?.fullName || 'Anônimo'}).`,
+        summary: `Pacote rejeitado: assinatura digital Ed25519 ausente ou inválida (${packet.author?.fullName || 'Anônimo'}).`,
       });
       return {
         accepted: false,
@@ -234,7 +262,37 @@ export function applyIncomingCollabPacket(
         updatedActivityLog: securityAlert.updatedLog,
       };
     }
+
+    if (Array.isArray(packet.activityEntries) && packet.activityEntries.length > 0) {
+      updatedActivityLog = mergeActivityLogs(updatedActivityLog, packet.activityEntries);
+    }
+
+    if (packet.kind === 'ACTIVITY_LOG') {
+      return {
+        accepted: true,
+        updatedSkeleton,
+        updatedRoster,
+        updatedLedger,
+        updatedActivityLog,
+        updatedPresence: packet.presence,
+      };
+    }
   } else {
+    if (Array.isArray(packet.activityEntries) && packet.activityEntries.length > 0) {
+      updatedActivityLog = mergeActivityLogs(updatedActivityLog, packet.activityEntries);
+    }
+
+    if (packet.kind === 'ACTIVITY_LOG') {
+      return {
+        accepted: true,
+        updatedSkeleton,
+        updatedRoster,
+        updatedLedger,
+        updatedActivityLog,
+        updatedPresence: packet.presence,
+      };
+    }
+
     // Legacy v2 room: Mutation packets (`SNAPSHOT_SYNC`, `DELTA_MUTATION`, `ROSTER_UPDATE`) REQUIRE `👑 Selo Admin`!
     const isAuthorizedAdmin = isPacketAuthorAuthorizedAdmin(packet, currentState.privilegeRoster);
     if (!isAuthorizedAdmin) {
@@ -258,8 +316,15 @@ export function applyIncomingCollabPacket(
     }
   }
 
+  // Defensively strip any plaintext accessPin from incoming roster packets (C-03)
+  const redactIncomingRoster = (roster: ParticipantProfile[]): ParticipantProfile[] =>
+    roster.map((p) => {
+      const { accessPin: _stripped, ...rest } = p;
+      return rest;
+    });
+
   if (packet.kind === 'ROSTER_UPDATE' && Array.isArray(packet.privilegeRoster)) {
-    updatedRoster = packet.privilegeRoster;
+    updatedRoster = redactIncomingRoster(packet.privilegeRoster);
   }
 
   if (packet.kind === 'DELTA_MUTATION' && Array.isArray(packet.operations) && packet.operations.length > 0) {
@@ -280,7 +345,7 @@ export function applyIncomingCollabPacket(
       updatedSkeleton = packet.skeleton;
     }
     if (Array.isArray(packet.privilegeRoster) && packet.privilegeRoster.length > 0) {
-      updatedRoster = packet.privilegeRoster;
+      updatedRoster = redactIncomingRoster(packet.privilegeRoster);
     }
   }
 

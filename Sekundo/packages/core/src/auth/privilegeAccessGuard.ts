@@ -328,13 +328,33 @@ export function verifyParticipantAdmission(
             'PIN de cadastro inválido. Verifique o PIN com o Administrador da planilha.',
         };
       }
+    } else {
+      // H-02: Fail-closed when requirePinMatch is active but profile has no configured PIN or hash
+      return {
+        allowed: false,
+        role: 'UNAUTHORIZED',
+        rejectionReason: 'PIN_MISMATCH',
+        matchedParticipant: matched,
+        errorMessage:
+          'Este perfil não possui PIN configurado. Solicite ao Administrador que defina um PIN antes de acessar.',
+      };
     }
   }
 
   const role: SpreadsheetAccessRole = isAdmin ? 'ADMIN_SEAL' : 'VIEWER';
   const nowIso = new Date().toISOString();
+  let csprngSuffix: string;
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    csprngSuffix = globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+  } else if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    const rnd = new Uint8Array(6);
+    globalThis.crypto.getRandomValues(rnd);
+    csprngSuffix = Array.from(rnd, (b) => b.toString(16).padStart(2, '0')).join('');
+  } else {
+    throw new Error('CSPRNG unavailable: cannot mint secure session identifier.');
+  }
   const principal: AuthenticatedSessionPrincipal = {
-    sessionId: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    sessionId: `sess_${Date.now()}_${csprngSuffix}`,
     eventId: input.eventId || 'global',
     participantId: matched.id,
     fullName: matched.name,

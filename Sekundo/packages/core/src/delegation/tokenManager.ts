@@ -4,11 +4,13 @@
  * Implements Capability-Based Access Control (CBAC) with prefix attenuation:
  * - Scope prefix matching over PathKeys: e.g. "01-03" covers "01-03-01"
  * - Monotonic capability attenuation: child tokens can never exceed parent scope
- * - Tamper-proof payload encoding for QR Code and offline P2P transport
+ * - H-01 Hardening: Ed25519 signature support (`signSeed` / `verifyPub`), strict finite
+ *   expiration validation (blocks `NaN` expiry bypass), and nonce replay detection.
  */
 
 import { parse, normalizeKey } from '../skeleton/pathKey';
 import { toBase64URL, fromBase64URL } from '../crypto/symmetric';
+import { signPacket, verifyPacket, derivePublicKeyFromSeed } from '../share/signedPacket';
 
 export interface DelegationPermissions {
   canMarkWork: boolean;
@@ -32,13 +34,24 @@ export interface SSDTokenPayload {
   expiresAt: string;
   /** Nonce for replay protection */
   nonce: string;
+  /** Optional Ed25519 signature (H-01) */
+  sig?: string;
+  /** Optional Ed25519 public key (base64url) of issuer (H-01) */
+  verifyPub?: string;
+}
+
+const _seenNonces = new Map<string, number>();
+
+function pruneSeenNonces(nowMs: number): void {
+  for (const [nonce, expMs] of _seenNonces.entries()) {
+    if (nowMs >= expMs) {
+      _seenNonces.delete(nonce);
+    }
+  }
 }
 
 /**
  * Checks whether a target PathKey falls strictly within a delegated scope prefix.
- * For example:
- * - scope "01-03" covers "01-03", "01-03-01", "01-03-02-05" (TRUE)
- * - scope "01-03" does NOT cover "01-02-01" or "01" (FALSE)
  */
 export function isPathInScope(targetKey: string, scopePrefix: string): boolean {
   try {
@@ -70,19 +83,39 @@ export function canAttenuateScope(parentScope: string, childScope: string): bool
 }
 
 /**
- * Encodes an SSDToken payload into a compact, URL-safe Base64 string for QR Code transport.
+ * Encodes an SSDToken payload into a compact, URL-safe Base64 string.
+ * When `signSeed` (Ed25519 32-byte base64url seed) is provided, cryptographically
+ * signs the payload so recipients cannot widen `scopePrefix`, `permissions`, or `expiresAt` (H-01).
  */
-export function encodeToken(payload: SSDTokenPayload): string {
-  const jsonStr = JSON.stringify(payload);
+export function encodeToken(payload: SSDTokenPayload, signSeed?: string): string {
+  let finalPayload: SSDTokenPayload = payload;
+  if (signSeed && signSeed.trim()) {
+    const verifyPub = derivePublicKeyFromSeed(signSeed.trim());
+    const unsigned: SSDTokenPayload = { ...payload, verifyPub };
+    const sig = signPacket(unsigned as unknown as Record<string, unknown>, signSeed.trim());
+    finalPayload = { ...unsigned, sig };
+  }
+  const jsonStr = JSON.stringify(finalPayload);
   const encoder = new TextEncoder();
   const bytes = encoder.encode(jsonStr);
   return toBase64URL(bytes);
 }
 
+export interface DecodeVerifyTokenOptions {
+  /** Expected Ed25519 issuer public key (base64url). When set, unsigned or forged tokens are rejected (H-01). */
+  expectedVerifyPub?: string;
+  /** When true, rejects a token whose nonce was already consumed before expiry. */
+  enforceSingleUseNonce?: boolean;
+}
+
 /**
  * Decodes and verifies an SSDToken payload.
+ * Strictly validates finite `expiresAt` (blocking `NaN` bypass) and Ed25519 signature when configured.
  */
-export function decodeAndVerifyToken(tokenString: string): {
+export function decodeAndVerifyToken(
+  tokenString: string,
+  options?: DecodeVerifyTokenOptions
+): {
   valid: boolean;
   payload?: SSDTokenPayload;
   error?: string;
@@ -93,14 +126,65 @@ export function decodeAndVerifyToken(tokenString: string): {
     const jsonStr = decoder.decode(bytes);
     const payload: SSDTokenPayload = JSON.parse(jsonStr);
 
-    // Verify expiration
-    const now = new Date().getTime();
-    const expiry = new Date(payload.expiresAt).getTime();
-    if (now > expiry) {
+    if (!payload || typeof payload !== 'object' || typeof payload.scopePrefix !== 'string') {
+      return { valid: false, error: 'Malformed SSDToken payload.' };
+    }
+
+    // H-01: Strictly validate finite expiration timestamp (blocks NaN/missing expiresAt bypass)
+    const now = Date.now();
+    const expiry = typeof payload.expiresAt === 'string' ? Date.parse(payload.expiresAt) : NaN;
+    if (!Number.isFinite(expiry)) {
+      return {
+        valid: false,
+        error: 'Invalid or missing expiresAt timestamp.',
+      };
+    }
+    if (now >= expiry) {
       return {
         valid: false,
         error: `Token expired at ${payload.expiresAt}.`,
       };
+    }
+
+    // H-01: Verify Ed25519 signature when expectedVerifyPub is supplied OR token carries a signature
+    const expectedPub = (options?.expectedVerifyPub || '').trim();
+    if (expectedPub) {
+      const hasValidSig =
+        typeof payload.sig === 'string' &&
+        payload.sig.length > 0 &&
+        (!payload.verifyPub || payload.verifyPub === expectedPub) &&
+        verifyPacket(payload as unknown as Record<string, unknown>, payload.sig, expectedPub);
+      if (!hasValidSig) {
+        return {
+          valid: false,
+          error: 'Invalid or missing Ed25519 token signature.',
+        };
+      }
+    } else if (payload.sig && payload.verifyPub) {
+      const ok = verifyPacket(
+        payload as unknown as Record<string, unknown>,
+        payload.sig,
+        payload.verifyPub
+      );
+      if (!ok) {
+        return {
+          valid: false,
+          error: 'Corrupted or tampered Ed25519 token signature.',
+        };
+      }
+    }
+
+    // Optional single-use nonce replay protection
+    if (options?.enforceSingleUseNonce) {
+      const nonce = (payload.nonce || '').trim();
+      if (!nonce) {
+        return { valid: false, error: 'Missing nonce on single-use token.' };
+      }
+      pruneSeenNonces(now);
+      if (_seenNonces.has(nonce)) {
+        return { valid: false, error: 'Token nonce replay detected.' };
+      }
+      _seenNonces.set(nonce, expiry);
     }
 
     return {

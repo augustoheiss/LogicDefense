@@ -87,9 +87,52 @@ export default function P2PSyncPage() {
 
   if (!event) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#FFB800" />
-      </View>
+      <SafeAreaView style={styles.container}>
+        <View style={styles.card}>
+          <View style={styles.header}>
+            <Pressable
+              onPress={() => router.replace('/')}
+              style={styles.backBtn}
+            >
+              <Text style={styles.backBtnText}>← Voltar ao Painel</Text>
+            </Pressable>
+            <Text style={styles.title}>Sincronização P2P (WebRTC)</Text>
+            <Text style={styles.subtitle}>
+              {eventId
+                ? `O evento "${eventId}" não foi encontrado no armazenamento local deste dispositivo.`
+                : 'Selecione um evento local abaixo para iniciar uma sala P2P efêmera Zero-Knowledge.'}
+            </Text>
+          </View>
+
+          {events.length > 0 ? (
+            <View style={{ gap: 10, marginTop: 12 }}>
+              {events.map((ev) => (
+                <Pressable
+                  key={ev.config.id}
+                  onPress={() => router.replace(`/p2p-sync?id=${encodeURIComponent(ev.config.id)}&role=admin`)}
+                  style={[styles.backBtn, { paddingVertical: 12, paddingHorizontal: 14 }]}
+                >
+                  <Text style={[styles.backBtnText, { fontSize: 14 }]}>
+                    ⚡ {ev.config.name} ({ev.config.frequency}) → Abrir P2P Host
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : (
+            <View style={{ gap: 10, marginTop: 12 }}>
+              <Text style={styles.subtitle}>
+                Nenhum evento salvo neste dispositivo ainda. Crie ou importe um evento primeiro para sincronizar via WebRTC.
+              </Text>
+              <Pressable
+                onPress={() => router.replace('/create-event')}
+                style={[styles.backBtn, { paddingVertical: 12, paddingHorizontal: 14 }]}
+              >
+                <Text style={styles.backBtnText}>+ Criar Novo Evento</Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+      </SafeAreaView>
     );
   }
 

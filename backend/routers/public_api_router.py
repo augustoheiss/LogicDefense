@@ -142,12 +142,11 @@ async def validate_api_key_and_get_table_id(
             detail="Formato de chave de API inválido. Deve iniciar com 'am_sheet_live_'"
         )
     
-    key_hash = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
-    
-    from db.license_db import get_spreadsheet_api_key
+    from db.license_db import get_spreadsheet_api_key, hash_key
+    key_hash = hash_key(api_key)
     record = get_spreadsheet_api_key(key_hash)
     if not record:
-        log.warning(f"[API Auth Debug] key_hash {key_hash} not found for raw key '{api_key[:15]}...' (len {len(api_key)})")
+        log.warning("[API Auth] Invalid or revoked spreadsheet key rejected.")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Chave de API inválida ou revogada."
@@ -639,8 +638,8 @@ async def sync_stream_sse(
     if not api_key.startswith("am_sheet_live_"):
         raise HTTPException(status_code=401, detail="Chave API inválida.")
         
-    key_h = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
-    from db.license_db import get_spreadsheet_api_key
+    from db.license_db import get_spreadsheet_api_key, hash_key
+    key_h = hash_key(api_key)
     record = get_spreadsheet_api_key(key_h)
     if not record or not record.get("is_active", 1):
         raise HTTPException(status_code=401, detail="Chave API revogada ou inválida.")
@@ -691,8 +690,8 @@ async def sync_pending_queue(
     if not effective_key.startswith("am_sheet_live_"):
         raise HTTPException(status_code=401, detail="Chave API inválida.")
         
-    key_h = hashlib.sha256(effective_key.encode("utf-8")).hexdigest()
-    from db.license_db import get_spreadsheet_api_key, pop_pending_sync
+    from db.license_db import get_spreadsheet_api_key, pop_pending_sync, hash_key
+    key_h = hash_key(effective_key)
     record = get_spreadsheet_api_key(key_h)
     if not record or not record.get("is_active", 1):
         raise HTTPException(status_code=401, detail="Chave API revogada ou inválida.")
@@ -739,8 +738,8 @@ async def get_agent_prompt(
 
     if x_spreadsheet_key and x_spreadsheet_key.strip().startswith("am_sheet_live_"):
         try:
-            k_hash = hashlib.sha256(x_spreadsheet_key.strip().encode("utf-8")).hexdigest()
-            from db.license_db import get_spreadsheet_api_key
+            from db.license_db import get_spreadsheet_api_key, hash_key
+            k_hash = hash_key(x_spreadsheet_key.strip())
             rec = get_spreadsheet_api_key(k_hash)
             if rec and not rec.get("is_expired") and rec.get("is_active", 1):
                 api_key_str = x_spreadsheet_key.strip()

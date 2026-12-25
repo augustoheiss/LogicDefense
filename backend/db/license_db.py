@@ -22,7 +22,7 @@ def is_godmode_key(raw_key: str) -> bool:
     if not clean_k:
         return False
     godmode_secret = get_godmode_secret()
-    if godmode_secret and clean_k == godmode_secret:
+    if godmode_secret and __import__("hmac").compare_digest(clean_k, godmode_secret):
         return True
     return False
 
@@ -275,8 +275,13 @@ def init_db():
         logger.error(f"Failed to initialize License Database: {e}")
 
 def hash_key(key: str) -> str:
-    """Calculates SHA-256 hash of a license key or API key."""
-    return hashlib.sha256(key.strip().encode("utf-8")).hexdigest()
+    """Calculates an OWASP PBKDF2-HMAC-SHA256 digest of a license key or API key."""
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        key.strip().encode("utf-8"),
+        b"logicdefense-key-kdf-v1",
+        210_000,
+    ).hex()
 
 def seed_godmode_keys():
     """Seeds and updates God Mode / Admin license keys in DB on startup if configured."""
@@ -332,8 +337,13 @@ def seed_godmode_keys():
 init_db()
 
 def hash_key(key: str) -> str:
-    """Calculates SHA-256 hash of a license key or API key."""
-    return hashlib.sha256(key.strip().encode("utf-8")).hexdigest()
+    """Calculates an OWASP PBKDF2-HMAC-SHA256 digest of a license key or API key."""
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        key.strip().encode("utf-8"),
+        b"logicdefense-key-kdf-v1",
+        210_000,
+    ).hex()
 
 def create_license_key(email: str | None, tier: str = "pro", initial_tokens: int = 1_000_000, expires_at: str | None = None, stripe_customer_id: str | None = None) -> tuple[str, str]:
     """Generates a new secure license key, saves to DB, and returns (raw_key, key_hash)."""
@@ -665,6 +675,37 @@ def revoke_spreadsheet_api_key(table_id: str, raw_key: str | None = None, key_ha
         conn.commit()
         return True, True
 
+def get_active_spreadsheet_api_key_by_table(table_id: str) -> dict | None:
+    """
+    Retrieves the currently active, unexpired spreadsheet API key record for a given `table_id`.
+    Used for ownership verification on rotation/revocation (C-02 anti-IDOR guard).
+    """
+    clean_tid = (table_id or "").strip()
+    if not clean_tid:
+        return None
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT * FROM spreadsheet_api_keys WHERE table_id = ? AND is_active = 1 LIMIT 1",
+            (clean_tid,),
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        record = dict(row)
+        key_exp_str = record.get("expires_at")
+        if key_exp_str:
+            try:
+                exp_dt = datetime.fromisoformat(key_exp_str.replace("Z", "+00:00"))
+                if exp_dt.tzinfo is None:
+                    exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+                if exp_dt < datetime.now(timezone.utc):
+                    return None
+            except Exception:
+                pass
+        return record
+
+
 def get_spreadsheet_api_key(key_hash: str) -> dict | None:
     """Retrieves spreadsheet API key info by its hash if active (is_active == 1) and not expired."""
     env_key = (os.getenv("SPREADSHEET_API_KEY") or "").strip()
@@ -690,10 +731,9 @@ def get_spreadsheet_api_key(key_hash: str) -> dict | None:
             return None
         
         api_key_data = dict(row)
-        logger.info(f"[DB Debug] get_spreadsheet_api_key record: {api_key_data}")
         is_act = api_key_data.get("is_active")
         if is_act is not None and not bool(int(is_act)):
-            logger.warning(f"[DB Debug] Key is_active is 0/False for key_hash {key_hash}: {api_key_data}")
+            logger.warning("[DB] Inactive spreadsheet key rejected.")
             return None
 
         # Check API Key expiration TTL (expires_at)

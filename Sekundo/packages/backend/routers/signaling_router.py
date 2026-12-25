@@ -1,51 +1,88 @@
 """
-Sekundo — WebRTC Signaling & Zero-Knowledge Capability Blob Relay Router
+Sekundo — WebRTC Signaling & Zero-Knowledge Multi-Peer (1:N) Encrypted Relay Router
 
 Lightweight, stateless signaling and E2EE ciphertext relay for Sekundo collaborative rooms
 and v3 Capability Blobs (`/signal/share/blob/{blob_id}`).
 
-Hardening (SEC-08):
-- Sliding-window per-IP rate limiting (429 Too Many Requests)
-- Strict payload ceiling <= 256 KB (413 Content Too Large)
-- Configurable TTL up to 30 days with automatic expiration cleanup (404 Not Found)
-- Global memory ceiling circuit breaker (503 Service Unavailable)
+Hardening (SEC-08 / Red-Team Wave 0+1):
+- C-01: Create-once immutable blobs by default (409 on overwrite); mutable blobs require
+        SHA-256 `write_token_hash` at creation and constant-time `X-Sekundo-Write-Token`
+        verification (403 on mismatch), preventing Read-Only -> Write escalation.
+- H-03: Rate limiting anchored on trusted `request.client.host` (no client-spoofable
+        X-Forwarded-For), stale bucket eviction, global 64 MB byte budget (503), SDP/ICE/peer
+        bounds, hard room max lifetime (3600s), and read rate limiting on `sync-pull`.
+- M-01: 128-bit CSPRNG `room_id`, `host_token` on room creation, and write-once SDP
+        offer/answer guard (409) preventing unauthenticated WebRTC MITM hijack.
 """
 
+import hashlib
+import hmac
+import re
+import secrets
 import time
-import uuid
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
 
 router = APIRouter()
 
 ROOM_TTL = 300
+MAX_ROOM_LIFETIME_SECONDS = 3600               # 1 hour hard ceiling even with active polling
 DEFAULT_BLOB_TTL_SECONDS = 7 * 24 * 3600       # 7 days default
 MAX_BLOB_TTL_SECONDS = 30 * 24 * 3600          # 30 days max
 MAX_ENCRYPTED_PACKETS_PER_ROOM = 500
 MAX_CIPHER_PACKET_CHARS = 262_144              # 256 KB
+MAX_SDP_CHARS = 16_384                         # 16 KB
+MAX_ICE_CANDIDATE_CHARS = 1_024                # 1 KB
+MAX_ICE_CANDIDATES_PER_ROLE = 32
+MAX_PEERS_PER_ROOM = 64
+MAX_PEER_ID_CHARS = 64
 ACTIVE_PEER_WINDOW_SECONDS = 45
 
 MAX_TOTAL_ROOMS = 1000
 MAX_TOTAL_BLOBS = 2000
+MAX_TOTAL_RELAY_BYTES = 64 * 1024 * 1024       # 64 MB global memory ceiling (OOMKill guard)
 RATE_LIMIT_WINDOW_SECONDS = 60
 RATE_LIMIT_MAX_WRITES_PER_WINDOW = 30
+RATE_LIMIT_MAX_READS_PER_WINDOW = 180
+
+SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
+SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
 _rooms: dict[str, dict] = {}
 _blobs: dict[str, dict] = {}
 _rate_buckets: dict[str, list[float]] = {}
+_read_rate_buckets: dict[str, list[float]] = {}
 
 
 def _extract_client_ip(request: Optional[Request]) -> str:
     if request is None:
         return "local"
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
     if request.client and request.client.host:
         return request.client.host
     return "unknown"
+
+
+def _validate_safe_id(raw_id: str, field_name: str = "id") -> str:
+    clean = (raw_id or "").strip()
+    if not SAFE_ID_RE.match(clean):
+        raise HTTPException(status_code=400, detail=f"Invalid {field_name}.")
+    return clean
+
+
+def _current_relay_bytes() -> int:
+    total = 0
+    for blob in _blobs.values():
+        total += len(blob.get("cipher_blob") or "")
+    for room in _rooms.values():
+        if room.get("offer"):
+            total += len(room["offer"].get("sdp") or "")
+        if room.get("answer"):
+            total += len(room["answer"].get("sdp") or "")
+        for p in room.get("encrypted_packets", []):
+            total += len(p.get("cipher_packet") or "")
+    return total
 
 
 def _check_write_rate_limit(request: Optional[Request]) -> None:
@@ -63,10 +100,29 @@ def _check_write_rate_limit(request: Optional[Request]) -> None:
     _rate_buckets[ip] = timestamps
 
 
-def _cleanup_expired() -> None:
-    """Remove rooms and capability blobs older than their TTL."""
+def _check_read_rate_limit(request: Optional[Request]) -> None:
     now = time.time()
-    expired_rooms = [rid for rid, room in _rooms.items() if now - room["created_at"] > ROOM_TTL]
+    ip = _extract_client_ip(request)
+    cutoff = now - RATE_LIMIT_WINDOW_SECONDS
+    timestamps = [t for t in _read_rate_buckets.get(ip, []) if t > cutoff]
+    if len(timestamps) >= RATE_LIMIT_MAX_READS_PER_WINDOW:
+        _read_rate_buckets[ip] = timestamps
+        raise HTTPException(
+            status_code=429,
+            detail="Rate limit exceeded for relay read operations. Please slow down polling.",
+        )
+    timestamps.append(now)
+    _read_rate_buckets[ip] = timestamps
+
+
+def _cleanup_expired() -> None:
+    now = time.time()
+    expired_rooms = [
+        rid
+        for rid, room in _rooms.items()
+        if (now - room.get("last_active_at", room["created_at"]) > ROOM_TTL)
+        or (now - room["created_at"] > MAX_ROOM_LIFETIME_SECONDS)
+    ]
     for rid in expired_rooms:
         del _rooms[rid]
 
@@ -74,10 +130,17 @@ def _cleanup_expired() -> None:
     for bid in expired_blobs:
         del _blobs[bid]
 
+    cutoff = now - RATE_LIMIT_WINDOW_SECONDS
+    for bucket_map in (_rate_buckets, _read_rate_buckets):
+        stale_ips = [ip for ip, ts in bucket_map.items() if not ts or ts[-1] <= cutoff]
+        for ip in stale_ips:
+            del bucket_map[ip]
+
 
 class CreateRoomResponse(BaseModel):
     room_id: str
     ttl_seconds: int
+    host_token: str
 
 
 class SDPPayload(BaseModel):
@@ -100,48 +163,79 @@ class EncryptedSyncPushPayload(BaseModel):
 class EncryptedCapabilityBlobPayload(BaseModel):
     cipher_blob: str
     ttl_seconds: Optional[int] = DEFAULT_BLOB_TTL_SECONDS
+    write_token_hash: Optional[str] = None
+    write_token: Optional[str] = None
 
 
 @router.post("/room", response_model=CreateRoomResponse)
 async def create_room(request: Request):
-    """Create an ephemeral signaling room. Auto-expires after TTL."""
     _cleanup_expired()
     _check_write_rate_limit(request)
 
     if len(_rooms) >= MAX_TOTAL_ROOMS:
         raise HTTPException(status_code=503, detail="Relay room capacity reached.")
 
-    room_id = str(uuid.uuid4())[:8]
+    room_id = secrets.token_urlsafe(16)
+    host_token = secrets.token_urlsafe(24)
+    now = time.time()
     _rooms[room_id] = {
         "offer": None,
         "answer": None,
+        "host_token_hash": hashlib.sha256(host_token.encode("utf-8")).hexdigest(),
         "candidates_offer": [],
         "candidates_answer": [],
         "encrypted_packets": [],
         "next_seq": 1,
         "peers": {},
-        "created_at": time.time(),
+        "created_at": now,
+        "last_active_at": now,
     }
 
-    return CreateRoomResponse(room_id=room_id, ttl_seconds=ROOM_TTL)
+    return CreateRoomResponse(room_id=room_id, ttl_seconds=ROOM_TTL, host_token=host_token)
 
 
 @router.post("/room/{room_id}/offer")
-async def post_offer(room_id: str, payload: SDPPayload, request: Request):
+async def post_offer(
+    room_id: str,
+    payload: SDPPayload,
+    request: Request,
+    x_room_host_token: Optional[str] = Header(None, alias="X-Room-Host-Token"),
+):
     _cleanup_expired()
     _check_write_rate_limit(request)
-    if room_id not in _rooms:
+    clean_room_id = _validate_safe_id(room_id, "room_id")
+    if clean_room_id not in _rooms:
         raise HTTPException(status_code=404, detail="Room not found or expired.")
-    _rooms[room_id]["offer"] = {"sdp": payload.sdp, "type": payload.type}
+    if len(payload.sdp or "") > MAX_SDP_CHARS:
+        raise HTTPException(status_code=413, detail="SDP payload exceeds 16 KB limit.")
+
+    room = _rooms[clean_room_id]
+    if room.get("offer") is not None:
+        expected_hash = room.get("host_token_hash")
+        provided_hash = (
+            hashlib.sha256(x_room_host_token.strip().encode("utf-8")).hexdigest()
+            if x_room_host_token and x_room_host_token.strip()
+            else ""
+        )
+        if not expected_hash or not hmac.compare_digest(provided_hash, expected_hash):
+            raise HTTPException(
+                status_code=409,
+                detail="SDP offer already registered for this room.",
+            )
+
+    room["offer"] = {"sdp": payload.sdp, "type": payload.type}
+    room["last_active_at"] = time.time()
     return {"status": "offer_stored"}
 
 
 @router.get("/room/{room_id}/offer")
-async def get_offer(room_id: str):
+async def get_offer(room_id: str, request: Request):
     _cleanup_expired()
-    if room_id not in _rooms:
+    _check_read_rate_limit(request)
+    clean_room_id = _validate_safe_id(room_id, "room_id")
+    if clean_room_id not in _rooms:
         raise HTTPException(status_code=404, detail="Room not found or expired.")
-    offer = _rooms[room_id].get("offer")
+    offer = _rooms[clean_room_id].get("offer")
     if not offer:
         raise HTTPException(status_code=204, detail="No offer yet.")
     return offer
@@ -151,18 +245,29 @@ async def get_offer(room_id: str):
 async def post_answer(room_id: str, payload: SDPPayload, request: Request):
     _cleanup_expired()
     _check_write_rate_limit(request)
-    if room_id not in _rooms:
+    clean_room_id = _validate_safe_id(room_id, "room_id")
+    if clean_room_id not in _rooms:
         raise HTTPException(status_code=404, detail="Room not found or expired.")
-    _rooms[room_id]["answer"] = {"sdp": payload.sdp, "type": payload.type}
+    if len(payload.sdp or "") > MAX_SDP_CHARS:
+        raise HTTPException(status_code=413, detail="SDP payload exceeds 16 KB limit.")
+
+    room = _rooms[clean_room_id]
+    if room.get("answer") is not None:
+        raise HTTPException(status_code=409, detail="SDP answer already registered for this room.")
+
+    room["answer"] = {"sdp": payload.sdp, "type": payload.type}
+    room["last_active_at"] = time.time()
     return {"status": "answer_stored"}
 
 
 @router.get("/room/{room_id}/answer")
-async def get_answer(room_id: str):
+async def get_answer(room_id: str, request: Request):
     _cleanup_expired()
-    if room_id not in _rooms:
+    _check_read_rate_limit(request)
+    clean_room_id = _validate_safe_id(room_id, "room_id")
+    if clean_room_id not in _rooms:
         raise HTTPException(status_code=404, detail="Room not found or expired.")
-    answer = _rooms[room_id].get("answer")
+    answer = _rooms[clean_room_id].get("answer")
     if not answer:
         raise HTTPException(status_code=204, detail="No answer yet.")
     return answer
@@ -173,22 +278,33 @@ async def get_answer(room_id: str):
 async def post_candidate(room_id: str, role: str, candidate: ICECandidate, request: Request):
     _cleanup_expired()
     _check_write_rate_limit(request)
-    if room_id not in _rooms:
+    clean_room_id = _validate_safe_id(room_id, "room_id")
+    if clean_room_id not in _rooms:
         raise HTTPException(status_code=404, detail="Room not found or expired.")
     if role not in ("offer", "answer"):
         raise HTTPException(status_code=400, detail="Role must be 'offer' or 'answer'.")
-    _rooms[room_id][f"candidates_{role}"].append(candidate.model_dump())
+    if len(candidate.candidate or "") > MAX_ICE_CANDIDATE_CHARS:
+        raise HTTPException(status_code=413, detail="ICE candidate exceeds 1 KB limit.")
+
+    bucket = _rooms[clean_room_id][f"candidates_{role}"]
+    if len(bucket) >= MAX_ICE_CANDIDATES_PER_ROLE:
+        raise HTTPException(status_code=429, detail="Maximum ICE candidates reached for this room.")
+
+    bucket.append(candidate.model_dump())
+    _rooms[clean_room_id]["last_active_at"] = time.time()
     return {"status": "candidate_stored"}
 
 
 @router.get("/room/{room_id}/candidates/{role}")
-async def get_candidates(room_id: str, role: str):
+async def get_candidates(room_id: str, role: str, request: Request):
     _cleanup_expired()
-    if room_id not in _rooms:
+    _check_read_rate_limit(request)
+    clean_room_id = _validate_safe_id(room_id, "room_id")
+    if clean_room_id not in _rooms:
         raise HTTPException(status_code=404, detail="Room not found or expired.")
     if role not in ("offer", "answer"):
         raise HTTPException(status_code=400, detail="Role must be 'offer' or 'answer'.")
-    return {"candidates": _rooms[room_id].get(f"candidates_{role}", [])}
+    return {"candidates": _rooms[clean_room_id].get(f"candidates_{role}", [])}
 
 
 @router.post("/room/{room_id}/sync-push")
@@ -197,12 +313,13 @@ async def post_encrypted_sync_packet(
     payload: EncryptedSyncPushPayload,
     request: Request,
 ):
-    """
-    Zero-Knowledge Multi-Peer (1:N) Encrypted Relay Push.
-    Accepts ONLY AES-256-GCM encrypted packets (`SEKUNDO_COLLAB_v2:`, `SEKUNDO_ENC_DELTA_v2:`, `SEKUNDO_CAP_v3:`).
-    """
     _cleanup_expired()
     _check_write_rate_limit(request)
+    clean_room_id = _validate_safe_id(room_id, "room_id")
+
+    clean_peer_id = (payload.peer_id or "").strip()[:MAX_PEER_ID_CHARS]
+    if not clean_peer_id:
+        raise HTTPException(status_code=400, detail="Invalid peer_id.")
 
     cipher = (payload.cipher_packet or "").strip()
     if len(cipher) > MAX_CIPHER_PACKET_CHARS:
@@ -221,32 +338,42 @@ async def post_encrypted_sync_packet(
             detail="Zero-Knowledge violation: only AES-256-GCM encrypted packets are accepted.",
         )
 
+    if _current_relay_bytes() + len(cipher) > MAX_TOTAL_RELAY_BYTES:
+        raise HTTPException(status_code=503, detail="Global relay memory ceiling reached.")
+
     now = time.time()
-    if room_id not in _rooms:
+    if clean_room_id not in _rooms:
         if len(_rooms) >= MAX_TOTAL_ROOMS:
             raise HTTPException(status_code=503, detail="Relay room capacity reached.")
-        _rooms[room_id] = {
+        _rooms[clean_room_id] = {
             "offer": None,
             "answer": None,
+            "host_token_hash": None,
             "candidates_offer": [],
             "candidates_answer": [],
             "encrypted_packets": [],
             "next_seq": 1,
             "peers": {},
             "created_at": now,
+            "last_active_at": now,
         }
 
-    room = _rooms[room_id]
-    room["created_at"] = now
-    room["peers"][payload.peer_id] = now
+    room = _rooms[clean_room_id]
+    room["last_active_at"] = now
+    room["peers"] = {
+        pid: ts for pid, ts in room["peers"].items() if now - ts <= ACTIVE_PEER_WINDOW_SECONDS * 2
+    }
+    if clean_peer_id not in room["peers"] and len(room["peers"]) >= MAX_PEERS_PER_ROOM:
+        raise HTTPException(status_code=429, detail="Maximum peer capacity reached for this room.")
+    room["peers"][clean_peer_id] = now
 
     seq = room["next_seq"]
     room["next_seq"] = seq + 1
 
     entry = {
         "seq": seq,
-        "peer_id": payload.peer_id,
-        "packet_kind": payload.packet_kind,
+        "peer_id": clean_peer_id,
+        "packet_kind": (payload.packet_kind or "DELTA_MUTATION")[:32],
         "cipher_packet": cipher,
         "received_at": now,
     }
@@ -267,15 +394,15 @@ async def post_encrypted_sync_packet(
 @router.get("/room/{room_id}/sync-pull")
 async def get_encrypted_sync_packets(
     room_id: str,
+    request: Request,
     since_seq: int = 0,
     peer_id: Optional[str] = None,
 ):
-    """
-    Zero-Knowledge Multi-Peer (1:N) Encrypted Relay Pull.
-    """
     _cleanup_expired()
+    _check_read_rate_limit(request)
+    clean_room_id = _validate_safe_id(room_id, "room_id")
 
-    if room_id not in _rooms:
+    if clean_room_id not in _rooms:
         return {
             "packets": [],
             "latest_seq": 0,
@@ -283,10 +410,12 @@ async def get_encrypted_sync_packets(
         }
 
     now = time.time()
-    room = _rooms[room_id]
-    room["created_at"] = now
+    room = _rooms[clean_room_id]
+    room["last_active_at"] = now
     if peer_id:
-        room["peers"][peer_id] = now
+        clean_peer = peer_id.strip()[:MAX_PEER_ID_CHARS]
+        if clean_peer and (clean_peer in room["peers"] or len(room["peers"]) < MAX_PEERS_PER_ROOM):
+            room["peers"][clean_peer] = now
 
     packets = [p for p in room.get("encrypted_packets", []) if p["seq"] > since_seq]
     latest_seq = (room.get("next_seq", 1) - 1) if room.get("encrypted_packets") else 0
@@ -306,17 +435,11 @@ async def put_capability_blob(
     blob_id: str,
     payload: EncryptedCapabilityBlobPayload,
     request: Request,
+    x_sekundo_write_token: Optional[str] = Header(None, alias="X-Sekundo-Write-Token"),
 ):
-    """
-    Stores an opaque AES-256-GCM encrypted capability blob (`SEKUNDO_CAP_v3:...`).
-    The server never sees the decryption key (`#r`) or signing seed (`&w`).
-    """
     _cleanup_expired()
     _check_write_rate_limit(request)
-
-    clean_id = (blob_id or "").strip()
-    if not clean_id or len(clean_id) > 64:
-        raise HTTPException(status_code=400, detail="Invalid blob_id.")
+    clean_id = _validate_safe_id(blob_id, "blob_id")
 
     cipher = (payload.cipher_blob or "").strip()
     if len(cipher) > MAX_CIPHER_PACKET_CHARS:
@@ -330,19 +453,64 @@ async def put_capability_blob(
             detail="Zero-Knowledge violation: capability blob must be encrypted (SEKUNDO_CAP_v3:).",
         )
 
-    if clean_id not in _blobs and len(_blobs) >= MAX_TOTAL_BLOBS:
+    existing = _blobs.get(clean_id)
+    now = time.time()
+
+    if existing is not None:
+        expected_hash = existing.get("write_token_hash")
+        if not expected_hash:
+            raise HTTPException(
+                status_code=409,
+                detail="Capability blob is immutable (read-only); overwrite rejected.",
+            )
+        provided_token = (x_sekundo_write_token or payload.write_token or "").strip()
+        if not provided_token:
+            raise HTTPException(
+                status_code=403,
+                detail="Missing X-Sekundo-Write-Token required to update this capability blob.",
+            )
+        provided_hash = hashlib.sha256(provided_token.encode("utf-8")).hexdigest()
+        if not hmac.compare_digest(provided_hash, expected_hash):
+            raise HTTPException(
+                status_code=403,
+                detail="Invalid X-Sekundo-Write-Token for this capability blob.",
+            )
+
+        delta_bytes = len(cipher) - len(existing.get("cipher_blob") or "")
+        if delta_bytes > 0 and _current_relay_bytes() + delta_bytes > MAX_TOTAL_RELAY_BYTES:
+            raise HTTPException(status_code=503, detail="Global relay memory ceiling reached.")
+
+        existing["cipher_blob"] = cipher
+        existing["updated_at"] = now
+        return {
+            "status": "blob_updated",
+            "blob_id": clean_id,
+            "expires_at": existing["expires_at"],
+            "ttl_seconds": max(1, int(existing["expires_at"] - now)),
+        }
+
+    if len(_blobs) >= MAX_TOTAL_BLOBS:
         raise HTTPException(status_code=503, detail="Relay blob storage ceiling reached.")
+    if _current_relay_bytes() + len(cipher) > MAX_TOTAL_RELAY_BYTES:
+        raise HTTPException(status_code=503, detail="Global relay memory ceiling reached.")
 
     raw_ttl = payload.ttl_seconds if payload.ttl_seconds is not None else DEFAULT_BLOB_TTL_SECONDS
     if raw_ttl <= 0:
         raise HTTPException(status_code=400, detail="ttl_seconds must be positive.")
     ttl = min(int(raw_ttl), MAX_BLOB_TTL_SECONDS)
 
-    now = time.time()
+    write_hash: Optional[str] = None
+    if payload.write_token_hash:
+        cand_hash = payload.write_token_hash.strip().lower()
+        if not SHA256_HEX_RE.match(cand_hash):
+            raise HTTPException(status_code=400, detail="Invalid write_token_hash (expected 64-char SHA-256 hex).")
+        write_hash = cand_hash
+
     expires_at = now + ttl
     _blobs[clean_id] = {
         "blob_id": clean_id,
         "cipher_blob": cipher,
+        "write_token_hash": write_hash,
         "created_at": now,
         "expires_at": expires_at,
     }
@@ -352,17 +520,21 @@ async def put_capability_blob(
         "blob_id": clean_id,
         "expires_at": expires_at,
         "ttl_seconds": ttl,
+        "mutable": bool(write_hash),
     }
 
 
 @router.get("/share/blob/{blob_id}")
-async def get_capability_blob(blob_id: str):
-    """
-    Retrieves an opaque encrypted capability blob if it exists and has not expired.
-    """
+async def get_capability_blob(blob_id: str, request: Request):
     _cleanup_expired()
-    clean_id = (blob_id or "").strip()
+    _check_read_rate_limit(request)
+    clean_id = _validate_safe_id(blob_id, "blob_id")
     blob = _blobs.get(clean_id)
     if not blob:
         raise HTTPException(status_code=404, detail="Capability blob not found or expired.")
-    return blob
+    return {
+        "blob_id": blob["blob_id"],
+        "cipher_blob": blob["cipher_blob"],
+        "created_at": blob["created_at"],
+        "expires_at": blob["expires_at"],
+    }

@@ -33,11 +33,21 @@ log = logging.getLogger("logicdefense-gateway")
 
 
 def _parse_cors_origins() -> list[str]:
-    raw = (os.getenv("CORS_ALLOWED_ORIGINS") or "*").strip()
-    if not raw or raw == "*":
-        return ["*"]
-    origins = [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
-    return origins or ["*"]
+    raw = (os.getenv("CORS_ALLOWED_ORIGINS") or "").strip()
+    if raw and raw != "*":
+        origins = [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+        if origins:
+            return origins
+    env = (os.getenv("ENVIRONMENT") or "").strip().lower()
+    if env == "production":
+        return [
+            "https://heisslab.com.br",
+            "https://www.heisslab.com.br",
+            "https://sekundo.heisslab.com.br",
+            "https://api.heisslab.com.br",
+            "https://openride.network",
+        ]
+    return ["*"]
 
 
 @asynccontextmanager
@@ -112,6 +122,11 @@ from routers.sekundo_signaling_router import router as sekundo_signaling_router
 
 app.include_router(sekundo_signaling_router, prefix="/signal", tags=["Sekundo Signaling"])
 
+# 7. Sekundo & Heiss-Lab A2A v1.0 Discovery & JSON-RPC Gateway (/.well-known/agent-card.json, /a2a/*)
+from routers.a2a_router import router as a2a_router
+
+app.include_router(a2a_router)
+
 
 # ── Health Checks & Root Auto-Discovery ───────────────────────────────────────
 
@@ -121,8 +136,8 @@ async def health_check():
     return {
         "service": "LogicDefense Unified Gateway",
         "status": "online",
-        "version": "3.0.0",
-        "modules": ["cv-maker", "assistente-moeda", "ocorrencias", "licenses", "api-keys", "sekundo-signaling"],
+        "version": "3.1.0",
+        "modules": ["cv-maker", "assistente-moeda", "ocorrencias", "licenses", "api-keys", "sekundo-signaling", "sekundo-a2a-v1"],
     }
 
 

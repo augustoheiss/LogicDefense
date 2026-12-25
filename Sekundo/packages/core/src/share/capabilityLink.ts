@@ -69,6 +69,10 @@ export interface CreateCapabilityLinkResult {
   readKey: string;
   signSeed?: string;
   verifyPub?: string;
+  /** Client-derived opaque write proof for relay PUT updates (never sent on read-only links) */
+  writeToken?: string;
+  /** SHA-256 hex digest of writeToken registered on relay blob creation (C-01) */
+  writeTokenHash?: string;
   cipherBlob: string;
   encryptedBlob: string;
   qrSvgData: string;
@@ -98,6 +102,38 @@ function randomBytes(length: number): Uint8Array {
  */
 export function generateBlobId(): string {
   return toBase64URL(randomBytes(16));
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const data = new TextEncoder().encode(input);
+  const digest = await getSubtleCrypto().digest('SHA-256', data);
+  return bytesToHex(new Uint8Array(digest));
+}
+
+/**
+ * Derives an opaque relay write token from `#w` (`signSeed`) without ever exposing `signSeed`
+ * or `readKey` to the server. Read-only link holders only possess `#r` and cannot derive this token (C-01).
+ */
+export async function deriveBlobWriteToken(signSeed: string): Promise<string> {
+  const cleanSeed = (signSeed || '').trim();
+  if (!cleanSeed) {
+    throw new Error('signSeed is required to derive a capability blob write token.');
+  }
+  return sha256Hex(`sekundo:cap-blob-write:v1:${cleanSeed}`);
+}
+
+/**
+ * Computes the server-stored SHA-256 commitment (`write_token_hash`) for a mutable capability blob (C-01).
+ */
+export async function deriveBlobWriteTokenHash(signSeed: string): Promise<string> {
+  const token = await deriveBlobWriteToken(signSeed);
+  return sha256Hex(token);
 }
 
 /**
@@ -191,6 +227,16 @@ export async function decryptBlobWithReadKey(
   if (!projection || projection.version !== 3 || !Array.isArray(projection.nodes)) {
     throw new Error('Invalid decrypted ScopedProjection structure.');
   }
+
+  // Enforce capability expiration locally even when loaded from offline cache (M-03)
+  if (
+    typeof projection.expiresAtEpochSec === 'number' &&
+    Number.isFinite(projection.expiresAtEpochSec) &&
+    Math.floor(Date.now() / 1000) > projection.expiresAtEpochSec
+  ) {
+    throw new Error('Capability link has expired.');
+  }
+
   assertScopedProjectionInvariants(projection);
 
   const blobId = (rawParsed && rawParsed.blobId) || 'cap_blob';
@@ -246,10 +292,14 @@ export async function createCapabilityLink(
   const readKey = generateReadKey(); // 43 chars
   let signSeed: string | undefined;
   let verifyPub: string | undefined;
+  let writeToken: string | undefined;
+  let writeTokenHash: string | undefined;
 
   if (mode === 'edit') {
     signSeed = generateSignSeed(); // 43 chars
     verifyPub = derivePublicKeyFromSeed(signSeed);
+    writeToken = await deriveBlobWriteToken(signSeed);
+    writeTokenHash = await deriveBlobWriteTokenHash(signSeed);
   }
 
   const effectiveTtl = ttlSeconds ?? 7 * 24 * 3600;
@@ -299,6 +349,8 @@ export async function createCapabilityLink(
     readKey,
     ...(signSeed ? { signSeed } : {}),
     ...(verifyPub ? { verifyPub } : {}),
+    ...(writeToken ? { writeToken } : {}),
+    ...(writeTokenHash ? { writeTokenHash } : {}),
     cipherBlob,
     encryptedBlob: cipherBlob,
     qrSvgData: url,

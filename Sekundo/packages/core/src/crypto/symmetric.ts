@@ -270,14 +270,19 @@ export async function compress(input: string): Promise<Uint8Array> {
     writer.close();
 
     // Read all compressed chunks
+    const MAX_DECOMPRESSED_BYTES = 20 * 1024 * 1024; // 20 MB gzip decompression bomb cap (H-06)
     const chunks: Uint8Array[] = [];
     let totalLength = 0;
 
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      chunks.push(value);
       totalLength += value.length;
+      if (totalLength > MAX_DECOMPRESSED_BYTES) {
+        try { await reader.cancel(); } catch {}
+        throw new Error('Compressed payload exceeds maximum safe decompressed size (20 MB).');
+      }
+      chunks.push(value);
     }
 
     // Concatenate chunks
@@ -322,14 +327,19 @@ export async function decompress(compressed: Uint8Array): Promise<string> {
     writer.write(compressed as any);
     writer.close();
 
+    const MAX_DECOMPRESSED_BYTES = 20 * 1024 * 1024; // 20 MB gzip decompression bomb cap (H-06)
     const chunks: Uint8Array[] = [];
     let totalLength = 0;
 
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      chunks.push(value);
       totalLength += value.length;
+      if (totalLength > MAX_DECOMPRESSED_BYTES) {
+        try { await reader.cancel(); } catch {}
+        throw new Error('Compressed payload exceeds maximum safe decompressed size (20 MB).');
+      }
+      chunks.push(value);
     }
 
     const result = new Uint8Array(totalLength);

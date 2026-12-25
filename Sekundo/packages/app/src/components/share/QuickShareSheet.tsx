@@ -253,6 +253,7 @@ export function QuickShareSheet({
       saveCapabilityBlobToLocalCache(artifacts.blobId, artifacts.cipherBlob);
 
       // Push encrypted blob to stateless Zero-Knowledge relay
+      // Read-only blobs omit write_token_hash (create-once immutable); edit blobs register write_token_hash (C-01)
       try {
         const res = await fetch(API.share.blob(artifacts.blobId), {
           method: 'PUT',
@@ -260,6 +261,7 @@ export function QuickShareSheet({
           body: JSON.stringify({
             cipher_blob: artifacts.cipherBlob,
             ttl_seconds: 7 * 24 * 3600,
+            ...(artifacts.writeTokenHash ? { write_token_hash: artifacts.writeTokenHash } : {}),
           }),
         });
         setRelayStatus(res.ok ? 'uploaded' : 'local_only');

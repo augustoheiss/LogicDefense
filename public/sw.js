@@ -5,7 +5,7 @@
  * nunca cacheia text/html em pedidos de scripts/assets/JSON e evita travamentos em chunks lazy.
  */
 
-const CACHE_NAME = 'heisslab-offline-v5'
+const CACHE_NAME = 'heisslab-offline-v6'
 
 const STATIC_ASSETS = [
   '/',
@@ -90,13 +90,19 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url)
 
-  // Ignora origens externas, chamadas de API/Signaling e o próprio sw.js
+  // Ignora origens externas, chamadas de API/Signaling/A2A/Blobs/Capability Links e o próprio sw.js
   if (
     url.origin !== self.location.origin ||
     url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/a2a/') ||
     url.pathname.startsWith('/signal/') ||
+    url.pathname.startsWith('/share/') ||
+    url.pathname.startsWith('/s/') ||
     url.pathname.startsWith('/webhooks/') ||
-    url.pathname === '/sw.js'
+    url.pathname === '/sw.js' ||
+    url.pathname.endsWith('/sw.js') ||
+    url.searchParams.has('api_key') ||
+    url.searchParams.has('token')
   ) {
     return
   }
@@ -128,11 +134,14 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request).then((response) => {
       const contentType = response.headers.get('content-type') || ''
+      const cacheControl = (response.headers.get('cache-control') || '').toLowerCase()
       const isSafeToCache =
         response &&
         response.status === 200 &&
         response.type === 'basic' &&
         !response.redirected &&
+        !cacheControl.includes('no-store') &&
+        !cacheControl.includes('private') &&
         (event.request.destination !== 'document' || contentType.includes('text/html'))
 
       if (isSafeToCache) {
