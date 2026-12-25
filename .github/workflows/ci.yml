@@ -374,7 +374,7 @@ jobs:
             exit 1
           fi
 
-          for ROUTE in "/healthz-web" "/" "/laboratorio/cv-maker" "/laboratorio/sekundo" "/laboratorio/assistente-moeda" "/s/ci-smoke-id" "/sitemap.xml" "/llms.txt" "/.well-known/agent.json" "/api/health" "/api/v1/openapi.json"; do
+          for ROUTE in "/healthz-web" "/" "/laboratorio/cv-maker" "/laboratorio/sekundo" "/repositorio/enem" "/jogos/logic-battle" "/diario" "/sobre" "/s/ci-smoke-id" "/sitemap.xml" "/llms.txt" "/.well-known/agent.json" "/api/health" "/api/v1/openapi.json"; do
             CODE="$(curl -sS -o /tmp/ld-smoke-body.txt -w "%{http_code}" "http://127.0.0.1:8089${ROUTE}")"
             echo "SMOKE GET ${ROUTE} -> HTTP ${CODE}"
             if [ "${CODE}" != "200" ]; then
@@ -383,6 +383,30 @@ jobs:
               exit 1
             fi
           done
+
+          # Prove missing hashed JS chunk returns true HTTP 404 (never 200 text/html SPA fallback!)
+          MISSING_CHUNK_CODE="$(curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:8089/assets/nonexistent-stale-chunk.js")"
+          echo "SMOKE GET /assets/nonexistent-stale-chunk.js -> HTTP ${MISSING_CHUNK_CODE}"
+          if [ "${MISSING_CHUNK_CODE}" != "404" ]; then
+            echo "::error::Missing asset returned HTTP ${MISSING_CHUNK_CODE} instead of 404 (SPA fallback poisoning chunks!)"
+            exit 1
+          fi
+
+          # Prove legacy /laboratorio/assistente-moeda redirects 301 -> /laboratorio/sekundo/coin
+          MOEDA_REDIR_CODE="$(curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:8089/laboratorio/assistente-moeda")"
+          echo "SMOKE GET /laboratorio/assistente-moeda -> HTTP ${MOEDA_REDIR_CODE}"
+          if [ "${MOEDA_REDIR_CODE}" != "301" ]; then
+            echo "::error::Expected HTTP 301 redirect on /laboratorio/assistente-moeda, got ${MOEDA_REDIR_CODE}"
+            exit 1
+          fi
+
+          # Prove /sw.js sends no-cache header
+          SW_HDR="$(curl -sSI "http://127.0.0.1:8089/sw.js" | grep -i '^cache-control:' || true)"
+          echo "SMOKE /sw.js ${SW_HDR}"
+          echo "${SW_HDR}" | grep -qi 'no-cache' || {
+            echo "::error::/sw.js missing Cache-Control: no-cache header"
+            exit 1
+          }
 
           # Prove Sekundo signaling proxy rewrite works end-to-end
           ROOM_CODE="$(curl -sS -X POST -o /tmp/ld-smoke-body.txt -w "%{http_code}" "http://127.0.0.1:8089/signal/room")"

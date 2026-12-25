@@ -4,39 +4,23 @@ import path from 'path';
 
 const rootDir = process.cwd();
 
-// Paths for Assistente-Moeda
-const expoAppDir = path.join(rootDir, 'Assistente-Moeda-App');
-const targetPublicDir = path.join(rootDir, 'public', 'laboratorio', 'assistente-moeda');
-
-// Paths for Sekundo
+// Paths for Sekundo (includes unified Coin-Engine financial module at /laboratorio/sekundo/coin)
 const sekundoRootDir = path.join(rootDir, 'Sekundo');
 const sekundoAppDir = path.join(sekundoRootDir, 'packages', 'app');
 const targetSekundoPublicDir = path.join(rootDir, 'public', 'laboratorio', 'sekundo');
+const legacyMoedaPublicDir = path.join(rootDir, 'public', 'laboratorio', 'assistente-moeda');
 
 process.env.NODE_OPTIONS = (process.env.NODE_OPTIONS || '') + ' --max-old-space-size=4096';
 
 console.log('🚀 Starting full production build process...');
 
-// -----------------------------------------------------------------------------
-// 1. Build Assistente-Moeda
-// -----------------------------------------------------------------------------
-console.log('📦 Installing Assistente-Moeda sub-dependencies...');
-execSync('npm install --no-audit --no-fund', { cwd: expoAppDir, stdio: 'inherit' });
-
-console.log('📦 Building Assistente-Moeda Expo Web app...');
-execSync('npm run build:web', { cwd: expoAppDir, stdio: 'inherit' });
-
-console.log('🧹 Cleaning Assistente-Moeda target public directory...');
-if (fs.existsSync(targetPublicDir)) {
-  fs.rmSync(targetPublicDir, { recursive: true, force: true });
+// Remove any leftover legacy standalone Assistente-Moeda web output (consolidated inside Sekundo)
+if (fs.existsSync(legacyMoedaPublicDir)) {
+  fs.rmSync(legacyMoedaPublicDir, { recursive: true, force: true });
 }
-fs.mkdirSync(targetPublicDir, { recursive: true });
-
-console.log('📋 Copying Assistente-Moeda web build to public assets...');
-copyRecursiveSync(path.join(expoAppDir, 'dist'), targetPublicDir);
 
 // -----------------------------------------------------------------------------
-// 2. Build Sekundo
+// 1. Build Sekundo (includes unified Coin-Engine)
 // -----------------------------------------------------------------------------
 console.log('📦 Installing Sekundo monorepo dependencies...');
 execSync('npm install --no-audit --no-fund', { cwd: sekundoRootDir, stdio: 'inherit' });
@@ -54,13 +38,13 @@ console.log('📋 Copying Sekundo web build to public assets...');
 copyRecursiveSync(path.join(sekundoAppDir, 'dist'), targetSekundoPublicDir);
 
 // -----------------------------------------------------------------------------
-// 3. Ensure Open Graph Preview Cards (1200x630) & Page Icons exist in public/
+// 2. Ensure Open Graph Preview Cards (1200x630) & Page Icons exist in public/
 // -----------------------------------------------------------------------------
 console.log('🎨 Ensuring Open Graph preview cards and route icons...');
 execSync('node scripts/generate-og-assets.mjs', { cwd: rootDir, stdio: 'inherit' });
 
 // -----------------------------------------------------------------------------
-// 4. Build main Vite App + Materialize Route SEO Shells & Sitemap
+// 3. Build main Vite App + Materialize Route SEO Shells & Sitemap
 // -----------------------------------------------------------------------------
 console.log('⚡ Building main LogicDefense portal & per-route SEO shells...');
 execSync('npm run build:vite', { cwd: rootDir, stdio: 'inherit' });

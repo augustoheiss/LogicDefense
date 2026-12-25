@@ -1,6 +1,6 @@
 # LogicDefense (Heiss-Lab) — Internal Web Router (Caddy 2)
-# Runs behind global-caddy on port 8080 and replicates 100% of vercel.json rewrites,
-# cleanUrls: true, trailingSlash: false, 37 prerendered SEO shells, and Expo Web sub-apps.
+# Runs behind global-caddy on port 8080 and serves the Vite portal, prerendered SEO shells,
+# Sekundo Expo Web (including integrated Coin-Engine), and reverse-proxies /api/* & /signal/*.
 {
   auto_https off
   admin off
@@ -23,14 +23,70 @@
 
   # Internal healthcheck endpoint for Docker & CI smoke tests
   handle /healthz-web {
+    header Cache-Control "no-store"
     respond "ok" 200
   }
 
-  # Immutable cache for fingerprinted assets & fonts
-  @immutable path /assets/* /fonts/*
-  header @immutable Cache-Control "public, max-age=31536000, immutable"
+  # Service Worker must NEVER be heuristically cached by browsers
+  handle /sw.js {
+    header Cache-Control "no-cache, no-store, must-revalidate"
+    file_server
+  }
 
-  # ── API & Webhook Reverse Proxy (replaces Vercel -> Render double proxy) ───
+  # ── Fingerprinted Static Assets & Data — STRICT file_server (NEVER /index.html fallback!) ──
+  # Missing chunks after a deploy MUST return HTTP 404 (not 200 text/html) so Vite
+  # vite:preloadError triggers instant automatic recovery without requiring manual F5.
+  handle /assets/* {
+    header Cache-Control "public, max-age=31536000, immutable"
+    file_server
+  }
+
+  handle /fonts/* {
+    header Cache-Control "public, max-age=31536000, immutable"
+    file_server
+  }
+
+  handle /laboratorio/sekundo/_expo/* {
+    header Cache-Control "public, max-age=31536000, immutable"
+    file_server
+  }
+
+  handle /laboratorio/sekundo/assets/* {
+    header Cache-Control "public, max-age=31536000, immutable"
+    file_server
+  }
+
+  handle /og/* {
+    header Cache-Control "public, max-age=86400"
+    file_server
+  }
+
+  handle /icons/* {
+    header Cache-Control "public, max-age=86400"
+    file_server
+  }
+
+  handle /cv-backgrounds/* {
+    header Cache-Control "public, max-age=86400"
+    file_server
+  }
+
+  handle /aulas/* {
+    header Cache-Control "no-cache"
+    file_server
+  }
+
+  handle /questoes/* {
+    header Cache-Control "no-cache"
+    file_server
+  }
+
+  handle /data/* {
+    header Cache-Control "no-cache"
+    file_server
+  }
+
+  # ── API & Signaling Reverse Proxy ──────────────────────────────────────────
   handle /api/* {
     reverse_proxy {$API_UPSTREAM:logicdefense-api:8000} {
       flush_interval -1
@@ -47,33 +103,45 @@
     }
   }
 
-  # Replicates vercel.json: /share/:path* -> /signal/share/:path*
+  # Replicates /share/:path* -> /signal/share/:path*
   handle_path /share/* {
     rewrite * /signal/share{uri}
     reverse_proxy {$API_UPSTREAM:logicdefense-api:8000}
   }
 
+  # ── Legacy Assistente Moeda Web Route -> Consolidated inside Sekundo Coin-Engine ──
+  handle /laboratorio/assistente-moeda {
+    redir /laboratorio/sekundo/coin 301
+  }
+
+  handle /laboratorio/assistente-moeda/* {
+    redir /laboratorio/sekundo/coin 301
+  }
+
   # ── Sekundo Expo Web Sub-App & Short Links (/s/:id) ────────────────────────
   handle /s/* {
+    header Cache-Control "no-cache"
     rewrite * /laboratorio/sekundo/index.html
     file_server
   }
 
   handle /laboratorio/sekundo/* {
+    header Cache-Control "no-cache"
     try_files {path} /laboratorio/sekundo/index.html
     file_server
   }
 
-  # ── Assistente Moeda Expo Web Sub-App ──────────────────────────────────────
-  handle /laboratorio/assistente-moeda/* {
-    try_files {path} /laboratorio/assistente-moeda/index.html
+  # ── Root Portal, 6 Games, CV Maker 4.0 & Prerendered SEO Shells ───────────
+  # Always revalidate HTML via ETag so browsers pick up new chunk hashes immediately.
+  handle {
+    header Cache-Control "no-cache"
+    try_files {path} {path}.html {path}/index.html /index.html
     file_server
   }
 
-  # ── Root Portal, 6 Games, CV Maker 4.0 & 37 Prerendered SEO Shells ────────
-  # Matches vercel.json cleanUrls: true & trailingSlash: false
-  handle {
-    try_files {path} {path}.html {path}/index.html /index.html
-    file_server
+  # Never cache 404/5xx error responses as immutable
+  handle_errors {
+    header Cache-Control "no-store"
+    respond "{err.status_code} {err.status_text}"
   }
 }
