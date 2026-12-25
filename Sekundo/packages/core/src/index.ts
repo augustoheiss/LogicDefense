@@ -794,11 +794,14 @@ export {
   CAPABILITY_BLOB_PREFIX,
   generateBlobId,
   generateReadKey,
+  deriveBlobWriteToken,
+  deriveBlobWriteTokenHash,
   encryptBlobWithReadKey,
   decryptBlobWithReadKey,
   createCapabilityLink,
   parseCapabilityUrl,
 } from './share/capabilityLink';
+export { sanitizePrivilegeRosterForTransport } from './crypto/tokenGenerator';
 export type {
   CapabilityBlobEnvelopeV3,
   CreateCapabilityLinkInput,
@@ -834,6 +837,33 @@ export type {
   SmartDecodedSpreadsheetResult,
   DiagnosticMappingContext,
 } from './csv/importPipeline';
+
+// Sovereign Personal Passport (did:key Ed25519) & OpenRide-Compatible A2A v1.0 AgentCard
+export {
+  DID_KEY_RE,
+  OPENRIDE_DISPATCH_EXT_URI,
+  SEKUNDO_WORKSPACE_EXT_URI,
+  encodeBase58Btc,
+  decodeBase58Btc,
+  canonicalizeJcs,
+  assertNoPiiInAgentCardMetadata,
+  deriveDidKeyFromPublicKey,
+  extractPublicKeyFromDidKey,
+  createPersonalPassport,
+  signAgentCardPayload,
+  verifyAgentCardSelfSignature,
+  buildSignedSekundoAgentCard,
+  exportEncryptedPassportBackup,
+  importEncryptedPassportBackup,
+} from './identity/personalPassport';
+export type {
+  SekundoServiceRole,
+  Ed25519PublicKeyJwk,
+  SovereignPersonalPassport,
+  SovereignPassportSecretBundle,
+  DetachedFlattenedJwsSignature,
+  SekundoA2AAgentCard,
+} from './identity/personalPassport';
 
 // Headless Vertical Searchable Filter Engine (Combobox Vertical)
 export {

@@ -1,10 +1,33 @@
 {
-  "name": "Sekundo — Logística Soberana de Territórios",
+  "name": "Sekundo — Workspace Soberano & Agentes",
   "short_name": "Sekundo",
-  "description": "Prancheta de campo, mapas táticos e sincronização HLC 100% local-first e soberana.",
-  "start_url": "/",
+  "description": "Workspace Local-First com 10 Engines Determinísticas, Finanças, Mapas CAD/GIS, Estúdio PDF e Protocolo A2A v1.0 / MCP interoperável com OpenRide.",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#0B0D12",
-  "theme_color": "#FFB800",
-  "orientation": "portrait-primary"
+  "background_color": "#0D1117",
+  "theme_color": "#1D4ED8",
+  "orientation": "any",
+  "shortcuts": [
+    {
+      "name": "Agent Hub (A2A & Passaporte)",
+      "short_name": "Agent Hub",
+      "url": "./agent-hub"
+    },
+    {
+      "name": "Finanças (Coin-Engine)",
+      "short_name": "Finanças",
+      "url": "./coin"
+    },
+    {
+      "name": "Cockpit Hoje",
+      "short_name": "Hoje",
+      "url": "./hoje"
+    },
+    {
+      "name": "Mapa CAD 2D",
+      "short_name": "Mapa",
+      "url": "./territory-map"
+    }
+  ]
 }

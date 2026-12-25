@@ -40,15 +40,12 @@ export function serializeCSV(rows: CSVRow[]): string {
 
   const headers = Array.from(allHeadersSet);
 
-  const isSafeNegativeNumber = (s: string): boolean => /^-\d+(\.\d+)?$/.test(s.trim());
+  const isSafeNegativeNumber = (s: string): boolean => /^[-+]\d+(\.\d+)?$/.test(s.trim());
 
   const sanitizeFormulaPrefix = (s: string): string => {
-    if (!s) return s;
-    const first = s[0];
-    if (first === '=' || first === '+' || first === '@' || first === '\t' || first === '\r') {
-      return `'${s}`;
-    }
-    if (first === '-' && !isSafeNegativeNumber(s)) {
+    if (!s || isSafeNegativeNumber(s)) return s;
+    const trimmed = s.trimStart();
+    if (/^[=@\t\r]/.test(s) || /^[=+\-@]/.test(trimmed)) {
       return `'${s}`;
     }
     return s;
@@ -68,8 +65,8 @@ export function serializeCSV(rows: CSVRow[]): string {
 
   const csvLines: string[] = [];
   
-  // Add headers line
-  csvLines.push(headers.join(','));
+  // Add sanitized headers line (H-07)
+  csvLines.push(headers.map((h) => escapeCell(h)).join(','));
 
   // Add data lines
   for (const row of rows) {

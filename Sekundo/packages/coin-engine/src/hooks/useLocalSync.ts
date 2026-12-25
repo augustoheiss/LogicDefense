@@ -174,8 +174,11 @@ export function useLocalSync() {
     try {
       setStatus('syncing');
       const sinceSeq = await getStoredSeqNumberAsync(tableId);
-      const url = `${API_BASE_URL}/sync/pending?api_key=${encodeURIComponent(activeKey)}&since_seq=${sinceSeq}`;
-      const res = await fetch(url);
+      // H-08: Send X-Spreadsheet-Key in HTTP header rather than URL query string
+      const url = `${API_BASE_URL}/sync/pending?since_seq=${sinceSeq}`;
+      const res = await fetch(url, {
+        headers: { 'X-Spreadsheet-Key': activeKey },
+      });
       
       if (res.status === 401) {
         setStatus('key_rotated');

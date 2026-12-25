@@ -57,8 +57,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
     allow_credentials=False,  # No cookies, no sessions — stateless
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "X-Sekundo-Admin-Key"],
+    allow_methods=["GET", "POST", "PUT"],
+    allow_headers=["Content-Type", "X-Sekundo-Admin-Key", "X-Sekundo-Write-Token", "X-Room-Host-Token"],
 )
 
 

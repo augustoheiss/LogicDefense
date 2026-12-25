@@ -18,6 +18,8 @@
     X-Content-Type-Options "nosniff"
     Referrer-Policy "strict-origin-when-cross-origin"
     X-Frame-Options "SAMEORIGIN"
+    Cross-Origin-Opener-Policy "same-origin-allow-popups"
+    Cross-Origin-Resource-Policy "same-origin"
     Permissions-Policy "geolocation=(), microphone=(), camera=()"
   }
 
@@ -88,16 +90,26 @@
 
   # ── API & Signaling Reverse Proxy ──────────────────────────────────────────
   handle /api/* {
+    header Cache-Control "no-store, private"
+    reverse_proxy {$API_UPSTREAM:logicdefense-api:8000} {
+      flush_interval -1
+    }
+  }
+
+  handle /a2a/* {
+    header Cache-Control "no-store, private"
     reverse_proxy {$API_UPSTREAM:logicdefense-api:8000} {
       flush_interval -1
     }
   }
 
   handle /webhooks/* {
+    header Cache-Control "no-store, private"
     reverse_proxy {$API_UPSTREAM:logicdefense-api:8000}
   }
 
   handle /signal/* {
+    header Cache-Control "no-store, private"
     reverse_proxy {$API_UPSTREAM:logicdefense-api:8000} {
       flush_interval -1
     }
@@ -105,6 +117,7 @@
 
   # Replicates /share/:path* -> /signal/share/:path*
   handle_path /share/* {
+    header Cache-Control "no-store, private"
     rewrite * /signal/share{uri}
     reverse_proxy {$API_UPSTREAM:logicdefense-api:8000}
   }
@@ -115,14 +128,21 @@
 
   # ── Sekundo Expo Web Sub-App & Short Links (/s/:id) ────────────────────────
   handle /s/* {
-    header Cache-Control "no-cache"
+    header Cache-Control "no-cache, no-store, private"
+    header Permissions-Policy "geolocation=(self), microphone=(), camera=()"
     rewrite * /laboratorio/sekundo/index.html
+    file_server
+  }
+
+  handle /laboratorio/sekundo/sw.js {
+    header Cache-Control "no-cache, no-store, must-revalidate"
     file_server
   }
 
   handle /laboratorio/sekundo/* {
     header Cache-Control "no-cache"
-    try_files {path} /laboratorio/sekundo/index.html
+    header Permissions-Policy "geolocation=(self), microphone=(), camera=()"
+    try_files {path} {path}/index.html {path}.html /laboratorio/sekundo/index.html
     file_server
   }
 

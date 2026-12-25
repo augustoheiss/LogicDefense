@@ -15,6 +15,10 @@ import { useSkeleton } from '../hooks/useSkeleton';
 import {
   generateToken,
   buildShareURL,
+  sanitizePrivilegeRosterForTransport,
+  generateSignSeed,
+  derivePublicKeyFromSeed,
+  signCollabPacket,
   DEFAULT_PRIVILEGE_MATRIX_PARTICIPANTS,
   ensureParticipantPrivilegeMatrix,
   hasActivePrivileges,
@@ -217,17 +221,22 @@ export default function ShareEvent() {
         summary: `Link simultâneo E2EE gerado (Sala ${activeRoomId}) com ${governanceStats.authorizedViewers} credenciados (${governanceStats.adminCount} c/ Selo Admin).`,
       });
 
-      // 3. Generate encrypted Base64URL token with embedded Privilege Roster + Room ID + Audit Log
+      // 3. Generate per-room Ed25519 keypair + sanitized privilege roster (C-03: never leak plaintext accessPin!)
+      const roomSignSeed = generateSignSeed();
+      const roomVerifyPub = derivePublicKeyFromSeed(roomSignSeed);
+      const sanitizedRoster = sanitizePrivilegeRosterForTransport(privilegeRoster) || [];
+
       const token = await generateToken(event, effectiveRegistry, passphrase, {
-        privilegeRoster,
+        privilegeRoster: sanitizedRoster,
         roomId: activeRoomId,
+        verifyPub: roomVerifyPub,
         activityLog: updatedLog,
       });
 
-      // 4. Push initial encrypted SNAPSHOT_SYNC packet to the room (best-effort)
+      // 4. Push initial Ed25519-signed & PIN-redacted SNAPSHOT_SYNC packet to the room (best-effort)
       try {
         const currentLog = await loadPersistedActivityLog(effectiveEventId);
-        const cipherPacket = await encodeEncryptedCollabPacket(
+        const signedInitialPacket = signCollabPacket(
           {
             protocol: 'SEKUNDO_COLLAB_v2',
             packetId: `pkt_init_${Date.now().toString(36)}`,
@@ -237,18 +246,19 @@ export default function ShareEvent() {
             kind: 'SNAPSHOT_SYNC',
             author: {
               peerId: 'admin_host',
-              participantId: privilegeRoster.find((p) => p.hasAdminSeal)?.id || 'p-01',
-              fullName: privilegeRoster.find((p) => p.hasAdminSeal)?.name || 'Coordenador Host',
-              groupTag: privilegeRoster.find((p) => p.hasAdminSeal)?.groupTag || 'Grupo 1',
+              participantId: sanitizedRoster.find((p) => p.hasAdminSeal)?.id || 'p-01',
+              fullName: sanitizedRoster.find((p) => p.hasAdminSeal)?.name || 'Coordenador Host',
+              groupTag: sanitizedRoster.find((p) => p.hasAdminSeal)?.groupTag || 'Grupo 1',
               role: 'ADMIN_SEAL',
               hasAdminSeal: true,
             },
             skeleton: Object.values(effectiveRegistry),
-            privilegeRoster,
+            privilegeRoster: sanitizedRoster,
             activityEntries: currentLog.slice(-40),
           },
-          passphrase
+          roomSignSeed
         );
+        const cipherPacket = await encodeEncryptedCollabPacket(signedInitialPacket, passphrase);
         await fetch(API.signal.syncPush(activeRoomId), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

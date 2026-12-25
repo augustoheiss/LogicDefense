@@ -328,13 +328,27 @@ export function verifyParticipantAdmission(
             'PIN de cadastro inválido. Verifique o PIN com o Administrador da planilha.',
         };
       }
+    } else {
+      // H-02: Fail-closed when requirePinMatch is active but profile has no configured PIN or hash
+      return {
+        allowed: false,
+        role: 'UNAUTHORIZED',
+        rejectionReason: 'PIN_MISMATCH',
+        matchedParticipant: matched,
+        errorMessage:
+          'Este perfil não possui PIN configurado. Solicite ao Administrador que defina um PIN antes de acessar.',
+      };
     }
   }
 
   const role: SpreadsheetAccessRole = isAdmin ? 'ADMIN_SEAL' : 'VIEWER';
   const nowIso = new Date().toISOString();
+  const csprngSuffix =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+      : Math.random().toString(36).slice(2, 10);
   const principal: AuthenticatedSessionPrincipal = {
-    sessionId: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    sessionId: `sess_${Date.now()}_${csprngSuffix}`,
     eventId: input.eventId || 'global',
     participantId: matched.id,
     fullName: matched.name,

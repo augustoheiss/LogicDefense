@@ -5,9 +5,11 @@
  * Chave de Produção Live e especificação OpenAPI 3.1.0 oficial.
  */
 
+import { resolveCoinApiBaseUrl } from './api';
+
 export const DEFAULT_PUBLIC_API_KEY = '';
 export const PUBLIC_API_HEADER_NAME = 'X-Spreadsheet-Key';
-export const DEFAULT_PUBLIC_API_URL = process.env.EXPO_PUBLIC_AI_BACKEND_URL || process.env.EXPO_PUBLIC_API_URL || 'https://api.sekundo.local';
+export const DEFAULT_PUBLIC_API_URL = resolveCoinApiBaseUrl();
 export const LOCAL_PUBLIC_API_URL = 'http://localhost:8000';
 
 export interface AppendTransactionItem {
@@ -93,8 +95,8 @@ export const OPENAPI_SPEC_V1 = {
   },
   "servers": [
     {
-      "url": "https://api.sekundo.local",
-      "description": "Active API Server"
+      "url": "https://api.heisslab.com.br",
+      "description": "Production LogicDefense / Sekundo Unified Gateway"
     }
   ],
   "paths": {

@@ -454,7 +454,8 @@ function TerritoryLeafletDomMap(props: TerritoryLeafletMapProps) {
       }: ${formatRouteDistance(route.distanceMeters)} (${formatRouteDuration(route.durationSeconds)})${
         route.label ? ` → ${route.label}` : ''
       }`;
-      mainLine.bindTooltip(summaryText, { sticky: true });
+      // H-05: Always bind an HTMLElement built with textContent so Leaflet never parses HTML via innerHTML
+      mainLine.bindTooltip(el('span', { text: summaryText }), { sticky: true });
 
       routeGrp.addLayer(casing);
       routeGrp.addLayer(mainLine);
@@ -501,7 +502,10 @@ function TerritoryLeafletDomMap(props: TerritoryLeafletMapProps) {
               iconAnchor: [12, 12],
             }),
           });
-          stopMarker.bindTooltip(`🏁 Parada ${stop.order}: ${stop.label}`, { direction: 'top' });
+          stopMarker.bindTooltip(
+            el('span', { text: `🏁 Parada ${stop.order}: ${stop.label}` }),
+            { direction: 'top' }
+          );
           routeGrp.addLayer(stopMarker);
         }
       } else {

@@ -7,6 +7,7 @@ Zero C/Rust compilation requirements — 100% compatible with all Python version
 import os
 import sqlite3
 import hashlib
+import hmac
 import secrets
 import logging
 import httpx
@@ -22,7 +23,7 @@ def is_godmode_key(raw_key: str) -> bool:
     if not clean_k:
         return False
     godmode_secret = get_godmode_secret()
-    if godmode_secret and clean_k == godmode_secret:
+    if godmode_secret and hmac.compare_digest(clean_k, godmode_secret):
         return True
     return False
 
@@ -665,6 +666,37 @@ def revoke_spreadsheet_api_key(table_id: str, raw_key: str | None = None, key_ha
         conn.commit()
         return True, True
 
+def get_active_spreadsheet_api_key_by_table(table_id: str) -> dict | None:
+    """
+    Retrieves the currently active, unexpired spreadsheet API key record for a given `table_id`.
+    Used for ownership verification on rotation/revocation (C-02 anti-IDOR guard).
+    """
+    clean_tid = (table_id or "").strip()
+    if not clean_tid:
+        return None
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT * FROM spreadsheet_api_keys WHERE table_id = ? AND is_active = 1 LIMIT 1",
+            (clean_tid,),
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        record = dict(row)
+        key_exp_str = record.get("expires_at")
+        if key_exp_str:
+            try:
+                exp_dt = datetime.fromisoformat(key_exp_str.replace("Z", "+00:00"))
+                if exp_dt.tzinfo is None:
+                    exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+                if exp_dt < datetime.now(timezone.utc):
+                    return None
+            except Exception:
+                pass
+        return record
+
+
 def get_spreadsheet_api_key(key_hash: str) -> dict | None:
     """Retrieves spreadsheet API key info by its hash if active (is_active == 1) and not expired."""
     env_key = (os.getenv("SPREADSHEET_API_KEY") or "").strip()
@@ -690,10 +722,14 @@ def get_spreadsheet_api_key(key_hash: str) -> dict | None:
             return None
         
         api_key_data = dict(row)
-        logger.info(f"[DB Debug] get_spreadsheet_api_key record: {api_key_data}")
+        logger.debug(
+            "[DB] get_spreadsheet_api_key table_id=%s hint=%s",
+            api_key_data.get("table_id"),
+            api_key_data.get("key_hint"),
+        )
         is_act = api_key_data.get("is_active")
         if is_act is not None and not bool(int(is_act)):
-            logger.warning(f"[DB Debug] Key is_active is 0/False for key_hash {key_hash}: {api_key_data}")
+            logger.warning("[DB] Key inactive for table_id=%s", api_key_data.get("table_id"))
             return None
 
         # Check API Key expiration TTL (expires_at)

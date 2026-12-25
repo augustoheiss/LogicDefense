@@ -241,12 +241,17 @@ function inflateRawSync(src: Uint8Array): Uint8Array {
     return sym;
   };
 
-  let out = new Uint8Array(Math.max(4096, src.length * 4));
+  const MAX_INFLATE_BYTES = 20 * 1024 * 1024; // 20 MB cap against ZIP/DEFLATE bombs (H-06)
+  let out = new Uint8Array(Math.min(MAX_INFLATE_BYTES, Math.max(4096, src.length * 4)));
   let outLen = 0;
   const ensureCap = (extra: number) => {
+    if (outLen + extra > MAX_INFLATE_BYTES) {
+      throw new Error('ZIP/DEFLATE decompression limit exceeded (20 MB cap).');
+    }
     if (outLen + extra <= out.length) return;
     let nextCap = out.length * 2;
     while (nextCap < outLen + extra) nextCap *= 2;
+    nextCap = Math.min(nextCap, MAX_INFLATE_BYTES);
     const next = new Uint8Array(nextCap);
     next.set(out.subarray(0, outLen));
     out = next;
@@ -260,9 +265,19 @@ function inflateRawSync(src: Uint8Array): Uint8Array {
       // Uncompressed block
       bitPos = (bitPos + 7) & ~7;
       const bytePos = bitPos >>> 3;
+      if (bytePos + 4 > src.length) {
+        throw new Error('Malformed DEFLATE uncompressed block header.');
+      }
       const len = src[bytePos] | (src[bytePos + 1] << 8);
+      const nlen = src[bytePos + 2] | (src[bytePos + 3] << 8);
+      if ((len ^ 0xffff) !== nlen) {
+        throw new Error('Corrupted DEFLATE uncompressed block NLEN check.');
+      }
       bitPos += 32; // skip LEN and NLEN
       const dataStart = bitPos >>> 3;
+      if (dataStart + len > src.length) {
+        throw new Error('DEFLATE uncompressed block exceeds input buffer.');
+      }
       ensureCap(len);
       out.set(src.subarray(dataStart, dataStart + len), outLen);
       outLen += len;
@@ -312,9 +327,18 @@ function inflateRawSync(src: Uint8Array): Uint8Array {
           out[outLen++] = sym;
         } else {
           const lenIdx = sym - 257;
+          if (lenIdx < 0 || lenIdx >= LENGTH_BASE.length) {
+            throw new Error('Invalid DEFLATE length symbol.');
+          }
           const length = LENGTH_BASE[lenIdx] + readBits(LENGTH_EXTRA[lenIdx]);
           const distSym = decodeSymbol(distTable);
+          if (distSym < 0 || distSym >= DIST_BASE.length) {
+            throw new Error('Invalid DEFLATE distance symbol.');
+          }
           const dist = DIST_BASE[distSym] + readBits(DIST_EXTRA[distSym]);
+          if (dist <= 0 || dist > outLen) {
+            throw new Error('DEFLATE back-reference distance out of bounds.');
+          }
           ensureCap(length);
           for (let i = 0; i < length; i++) {
             out[outLen] = out[outLen - dist];
@@ -583,9 +607,14 @@ export function parseXlsxBytesToGrid(xlsxBytes: Uint8Array): string[][] {
   const sheetXml = decoder.decode(sheetBytes);
   const rows: string[][] = [];
   const rowRegex = /<row\b[^>]*>([\s\S]*?)<\/row>/g;
+  const MAX_XLSX_COL_INDEX = 1024;
+  const MAX_XLSX_ROWS = 100_000;
   let rowMatch: RegExpExecArray | null;
 
   while ((rowMatch = rowRegex.exec(sheetXml)) !== null) {
+    if (rows.length >= MAX_XLSX_ROWS) {
+      throw new Error('XLSX row limit exceeded (100,000 rows max).');
+    }
     const rowBody = rowMatch[1];
     const rowCells: string[] = [];
     const cellRegex = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
@@ -595,8 +624,11 @@ export function parseXlsxBytesToGrid(xlsxBytes: Uint8Array): string[][] {
     while ((cellMatch = cellRegex.exec(rowBody)) !== null) {
       const attrs = cellMatch[1] || '';
       const cellContent = cellMatch[2] || '';
-      const rMatch = /\br="([A-Z]+)\d+"/.exec(attrs);
+      const rMatch = /\br="([A-Z]{1,4})\d+"/.exec(attrs);
       const colIdx = rMatch ? colLettersToZeroIndex(rMatch[1]) : nextSequentialCol;
+      if (colIdx < 0 || colIdx > MAX_XLSX_COL_INDEX) {
+        throw new Error(`XLSX column index out of bounds (${colIdx} > ${MAX_XLSX_COL_INDEX}).`);
+      }
       nextSequentialCol = colIdx + 1;
 
       const tMatch = /\bt="([^"]+)"/.exec(attrs);
@@ -2607,8 +2639,16 @@ export function exportTerritoryMultiFormat(
     const lines = grid.map((row) =>
       row
         .map((c) => {
-          const s = String(c ?? '');
-          return s.includes(',') || s.includes('"') || s.includes('\n')
+          const raw = String(c ?? '');
+          const trimmed = raw.trimStart();
+          const isSignedNum = /^[-+]\d+(\.\d+)?$/.test(raw.trim());
+          const s =
+            raw &&
+            !isSignedNum &&
+            (/^[=@\t\r]/.test(raw) || /^[=+\-@]/.test(trimmed))
+              ? `'${raw}`
+              : raw;
+          return s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r')
             ? `"${s.replace(/"/g, '""')}"`
             : s;
         })

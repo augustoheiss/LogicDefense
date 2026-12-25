@@ -6,12 +6,9 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { resolveCoinApiBaseUrl } from '../config/api';
 
-const API_URL = (
-  process.env.EXPO_PUBLIC_AI_BACKEND_URL ||
-  process.env.EXPO_PUBLIC_API_URL ||
-  'https://api.sekundo.local'
-).replace(/\/+$/, '');
+const getApiUrl = () => resolveCoinApiBaseUrl();
 
 export async function getApiStorageItem(key: string): Promise<string | null> {
   if (typeof window !== 'undefined' && window.localStorage) {
@@ -117,19 +114,54 @@ export interface GeneratedKeyResult {
   ttlDays?: number;
 }
 
+export type ConnectorKeyKind =
+  | 'sekundo_sheet'
+  | 'openride_finance'
+  | 'openride_passenger_a2a'
+  | 'sekundo_personal_a2a'
+  | 'unknown';
+
+export function detectConnectorKeyKind(rawKey: string): ConnectorKeyKind {
+  const k = (rawKey || '').trim();
+  if (k.startsWith('am_sheet_live_')) return 'sekundo_sheet';
+  if (k.startsWith('orfk_')) return 'openride_finance';
+  if (k.startsWith('orp_')) return 'openride_passenger_a2a';
+  if (k.startsWith('skp_')) return 'sekundo_personal_a2a';
+  return 'unknown';
+}
+
 /**
- * Validates an API Key against backend.
+ * Validates an API Key against backend (supports Sekundo `am_sheet_live_*` and OpenRide `orfk_*` finance connectors).
  * Returns { valid: true, expiresAt } if active and unexpired,
  * or { valid: false, expired: true } if TTL has expired.
  */
 export async function validateApiKey(apiKey: string): Promise<KeyValidationResult> {
   const cleanKey = (apiKey || '').trim();
-  if (!cleanKey || !cleanKey.startsWith('am_sheet_live_')) {
-    return { valid: false, expired: false, error: 'Formato de chave inválido.' };
+  const kind = detectConnectorKeyKind(cleanKey);
+  if (!cleanKey || (kind !== 'sekundo_sheet' && kind !== 'openride_finance')) {
+    return { valid: false, expired: false, error: 'Formato de chave inválido (esperado am_sheet_live_... ou orfk_...).' };
+  }
+
+  if (kind === 'openride_finance') {
+    try {
+      const res = await fetch('https://openride.network/api/v1/finance/summary', {
+        method: 'GET',
+        headers: {
+          'X-OpenRide-Finance-Key': cleanKey,
+          'X-Spreadsheet-Key': cleanKey,
+        },
+      });
+      if (res.ok) {
+        return { valid: true, expired: false, tableId: 'openride_wallet' };
+      }
+      return { valid: false, expired: false, error: `OpenRide retornou HTTP ${res.status}.` };
+    } catch {
+      return { valid: false, expired: false, error: 'Erro ao conectar com a carteira OpenRide.' };
+    }
   }
 
   try {
-    const res = await fetch(`${API_URL}/api/v1/api-keys/validate`, {
+    const res = await fetch(`${getApiUrl()}/api/v1/api-keys/validate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ apiKey: cleanKey }),
@@ -180,13 +212,19 @@ export async function generateNewApiKey(
     if (resolvedLicenseKey) {
       headers['X-License-Key'] = resolvedLicenseKey;
     }
+    // C-02 anti-IDOR ownership proof: include current locally stored key when rotating an existing tableId
+    const existingStoredKey = await getApiStorageItem(`coin_api_key_${tableId}`);
+    if (existingStoredKey && existingStoredKey.trim().startsWith('am_sheet_live_')) {
+      headers['X-Spreadsheet-Key'] = existingStoredKey.trim();
+    }
 
-    const res = await fetch(`${API_URL}/api/v1/api-keys/generate`, {
+    const res = await fetch(`${getApiUrl()}/api/v1/api-keys/generate`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
         table_id: tableId,
         license_key: resolvedLicenseKey || undefined,
+        current_api_key: existingStoredKey ? existingStoredKey.trim() : undefined,
         permissions: resolvedPermissions,
         ttl_days: ttlDays,
       }),
@@ -232,7 +270,7 @@ export async function revokeApiKey(
       headers['X-Spreadsheet-Key'] = apiKey;
     }
 
-    const res = await fetch(`${API_URL}/api/v1/api-keys/revoke`, {
+    const res = await fetch(`${getApiUrl()}/api/v1/api-keys/revoke`, {
       method: 'POST',
       headers,
       body: JSON.stringify({

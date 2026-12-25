@@ -112,7 +112,8 @@ export function parseCSV(csvText: string): CSVRow[] {
       row._meta_json = rowData[metaIndex];
     }
 
-    // Map any extra columns
+    // Map any extra columns (M-06: block prototype pollution keys)
+    const forbiddenProtoKeys = new Set(['__proto__', 'constructor', 'prototype']);
     headers.forEach((header, idx) => {
       if (
         header !== '_key' &&
@@ -121,7 +122,8 @@ export function parseCSV(csvText: string): CSVRow[] {
         header !== 'value' &&
         header !== 'email' &&
         header !== '_meta_json' &&
-        header !== ''
+        header !== '' &&
+        !forbiddenProtoKeys.has(header)
       ) {
         row[header] = rowData[idx];
       }

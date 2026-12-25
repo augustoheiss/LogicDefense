@@ -8,8 +8,9 @@
 
 import { useState, useEffect, useCallback, createContext, useContext, useMemo } from 'react';
 import { getStoredLicenseKey, validateMobileLicenseKey, type UserProfile } from '../storage/authService';
+import { resolveCoinApiBaseUrl } from '../config/api';
 
-const API_URL = process.env.EXPO_PUBLIC_AI_BACKEND_URL || process.env.EXPO_PUBLIC_API_URL || 'https://api.sekundo.local';
+const API_URL = resolveCoinApiBaseUrl();
 
 export type AuthMode = 'guest' | 'authenticated';
 

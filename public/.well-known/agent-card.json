@@ -1,0 +1,142 @@
+{
+  "protocolVersion": "1.0",
+  "name": "Heiss-Lab & Sekundo Sovereign Agent Hub",
+  "description": "Sekundo Local-First Sovereign Agent Workspace (10 Universal Law Engines, Coin-Engine Finance Ledger, GIS/CAD Territories, Privilege Schedules, SDOC PDF Studio, HITL Rituals) + Heiss-Lab CV Maker 4.0 & Universal PDF Compiler. 90/10 deterministic (0 tokens), BYOK-only, Zero-PII, and interoperable with OpenRide A2A v1.0 (did:key + RFC-0002 x.sekundo.*).",
+  "url": "https://heisslab.com.br",
+  "version": "4.1.0",
+  "supportedInterfaces": [
+    {
+      "url": "https://api.heisslab.com.br/a2a/jsonrpc",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    },
+    {
+      "url": "https://heisslab.com.br/a2a/jsonrpc",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "provider": {
+    "organization": "Heiss-Lab / LogicDefense / Sekundo",
+    "url": "https://heisslab.com.br"
+  },
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "stateTransitionHistory": true,
+    "extensions": [
+      {
+        "uri": "https://openride.dev/ext/dispatch/v2",
+        "description": "OpenRide RFC-0002 Universal Agent Identity & Cross-Network Discovery",
+        "required": false,
+        "params": {
+          "protocolVersion": "0.2.0",
+          "primaryRole": "x.sekundo.workspace_hub",
+          "serviceRoles": [
+            "x.sekundo.workspace_hub",
+            "x.sekundo.finance_copilot",
+            "x.sekundo.territory_ops",
+            "x.sekundo.schedule_ops",
+            "x.sekundo.doc_studio"
+          ],
+          "languages": ["pt-BR", "en"]
+        }
+      },
+      {
+        "uri": "https://sekundo.app/ext/workspace/v1",
+        "description": "Sekundo Local-First Engines, HITL Ritual Governance & MCP/OpenAPI Discovery",
+        "required": false,
+        "params": {
+          "protocolVersion": "1.0.0",
+          "hitlConfirmationRequired": true,
+          "zeroKnowledgeRelay": true,
+          "byokOnly": true,
+          "openapi": "https://heisslab.com.br/api/v1/openapi.json",
+          "mcpPackages": [
+            {
+              "package": "@heisslab/sekundo-mcp",
+              "command": "npx -y @heisslab/sekundo-mcp",
+              "transports": ["stdio"],
+              "toolCount": 14
+            },
+            {
+              "package": "@heisslab/cv-maker-mcp",
+              "command": "npx -y @heisslab/cv-maker-mcp",
+              "transports": ["stdio"],
+              "toolCount": 12
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "securitySchemes": {
+    "bearerAuth": {
+      "type": "http",
+      "scheme": "bearer",
+      "description": "Revocable personal A2A bearer token (skp_* or OpenRide orp_*)"
+    },
+    "spreadsheetApiKey": {
+      "type": "apiKey",
+      "in": "header",
+      "name": "X-Spreadsheet-Key",
+      "description": "Scoped financial ledger key (am_sheet_live_* or OpenRide orfk_*)"
+    },
+    "byokGemini": {
+      "type": "apiKey",
+      "in": "header",
+      "name": "X-Gemini-API-Key",
+      "description": "Optional client-supplied BYOK key (never stored server-side)"
+    }
+  },
+  "defaultInputModes": ["application/json", "text/plain"],
+  "defaultOutputModes": ["application/json", "text/markdown", "application/pdf"],
+  "endpoints": {
+    "a2aJsonRpc": "https://api.heisslab.com.br/a2a/jsonrpc",
+    "openapi": "https://heisslab.com.br/api/v1/openapi.json",
+    "sekundoApp": "https://heisslab.com.br/laboratorio/sekundo",
+    "sekundoCoin": "https://heisslab.com.br/laboratorio/sekundo/coin",
+    "sekundoAgentHub": "https://heisslab.com.br/laboratorio/sekundo/agent-hub",
+    "portableSkill": "https://heisslab.com.br/skills/heisslab-pdf-studio/SKILL.md",
+    "yamlToPdf": "https://heisslab.com.br/api/v1/cv/pdf",
+    "universalDocumentPdf": "https://heisslab.com.br/api/v1/documents/pdf"
+  },
+  "skills": [
+    {
+      "id": "sekundo.capabilities",
+      "name": "Sekundo Sovereign Workspace & OpenRide Discovery",
+      "description": "Discovers Sekundo engines, OpenRide did:key interoperability, MCP packages, and OpenAPI schemas.",
+      "tags": ["sekundo", "a2a", "openride", "mcp"]
+    },
+    {
+      "id": "sekundo.finance.ledger",
+      "name": "Coin-Engine Financial Ledger & OpenRide Bridge",
+      "description": "Deterministic DRE summary, Markdown analysis context, batch sync, and lossless sekundo_omni / moeda_v3 export.",
+      "tags": ["finance", "openride", "ledger"]
+    },
+    {
+      "id": "sekundo.ritual.propose",
+      "name": "HITL Governed Rituals (sekundo.app.yaml)",
+      "description": "Proposes governed workspace mutations entering INPUT_REQUIRED until human approval.",
+      "tags": ["hitl", "rituals", "governance"]
+    },
+    {
+      "id": "sekundo.territory.dispatch",
+      "name": "Territory GIS/CAD & Walking Routes",
+      "description": "Offline-first territory coverage, GeoJSON/KML/XLSX interoperability, and tactical cards.",
+      "tags": ["gis", "cad", "territories"]
+    },
+    {
+      "id": "sekundo.doc.compile",
+      "name": "SDOC Vector PDF Studio & Universal Document Compiler",
+      "description": "Compiles structured YAML into publication-grade Smart PDFs (0 Type3) with lossless embedded source.",
+      "tags": ["pdf", "sdoc", "documents"]
+    },
+    {
+      "id": "cv-editorial-smart-pdf",
+      "name": "One-Shot YAML to Smart Hybrid Vector PDF (0 Type3)",
+      "description": "Compiles JSON Resume YAML across 5 global editorial presets + 10 layouts into Tagged PDF/UA-1.",
+      "tags": ["cv", "pdf", "ats"]
+    }
+  ]
+}

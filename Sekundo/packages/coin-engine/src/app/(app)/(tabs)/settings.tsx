@@ -53,7 +53,9 @@ import {
 } from '@coin/core/localAiAnalystSynthesizer';
 import type { TableGoals, CoinTable } from '@coin/core/types';
 
-const API_URL = process.env.EXPO_PUBLIC_AI_BACKEND_URL || process.env.EXPO_PUBLIC_API_URL || 'https://api.sekundo.local';
+import { resolveCoinApiBaseUrl } from '@coin/config/api';
+
+const API_URL = resolveCoinApiBaseUrl();
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -194,11 +196,7 @@ export default function SettingsScreen() {
     }
     setIsRecoveringKey(true);
     try {
-      const apiBaseUrl = (
-        process.env.EXPO_PUBLIC_AI_BACKEND_URL ||
-        process.env.EXPO_PUBLIC_API_URL ||
-        'https://api.sekundo.local'
-      ).replace(/\/+$/, '');
+      const apiBaseUrl = resolveCoinApiBaseUrl();
       const response = await fetch(`${apiBaseUrl}/api/license/recover`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
