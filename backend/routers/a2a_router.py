@@ -417,7 +417,7 @@ async def a2a_jsonrpc_endpoint(
         goals = stored_data.get("goals", TableGoals()) if isinstance(stored_data, dict) else TableGoals()
 
         valid_entry_types = {e.value for e in EntryType}
-        rows: List[TableRow] = []
+        rows: list[TableRow] = []
         for idx, it in enumerate(raw_items):
             if isinstance(it, TableRow):
                 rows.append(it)
@@ -442,7 +442,7 @@ async def a2a_jsonrpc_endpoint(
 
         ref_date = action.get("asOfDate") if isinstance(action.get("asOfDate"), str) else datetime.now(timezone.utc).date().isoformat()
         metrics = compute_metrics(rows=rows, goals=goals, as_of_date=ref_date)
-        data: Dict[str, Any] = {
+        data: dict[str, Any] = {
             "kind": f"{kind}.response",
             "tableId": table_id,
             "rowsCount": len(rows),

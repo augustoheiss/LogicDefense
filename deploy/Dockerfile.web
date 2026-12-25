@@ -23,28 +23,29 @@ COPY src ./src
 COPY scripts ./scripts
 COPY Sekundo ./Sekundo
 
-# 5. Full production build (Expo Web sub-apps + OG assets + Vite + 37 SEO shells + sitemap/llms.txt)
+# 5. Full production build (Expo Web sub-apps + root PWA + OG assets + Vite + 37 SEO shells + sitemap/llms.txt)
 ENV NODE_OPTIONS="--max-old-space-size=4096"
-RUN node scripts/build-all.js && chmod -R a+rX /app/dist
+RUN node scripts/build-all.js && chmod -R a+rX /app/dist /app/dist-sekundo-root
 
 # ── Stage 2: Hardened non-root Caddy static & reverse-proxy runtime ──────────
 FROM caddy:2-alpine AS runner
 
 RUN apk upgrade --no-cache \
     && addgroup -g 1000 -S appuser && adduser -u 1000 -S appuser -G appuser \
-    && mkdir -p /srv/www /config /data \
-    && chown -R 1000:1000 /srv/www /config /data
+    && mkdir -p /srv/www /srv/sekundo /config /data \
+    && chown -R 1000:1000 /srv/www /srv/sekundo /config /data
 
 COPY --from=builder --chown=1000:1000 /app/dist /srv/www
+COPY --from=builder --chown=1000:1000 /app/dist-sekundo-root /srv/sekundo
 COPY --chown=1000:1000 deploy/Caddyfile.web /etc/caddy/Caddyfile
-RUN chmod -R a+rX /srv/www && chmod 644 /etc/caddy/Caddyfile
+RUN chmod -R a+rX /srv/www /srv/sekundo && chmod 644 /etc/caddy/Caddyfile
 
 ENV XDG_CONFIG_HOME=/config \
     XDG_DATA_HOME=/data \
     API_UPSTREAM=logicdefense-api:8000
 
 USER 1000:1000
-EXPOSE 8080
+EXPOSE 8080 8081
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD wget -qO- http://127.0.0.1:8080/healthz-web >/dev/null 2>&1 || exit 1
