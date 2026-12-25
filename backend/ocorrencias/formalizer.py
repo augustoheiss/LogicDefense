@@ -73,9 +73,12 @@ def formalize_text_with_metadata(
     config: dict,
     context: str = "descricao da ocorrencia escolar",
     nome_aluno: str = "",
+    custom_api_key: str | None = None,
 ) -> Tuple[str, str, str]:
     """
     Formaliza um relato informal em linguagem pedagógica técnica.
+    Opera em modo estritamente BYOK (apenas quando `custom_api_key` é fornecida pelo cliente);
+    caso contrário, aplica imediatamente o motor determinístico institucional local.
 
     Returns:
         Tupla (texto_formalizado, provider, notice)
@@ -84,7 +87,7 @@ def formalize_text_with_metadata(
     if not informal_text or not informal_text.strip():
         return "", "local-institutional", ""
 
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    api_key = (custom_api_key or "").strip()
     if HAS_GENAI and api_key:
         try:
             client = genai.Client(api_key=api_key)
@@ -132,5 +135,5 @@ def formalize_text_with_metadata(
     return (
         fallback,
         "local-institutional",
-        "Formalização institucional local aplicada (defina GEMINI_API_KEY para usar o modelo Gemini 2.0 Flash).",
+        "Formalização institucional determinística local aplicada (envie sua chave própria em X-Gemini-API-Key para modo BYOK).",
     )

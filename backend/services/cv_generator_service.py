@@ -33,8 +33,7 @@ STAGGER_STEP = 0.4
 
 log = logging.getLogger(__name__)
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+# STRICT BYOK-ONLY: server GEMINI_API_KEY is never read or shared.
 
 
 def dict_to_yaml(data: dict[str, Any]) -> str:
@@ -56,27 +55,18 @@ def _finish_reason(response: Any) -> str:
 
 def _resolve_genai_client(custom_api_key: str | None, allow_server_fallback: bool = False) -> genai.Client:
     """
-    Resolve o cliente Google GenAI com isolamento estrito de custo:
-    1. Se o cliente enviou BYOK (`X-Gemini-API-Key`), usa a chave do cliente.
-    2. Se `allow_server_fallback=True` (apenas chaves Pro/Godmode autorizadas e com saldo em Turso),
-       usa a chave de servidor `GEMINI_API_KEY`.
-    3. Caso contrário (chaves comunitárias/gratuitas sem BYOK), bloqueia com orientação clara.
+    Resolve o cliente Google GenAI estritamente em modo BYOK (Bring-Your-Own-Key).
+    O servidor NUNCA utiliza GEMINI_API_KEY própria — apenas a chave enviada pelo cliente
+    em `X-Gemini-API-Key`. O parâmetro `allow_server_fallback` é mantido apenas por
+    compatibilidade de assinatura e é sempre ignorado.
     """
+    _ = allow_server_fallback
     if custom_api_key and custom_api_key.strip():
         return genai.Client(api_key=custom_api_key.strip())
-    if allow_server_fallback:
-        server_key = os.getenv("GEMINI_API_KEY")
-        if client is not None:
-            return client
-        if server_key and server_key.strip():
-            return genai.Client(api_key=server_key.strip())
-        raise RuntimeError(
-            "O servidor não possui GEMINI_API_KEY configurada para licenças Pro. "
-            "Informe sua chave própria no header X-Gemini-API-Key ou contate o administrador."
-        )
     raise RuntimeError(
-        "Chave de API do Gemini não fornecida na requisição. "
-        "A geração opera em modelo BYOK (informe no header X-Gemini-API-Key) ou com Chave de Licença Pro ativa."
+        "O servidor opera estritamente em modo BYOK & Agent-Native (sem chave Gemini compartilhada). "
+        "Informe sua própria chave Google Gemini no header 'X-Gemini-API-Key' ou use as rotas determinísticas "
+        "gratuitas (/api/v1/cv/pdf, /api/v1/cv/prompts, /api/v1/cv/render)."
     )
 
 
@@ -327,8 +317,8 @@ async def generate_all_archetypes(
         archetypes_map[arch] = yaml_content
         total_tokens += tokens
 
-    # Nível 2: Se solicitado e com chave (BYOK ou Pro), executa a Síntese Magna
-    if include_synthesis and (custom_api_key or allow_server_fallback):
+    # Nível 2: Se solicitado e com chave BYOK do cliente, executa a Síntese Magna
+    if include_synthesis and custom_api_key:
         try:
             master_yaml, synth_tokens = await generate_master_synthesis(
                 archetypes=archetypes_map,

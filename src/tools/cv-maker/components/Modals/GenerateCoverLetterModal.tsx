@@ -47,7 +47,7 @@ export const GenerateCoverLetterModal: React.FC<GenerateCoverLetterModalProps> =
       onClose()
     } catch (err: any) {
       console.warn('Erro na geração da Cover Letter com IA:', err)
-      setErrorMsg(err.message || 'Falha ao conectar com o serviço de IA. Verifique sua chave de licença Pro.')
+      setErrorMsg(err.message || 'Falha ao conectar com o serviço de IA. Verifique sua chave Google Gemini (BYOK).')
     } finally {
       setLoading(false)
     }
@@ -78,7 +78,7 @@ export const GenerateCoverLetterModal: React.FC<GenerateCoverLetterModalProps> =
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <span style={{ fontSize: '1.3rem' }}>✨</span>
-            <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700 }}>Adaptar Carta de Apresentação com IA (Pro)</h3>
+            <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700 }}>Adaptar Carta de Apresentação com IA (BYOK)</h3>
           </div>
           <button
             onClick={onClose}
@@ -128,7 +128,7 @@ export const GenerateCoverLetterModal: React.FC<GenerateCoverLetterModalProps> =
                   cursor: 'pointer',
                 }}
               >
-                💎 Abrir Planos e Ativar Chave Pro ↗
+                🔑 Configurar Chave Gemini (BYOK) ↗
               </button>
             )}
           </div>

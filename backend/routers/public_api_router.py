@@ -38,8 +38,7 @@ MODEL = os.getenv("COIN_AI_MODEL", "gemini-3.7-flash")
 MAX_OUTPUT_TOKENS = 16384
 THINKING_BUDGET = 4096
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+# STRICT BYOK-ONLY: server GEMINI_API_KEY is never used on Public API endpoints.
 
 # Setup logger
 logging.basicConfig(level=logging.INFO, format="%(levelname)s  %(message)s")
@@ -918,14 +917,22 @@ async def export_spreadsheet_csv(
 @router.post("/ai-analyst", response_model=PublicAIAnalystResponse)
 async def public_ai_analyst(
     payload: PublicAIAnalystPayload,
-    table_id: str = Depends(get_table_id_for_write)
+    table_id: str = Depends(get_table_id_for_write),
+    x_gemini_api_key: Optional[str] = Header(None, alias="X-Gemini-API-Key"),
 ):
-    """Executa o agente de IA com contexto financeiro compilado em memória RAM."""
-    if not client:
+    """Executa o agente de IA em modo estritamente BYOK com contexto financeiro em memória RAM."""
+    byok_key = (x_gemini_api_key or "").strip()
+    if not byok_key:
         raise HTTPException(
-            status_code=503,
-            detail="GEMINI_API_KEY não configurada. O serviço de IA está indisponível.",
+            status_code=403,
+            detail=(
+                "A rota de IA opera exclusivamente em modo BYOK (Bring-Your-Own-Key). "
+                "Informe sua própria chave Google Gemini no header 'X-Gemini-API-Key' ou utilize as rotas "
+                "Agent-Native gratuitas (/api/v1/public/analysis-context, /api/v1/public/summary e /api/v1/public/agent-prompt) "
+                "diretamente com seu agente ou servidor MCP."
+            ),
         )
+    byok_client = genai.Client(api_key=byok_key)
 
     stored = TABLE_IN_MEMORY_STORAGE.get(table_id, {})
     stored_items: List[AppendTransactionItem] = list(stored.get("items", []))
@@ -987,7 +994,7 @@ async def public_ai_analyst(
             gen_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=THINKING_BUDGET)
 
         response = await asyncio.to_thread(
-            client.models.generate_content,
+            byok_client.models.generate_content,
             model=MODEL,
             contents=user_message,
             config=types.GenerateContentConfig(**gen_kwargs)

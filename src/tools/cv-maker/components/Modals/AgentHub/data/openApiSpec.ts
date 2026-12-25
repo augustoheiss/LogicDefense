@@ -13,8 +13,8 @@ export function getOpenApiSpecJson(): string {
           'API pública stateless para Smart Hybrid PDFs (YAML -> PDF/UA-1, 0 fontes Type3, /EmbeddedFiles lossless), 5 presets globais (Harvard Classic, Jake\'s Tech, Swiss Editorial, Executive Board, Modern Duo ATS), PyMuPDF Visual Quality Linter, Patch Cirúrgico Semântico, Contact Sheet A/B e Motor Universal de Documentos.',
       },
       servers: [
-        { url: 'https://heisslab.com.br', description: 'Gateway Canônico Heiss-Lab (Vercel Proxy → CV Engine)' },
-        { url: 'https://heiss-cv-engine.onrender.com', description: 'Worker Direto CV Maker (Render)' },
+        { url: 'https://heisslab.com.br', description: 'Gateway Canônico Heiss-Lab (Hostinger Proxy → Unified API)' },
+        { url: 'https://api.heisslab.com.br', description: 'API Direta Heiss-Lab (Hostinger VPS)' },
       ],
       components: {
         securitySchemes: {

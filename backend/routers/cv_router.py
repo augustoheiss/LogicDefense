@@ -189,50 +189,29 @@ AI_TOKEN_BURN_MULTIPLIER = 3.0
 
 async def verify_cv_license_and_quota(raw_key: Optional[str], estimated_text: str, num_calls: int = 1, x_gemini_key: Optional[str] = None) -> dict:
     """
-    Valida a chave de licença ou API Key e verifica se há saldo de tokens suficiente com margem de segurança.
-    Suporta chaves Pro (am_pro_...), chaves de planilha (am_sheet_...), Bring-Your-Own-Key Gemini (AIzaSy...) e God Mode (GODMODE_SECRET_KEY).
+    Validação estrita BYOK (Bring-Your-Own-Key) para rotas de IA do CV Maker.
+    O servidor NUNCA consome GEMINI_API_KEY própria: apenas chaves Google Gemini
+    fornecidas diretamente pelo cliente em `X-Gemini-API-Key` (ou Bearer AIzaSy...).
+    Todas as rotas determinísticas (/pdf, /render, /prompts, /ats-audit, /patch) permanecem 100% gratuitas.
     """
-    if x_gemini_key and x_gemini_key.strip().startswith("AIzaSy"):
+    _ = (estimated_text, num_calls)
+    if x_gemini_key and x_gemini_key.strip():
         return {"tier": "byok_gemini", "token_balance": 999999999, "key_hash": "byok_gemini", "gemini_key": x_gemini_key.strip()}
 
-    if not raw_key:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Chave de Licença Pro ou Chave Gemini (BYOK) necessária para utilizar a IA do CV Maker. Ative sua chave ou informe sua chave própria de API.",
-        )
-
-    clean_k = raw_key.strip()
-    if clean_k.startswith("Bearer "):
-        clean_k = clean_k.replace("Bearer ", "").strip()
-
-    if is_godmode_key(clean_k):
-        return {"tier": "godmode", "token_balance": 999999999, "key_hash": "godmode"}
-
-    # 1. Bring Your Own Key (Google Gemini API Key direta: AIzaSy...)
-    if clean_k.startswith("AIzaSy"):
-        return {"tier": "byok_gemini", "token_balance": 999999999, "key_hash": "byok_gemini", "gemini_key": clean_k}
-
-    # 2. Tenta buscar como Chave de Licença de Usuário Pro (Turso DB)
-    rec = get_license_by_raw_key(clean_k)
-    if rec:
-        # Estima tokens: (~3.5 chars por token) + System Prompts e Thinking Budget (3.500 por chamada) * multiplicador 3x
-        est_prompt_tokens = int(((len(estimated_text) / 3.5) + (3500 * num_calls)) * AI_TOKEN_BURN_MULTIPLIER)
-        if rec.get("token_balance", 0) < est_prompt_tokens:
-            raise HTTPException(
-                status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail=f"Saldo de tokens insuficiente ({rec.get('token_balance', 0):,} restantes, estimado {est_prompt_tokens:,}). Adquira uma recarga ou faça upgrade do seu plano.",
-            )
-        return rec
-
-    # 3. Tenta buscar como Chave de Planilha / API Key de Agente (am_sheet_... ou am_live_...)
-    if clean_k.startswith("am_sheet_") or clean_k.startswith("am_live_"):
-        sheet_rec = get_spreadsheet_api_key(hash_key(clean_k)) or get_spreadsheet_api_key(clean_k)
-        if sheet_rec and not sheet_rec.get("is_expired"):
-            return {"tier": "sheet_api", "token_balance": 999999999, "key_hash": "sheet_api"}
+    if raw_key:
+        clean_k = raw_key.strip()
+        if clean_k.startswith("Bearer "):
+            clean_k = clean_k.replace("Bearer ", "").strip()
+        if clean_k.startswith("AIzaSy"):
+            return {"tier": "byok_gemini", "token_balance": 999999999, "key_hash": "byok_gemini", "gemini_key": clean_k}
 
     raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Chave de Licença inválida ou não encontrada. Verifique o código inserido ou ative sua chave Pro nas configurações.",
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=(
+            "As rotas de IA do CV Maker operam exclusivamente em modo BYOK (Bring-Your-Own-Key) & Agent-Native. "
+            "Informe sua própria chave Google Gemini no header 'X-Gemini-API-Key' ou use as rotas determinísticas "
+            "100% gratuitas (/api/v1/cv/pdf, /api/v1/cv/prompts, /api/v1/cv/render, /api/v1/cv/ats-audit) com seu agente/MCP."
+        ),
     )
 
 
@@ -579,7 +558,7 @@ async def generate_cv_endpoint(
     log.info("[CV Router] service='cv' action='generate' format='%s' tier='%s' byok=%s chars=%d", format, license_rec.get("tier"), bool(custom_gemini), len(payload.raw_text))
 
     try:
-        allow_server = license_rec.get("tier") in ("pro", "godmode")
+        allow_server = False
         results, total_tokens = await generate_all_archetypes(
             raw_text=payload.raw_text,
             job_description=payload.job_description,
@@ -684,7 +663,7 @@ async def tailor_cv_endpoint(
     log.info("[CV Router] service='cv' action='tailor' persona='%s' tier='%s' byok=%s", persona_key, license_rec.get("tier"), bool(custom_gemini))
 
     try:
-        allow_server = license_rec.get("tier") in ("pro", "godmode")
+        allow_server = False
         tailored_yaml, total_tokens = await generate_single_archetype(
             archetype=persona_key,
             persona_instruction=persona_inst,
@@ -744,7 +723,7 @@ async def generate_cover_letter_endpoint(
     log.info("[CV Router] service='cv' action='generate_cover_letter' tier='%s' byok=%s", license_rec.get("tier"), bool(custom_gemini))
 
     try:
-        allow_server = license_rec.get("tier") in ("pro", "godmode")
+        allow_server = False
         cover_letter_data, total_tokens = await generate_standalone_cover_letter(
             cv_data=payload.cv_data,
             job_description=payload.job_description,
@@ -940,7 +919,7 @@ async def synthesize_cv_endpoint(
     log.info("[CV Router] service='cv' action='synthesize_level2' tier='%s' byok=%s", license_rec.get("tier"), bool(custom_gemini))
 
     try:
-        allow_server = license_rec.get("tier") in ("pro", "godmode")
+        allow_server = False
         master_yaml, total_tokens = await generate_master_synthesis(
             archetypes=archetypes_map,
             job_description=payload.job_description,

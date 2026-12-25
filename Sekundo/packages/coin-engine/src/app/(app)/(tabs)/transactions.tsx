@@ -1168,39 +1168,6 @@ export default function TransactionsScreen() {
               <Text style={styles.fabMenuLabel}>Exemplos & Modelos IA</Text>
             </Pressable>
             <Pressable
-              style={[styles.fabMenuItem, { backgroundColor: colors.background.elevated, borderColor: colors.accent.purpleBorder }]}
-              onPress={() => {
-                setShowFab(false);
-                if (!isPro) {
-                  if (Platform.OS === 'web') {
-                    const goToSettings = window.confirm(
-                      '🔒 Licença PRO Necessária\n\n' +
-                      'O Assistente de IA financeiro exige uma Chave de Licença PRO ativa.\n\n' +
-                      'Deseja ir para as Configurações para ativar sua chave de licença ou ver os planos?'
-                    );
-                    if (goToSettings) {
-                      router.push('/coin/settings' as any);
-                    }
-                  } else {
-                    Alert.alert(
-                      '🔒 Licença PRO Necessária',
-                      'O Assistente de IA financeiro exige uma Chave de Licença PRO ativa. Ative sua chave nas Configurações.',
-                      [
-                        { text: 'Cancelar', style: 'cancel' },
-                        { text: 'Ativar Licença', onPress: () => router.push('/coin/settings' as any) },
-                        { text: 'Ver Planos', onPress: () => setShowPaywall(true) }
-                      ]
-                    );
-                  }
-                } else {
-                  router.push('/coin/chat' as any);
-                }
-              }}
-            >
-              <Text style={styles.fabMenuIcon}>🤖</Text>
-              <Text style={styles.fabMenuLabel}>Chat IA</Text>
-            </Pressable>
-            <Pressable
               style={[styles.fabMenuItem, { backgroundColor: colors.background.elevated, borderColor: colors.success.border }]}
               onPress={handleExportWhatsApp}
             >

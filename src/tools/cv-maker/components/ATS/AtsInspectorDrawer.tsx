@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react'
+import { getByokGeminiKey, setByokGeminiKey, clearByokGeminiKey } from '../../services/cvService'
 import type { CVData } from '../../types/cv'
 import { calculateAtsReport, AtsAuditReport } from '../../engine/AtsEngine'
 
@@ -23,7 +24,7 @@ export const AtsInspectorDrawer: React.FC<AtsInspectorDrawerProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'keywords' | 'bullets' | 'structure' | 'export'>('keywords')
   const [copiedNotification, setCopiedNotification] = useState(false)
-  const [byokKey, setByokKey] = useState<string>(() => localStorage.getItem('cv_byok_gemini_key') || '')
+  const [byokKey, setByokKey] = useState<string>(() => getByokGeminiKey())
   const [byokSaved, setByokSaved] = useState(false)
 
   // Cálculo reativo e instantâneo da auditoria (< 5ms)
@@ -36,9 +37,14 @@ export const AtsInspectorDrawer: React.FC<AtsInspectorDrawerProps> = ({
   // Cores de Score
   const scoreColor = report.overallScore >= 80 ? '#22c55e' : report.overallScore >= 60 ? '#eab308' : '#ef4444'
 
-  // Salvar BYOK
+  // Salvar BYOK apenas em memória volátil da sessão (zero clear-text em localStorage)
   const handleSaveByok = () => {
-    localStorage.setItem('cv_byok_gemini_key', byokKey.trim())
+    const clean = byokKey.trim()
+    if (clean) {
+      setByokGeminiKey(clean)
+    } else {
+      clearByokGeminiKey()
+    }
     setByokSaved(true)
     setTimeout(() => setByokSaved(false), 2500)
   }

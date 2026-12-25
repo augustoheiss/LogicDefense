@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
-import type { CVData, CVVersions, TextVariant, ThemeVariant, LayoutVariant, ViewMode, CoverLetter, CVDesignConfig, LayoutStructureConfig, SectionBoxDimensions, PageFormat, ZoomMode, CustomPageDimensions } from './types/cv'
+import type { CVData, TextVariant, ThemeVariant, LayoutVariant, ViewMode, CoverLetter, CVDesignConfig, LayoutStructureConfig, SectionBoxDimensions, PageFormat, ZoomMode, CustomPageDimensions } from './types/cv'
 import type { LayoutArchetype } from './types/universalAST'
 import type { DocumentBlueprint } from './templates/universalBlueprints'
 import { DEFAULT_DESIGN_CONFIG } from './types/cv'
@@ -8,13 +8,11 @@ import { parseYamlToCV, cvToYaml, debounce } from './services/yamlService'
 import {
   getCVHistory,
   saveCVToHistory,
-  saveMultipleCVsToHistory,
   deleteHistoryItem,
   clearAllCVDataAndHistory,
   type CVHistoryItem
 } from './services/historyService'
 import { CVViewer } from './components/CVViewer/CVViewer'
-import { ChatInterface } from './components/Chat/ChatInterface'
 import { CVHistoryTab } from './components/History/CVHistoryTab'
 import { CanvasElementsPalette } from './components/CanvasBuilder/CanvasElementsPalette'
 import { CVStoreModal } from './components/StoreModal/CVStoreModal'
@@ -34,7 +32,6 @@ import { RightInspectorDrawer, type InspectorTab } from './components/ProLayout/
 import { YamlCodeEditorPro } from './components/Editor/YamlCodeEditorPro'
 import { CanvasControlDock } from './components/Toolbar/CanvasControlDock'
 import {
-  SparklesIcon,
   CodeIcon,
   HistoryIcon,
   PaletteIcon
@@ -63,7 +60,7 @@ const STORAGE_ATS_HEATMAP_KEY = 'cv_ats_heatmap_active'
 
 export const CVMakerApp: React.FC = () => {
   // Navigation & Workspace State
-  const [activeTab, setActiveTab] = useState<'chat' | 'editor' | 'history' | 'canvas'>('editor')
+  const [activeTab, setActiveTab] = useState<'editor' | 'history' | 'canvas'>('editor')
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false)
 
   // Alterna automaticamente para a aba do editor quando o usuário clica para localizar uma chave YAML no AST ou Canvas
@@ -109,7 +106,6 @@ export const CVMakerApp: React.FC = () => {
     }
     return saved
   })
-  const [cvVersions, setCvVersions] = useState<CVVersions | null>(null)
   const [cvData, setCvData] = useState<CVData | null>(null)
   const [parseError, setParseError] = useState<string | null>(null)
 
@@ -509,7 +505,6 @@ export const CVMakerApp: React.FC = () => {
     debouncedSaveDraft.cancel()
     clearAllCVDataAndHistory()
     setHistoryList([])
-    setCvVersions(null)
     setJdText('')
     setIsAtsHeatmapActive(false)
     setDesignConfig(DEFAULT_DESIGN_CONFIG)
@@ -671,19 +666,6 @@ export const CVMakerApp: React.FC = () => {
     setActiveViewMode('cover_letter')
   }
 
-  // AI Chat generation callback
-  const handleCVGenerated = (versions: CVVersions) => {
-    setCvVersions(versions)
-    const primaryYaml = versions.official_master || versions[activePersona] || versions.professional
-    setYamlInput(primaryYaml)
-    handleParse(primaryYaml)
-    debouncedSaveDraft(primaryYaml)
-    setActiveTab('editor')
-
-    saveMultipleCVsToHistory(versions, 'ai_generated')
-    setHistoryList(getCVHistory())
-  }
-
   // Avatar / Photo Save
   const handleSavePhoto = (photoUrlOrBase64?: string, posX = 50, posY = 50, scale = 1.0) => {
     if (!cvData) return
@@ -706,7 +688,6 @@ export const CVMakerApp: React.FC = () => {
   // Reset to default
   const handleReset = () => {
     if (!window.confirm('Deseja restaurar o modelo padrão de exemplo? Suas edições ativas serão substituídas.')) return
-    setCvVersions(null)
     setYamlInput(DEFAULT_JOHN_DOE_YAML)
     handleParse(DEFAULT_JOHN_DOE_YAML)
     debouncedSaveDraft(DEFAULT_JOHN_DOE_YAML)
@@ -946,14 +927,6 @@ export const CVMakerApp: React.FC = () => {
                 <span className="cv-sidebar-tab-text">Editor YAML</span>
               </button>
               <button
-                className={`cv-sidebar-tab ${activeTab === 'chat' ? 'cv-sidebar-tab--active' : ''}`}
-                onClick={() => setActiveTab('chat')}
-                title="Assistente IA"
-              >
-                <SparklesIcon size={14} />
-                <span className="cv-sidebar-tab-text">Assistente IA</span>
-              </button>
-              <button
                 className={`cv-sidebar-tab ${activeTab === 'history' ? 'cv-sidebar-tab--active' : ''}`}
                 onClick={() => {
                   refreshHistory()
@@ -984,17 +957,6 @@ export const CVMakerApp: React.FC = () => {
                   onSave={handleManualSaveHistory}
                   isSavedFeedback={saveHistoryFeedback}
                 />
-              )}
-
-              {activeTab === 'chat' && (
-                <div style={{ height: '100%', overflowY: 'auto', padding: '1.25rem' }}>
-                  <ChatInterface
-                    onCVGenerated={handleCVGenerated}
-                    hasGeneratedCVs={cvVersions !== null}
-                    onReset={handleReset}
-                    onOpenStoreModal={() => setIsStoreModalOpen(true)}
-                  />
-                </div>
               )}
 
               {activeTab === 'history' && (

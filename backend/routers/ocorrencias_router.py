@@ -8,7 +8,7 @@ import io
 import json
 import logging
 from pydantic import BaseModel
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from ocorrencias import mapper as oc_mapper
 from ocorrencias import formalizer as oc_formalizer
@@ -25,10 +25,13 @@ class FormalizarRequest(BaseModel):
 
 
 @router.post("/api/ocorrencias/formalizar")
-async def formalizar_relato(payload: FormalizarRequest):
+async def formalizar_relato(
+    payload: FormalizarRequest,
+    x_gemini_api_key: str | None = Header(None, alias="X-Gemini-API-Key"),
+):
     """
     Reescreve um relato informal de ocorrência ou compromissos firmados
-    em linguagem técnica pedagógica formal (Gemini 2.0 Flash com fallback institucional).
+    em linguagem técnica pedagógica formal (determinístico local ou Gemini BYOK via X-Gemini-API-Key).
     """
     if not payload.texto or not payload.texto.strip():
         raise HTTPException(status_code=422, detail="Texto para formalização não pode ser vazio.")
@@ -39,6 +42,7 @@ async def formalizar_relato(payload: FormalizarRequest):
         config=oc_config,
         context=payload.contexto,
         nome_aluno=payload.nome_aluno,
+        custom_api_key=x_gemini_api_key,
     )
 
     return {
