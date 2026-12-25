@@ -110,13 +110,8 @@
   }
 
   # ── Legacy Assistente Moeda Web Route -> Consolidated inside Sekundo Coin-Engine ──
-  handle /laboratorio/assistente-moeda {
-    redir /laboratorio/sekundo/coin 301
-  }
-
-  handle /laboratorio/assistente-moeda/* {
-    redir /laboratorio/sekundo/coin 301
-  }
+  @legacy_moeda path /laboratorio/assistente-moeda /laboratorio/assistente-moeda/*
+  redir @legacy_moeda /laboratorio/sekundo/coin 301
 
   # ── Sekundo Expo Web Sub-App & Short Links (/s/:id) ────────────────────────
   handle /s/* {
