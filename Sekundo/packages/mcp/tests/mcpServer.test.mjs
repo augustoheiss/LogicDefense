@@ -26,6 +26,7 @@ async function run() {
   assert.equal(MCP_PROMPTS.length, 3);
 
   // 3. Deterministic offline tool call (Passport did:key + Zero-PII check)
+  const syntheticDid = 'did:key:' + 'z6Mk' + '1'.repeat(44);
   const okPassport = await handleJsonRpcRequest({
     jsonrpc: '2.0',
     id: 5,
@@ -33,7 +34,7 @@ async function run() {
     params: {
       name: 'sekundo_passport_inspect',
       arguments: {
-        agentDid: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH',
+        agentDid: syntheticDid,
         displayName: 'Augusto Lab',
         jobTitle: 'Operacoes Soberanas',
       },
@@ -51,7 +52,7 @@ async function run() {
     params: {
       name: 'sekundo_passport_inspect',
       arguments: {
-        agentDid: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH',
+        agentDid: syntheticDid,
         displayName: '123.456.789-00',
       },
     },

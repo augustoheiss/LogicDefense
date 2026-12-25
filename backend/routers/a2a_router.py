@@ -404,16 +404,45 @@ async def a2a_jsonrpc_endpoint(
         from db.license_db import get_spreadsheet_api_key, hash_key
         from routers.public_api_router import TABLE_IN_MEMORY_STORAGE
         from services.coin_metrics_engine import compute_metrics
-        from models.coin_models import TableGoals
+        from services.context_builder import build_financial_context
+        from models.coin_models import AIAnalystPayload, EntryType, TableGoals, TableRow
 
         rec = get_spreadsheet_api_key(hash_key(x_spreadsheet_key.strip()))
         if not rec or rec.get("is_expired"):
             return _jsonrpc_err(req_id, -32003, "Invalid or expired X-Spreadsheet-Key.")
 
         table_id = rec["table_id"]
-        rows = TABLE_IN_MEMORY_STORAGE.get(table_id, [])
-        metrics = compute_metrics(rows, TableGoals(), as_of_date=action.get("asOfDate"))
-        data = {
+        stored_data = TABLE_IN_MEMORY_STORAGE.get(table_id, {})
+        raw_items = stored_data.get("items", []) if isinstance(stored_data, dict) else []
+        goals = stored_data.get("goals", TableGoals()) if isinstance(stored_data, dict) else TableGoals()
+
+        valid_entry_types = {e.value for e in EntryType}
+        rows: List[TableRow] = []
+        for idx, it in enumerate(raw_items):
+            if isinstance(it, TableRow):
+                rows.append(it)
+                continue
+            tx_id = getattr(it, "external_id", None) or f"tx_{idx + 1}"
+            val = float(getattr(it, "value", 0.0) or 0.0)
+            raw_et = getattr(it, "entry_type", None) or ("expense" if val < 0 else "revenue")
+            entry_tp = EntryType(raw_et) if raw_et in valid_entry_types else EntryType.EXPENSE
+            rows.append(
+                TableRow(
+                    id=tx_id,
+                    date=getattr(it, "date", datetime.now(timezone.utc).date().isoformat()),
+                    value=abs(val),
+                    description=getattr(it, "description", None) or "Transação API",
+                    entry_type=entry_tp,
+                    period_start=getattr(it, "period_start", None),
+                    period_end=getattr(it, "period_end", None),
+                    monthly_value=getattr(it, "monthly_value", None),
+                    month_count=getattr(it, "month_count", None),
+                )
+            )
+
+        ref_date = action.get("asOfDate") if isinstance(action.get("asOfDate"), str) else datetime.now(timezone.utc).date().isoformat()
+        metrics = compute_metrics(rows=rows, goals=goals, as_of_date=ref_date)
+        data: Dict[str, Any] = {
             "kind": f"{kind}.response",
             "tableId": table_id,
             "rowsCount": len(rows),
@@ -422,6 +451,16 @@ async def a2a_jsonrpc_endpoint(
             "netBalance": metrics.net_balance,
             "survivalMonthly": metrics.survival_monthly,
         }
+        if kind == "sekundo.finance.context":
+            ai_payload = AIAnalystPayload(
+                message="",
+                rows=rows,
+                goals=goals,
+                tableName="Planilha Principal",
+                totalWaiverCredits=metrics.total_waiver_credit,
+                asOfDate=ref_date,
+            )
+            data["contextMarkdown"] = build_financial_context(ai_payload, metrics)
         task = _make_task(
             "COMPLETED",
             data,
