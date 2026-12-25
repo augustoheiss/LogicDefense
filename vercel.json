@@ -39,10 +39,6 @@
       "destination": "/laboratorio/sekundo/index.html"
     },
     {
-      "source": "/laboratorio/assistente-moeda/:path*",
-      "destination": "/laboratorio/assistente-moeda/index.html"
-    },
-    {
       "source": "/laboratorio/sekundo/:path*",
       "destination": "/laboratorio/sekundo/index.html"
     },

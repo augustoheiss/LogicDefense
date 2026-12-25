@@ -1,11 +1,11 @@
 /**
  * sw.js — Service Worker do Portal Heiss-Lab & CV Maker (Cache Offline & Fontes Locais)
  * =====================================================================================
- * Garante disponibilidade offline para renderização tipográfica sem Font Metric Shift
- * e preserva o roteamento específico de páginas pré-renderizadas (SSG Shells).
+ * v5: Expurga caches legados (v4 / Vercel redirects), nunca cacheia respostas redirecionadas,
+ * nunca cacheia text/html em pedidos de scripts/assets/JSON e evita travamentos em chunks lazy.
  */
 
-const CACHE_NAME = 'heisslab-offline-v4'
+const CACHE_NAME = 'heisslab-offline-v5'
 
 const STATIC_ASSETS = [
   '/',
@@ -47,7 +47,22 @@ const STATIC_ASSETS = [
   '/fonts/Montserrat-700.woff2'
 ]
 
-// Instalação: pré-carrega as fontes e shell
+function isCodeOrDataRequest(url, request) {
+  const p = url.pathname
+  return (
+    p.startsWith('/assets/') ||
+    p.includes('/_expo/') ||
+    p.endsWith('.js') ||
+    p.endsWith('.mjs') ||
+    p.endsWith('.css') ||
+    p.endsWith('.json') ||
+    request.destination === 'script' ||
+    request.destination === 'style' ||
+    request.destination === 'worker'
+  )
+}
+
+// Instalação: pré-carrega fontes e shell essencial
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
@@ -58,7 +73,7 @@ self.addEventListener('install', (event) => {
   )
 })
 
-// Ativação: limpa caches antigos
+// Ativação: apaga TODOS os caches antigos (incluindo v4 / redirects legados da Vercel)
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
@@ -69,22 +84,30 @@ self.addEventListener('activate', (event) => {
   )
 })
 
-// Interceptação: Cache First para fontes e Network First para documentos e ativos
+// Interceptação: Cache First só para fontes; chunks JS/CSS vão direto na rede sem envenenar cache
 self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return
+
   const url = new URL(event.request.url)
 
-  // Ignora chamadas de API do backend (geração de IA, validação de chaves)
-  if (url.pathname.startsWith('/api/')) {
+  // Ignora origens externas, chamadas de API/Signaling e o próprio sw.js
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/signal/') ||
+    url.pathname.startsWith('/webhooks/') ||
+    url.pathname === '/sw.js'
+  ) {
     return
   }
 
-  // 1. Fontes WOFF2: Cache First rígido para máxima performance e zero dependência de rede
+  // 1. Fontes WOFF2: Cache First rígido para zero Font Metric Shift
   if (url.pathname.includes('/fonts/') || url.pathname.endsWith('.woff2')) {
     event.respondWith(
       caches.match(event.request).then((cached) => {
         if (cached) return cached
         return fetch(event.request).then((response) => {
-          if (response && response.status === 200) {
+          if (response && response.status === 200 && !response.redirected) {
             const clone = response.clone()
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone))
           }
@@ -95,10 +118,24 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // 2. Outros recursos e documentos: Network First com fallback para Cache específico da rota
+  // 2. Chunks JS/CSS/JSON com hash: deixar o cache HTTP imutável do navegador/Caddy cuidar
+  // (nunca retornar fallback HTML em erro de chunk — permite vite:preloadError recuperar na hora!)
+  if (isCodeOrDataRequest(url, event.request)) {
+    return
+  }
+
+  // 3. Documentos HTML e demais ativos: Network First seguro (sem cachear redirects nem HTML inválido)
   event.respondWith(
     fetch(event.request).then((response) => {
-      if (response && response.status === 200 && event.request.method === 'GET') {
+      const contentType = response.headers.get('content-type') || ''
+      const isSafeToCache =
+        response &&
+        response.status === 200 &&
+        response.type === 'basic' &&
+        !response.redirected &&
+        (event.request.destination !== 'document' || contentType.includes('text/html'))
+
+      if (isSafeToCache) {
         const clone = response.clone()
         caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone))
       }
@@ -111,13 +148,6 @@ self.addEventListener('fetch', (event) => {
           return (
             (await caches.match('/laboratorio/sekundo/index.html')) ||
             (await caches.match('/laboratorio/sekundo')) ||
-            Response.error()
-          )
-        }
-        if (url.pathname.startsWith('/laboratorio/assistente-moeda')) {
-          return (
-            (await caches.match('/laboratorio/assistente-moeda/index.html')) ||
-            (await caches.match('/laboratorio/assistente-moeda')) ||
             Response.error()
           )
         }

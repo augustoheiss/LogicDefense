@@ -173,7 +173,10 @@ jobs:
             "https://${PUBLIC_WEB_DOMAIN}/" \
             "https://${PUBLIC_WEB_DOMAIN}/laboratorio/cv-maker" \
             "https://${PUBLIC_WEB_DOMAIN}/laboratorio/sekundo" \
-            "https://${PUBLIC_WEB_DOMAIN}/laboratorio/assistente-moeda" \
+            "https://${PUBLIC_WEB_DOMAIN}/repositorio/enem" \
+            "https://${PUBLIC_WEB_DOMAIN}/jogos/logic-battle" \
+            "https://${PUBLIC_WEB_DOMAIN}/diario" \
+            "https://${PUBLIC_WEB_DOMAIN}/sobre" \
             "https://${PUBLIC_WEB_DOMAIN}/sitemap.xml" \
             "https://${PUBLIC_WEB_DOMAIN}/llms.txt"; do
             OK=0

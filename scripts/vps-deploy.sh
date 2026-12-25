@@ -155,7 +155,7 @@ main() {
     echo "Verifying live internal HTML, SEO shells & API routes inside containers..."
     if ! docker exec logicdefense-web sh -c '
       set -e
-      for R in "/healthz-web" "/" "/laboratorio/cv-maker" "/laboratorio/sekundo" "/laboratorio/assistente-moeda" "/s/smoke-test" "/sitemap.xml" "/llms.txt" "/.well-known/agent.json" "/api/health" "/api/v1/openapi.json"; do
+      for R in "/healthz-web" "/" "/laboratorio/cv-maker" "/laboratorio/sekundo" "/s/smoke-test" "/repositorio/enem" "/jogos/logic-battle" "/diario" "/sobre" "/sitemap.xml" "/llms.txt" "/.well-known/agent.json" "/api/health" "/api/v1/openapi.json"; do
         wget -qO /dev/null "http://127.0.0.1:8080${R}" || { echo "FAILED internal route ${R}"; exit 1; }
       done
     '; then

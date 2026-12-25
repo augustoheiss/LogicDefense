@@ -198,8 +198,8 @@ function main() {
   let patchedExpoFiles = 0
 
   for (const meta of allRoutes) {
-    // Caso 1: Sub-aplicativos Expo Web (/laboratorio/sekundo e /laboratorio/assistente-moeda)
-    if (meta.path === '/laboratorio/sekundo' || meta.path === '/laboratorio/assistente-moeda') {
+    // Caso 1: Sub-aplicativo Expo Web (/laboratorio/sekundo — inclui Coin-Engine financeira)
+    if (meta.path === '/laboratorio/sekundo') {
       const subAppRel = meta.path.replace(/^\//, '')
       for (const baseFolder of [distDir, publicDir]) {
         const subAppFolder = path.join(baseFolder, subAppRel)
