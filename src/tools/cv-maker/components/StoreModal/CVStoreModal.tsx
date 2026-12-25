@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { getByokGeminiKey, setByokGeminiKey, clearByokGeminiKey } from '../../services/cvService'
 
 interface CVStoreModalProps {
   isOpen: boolean
@@ -9,30 +10,26 @@ interface CVStoreModalProps {
 /**
  * BYOK (Bring-Your-Own-Key) & Agent-Native Configuration Modal — CV Maker
  * Stripe, RevenueCat, and server-hosted Pro AI keys are disabled.
- * All local editing, layouts, ATS auditing, PDF export, and MCP/API routes are 100% free.
+ * The client's optional Gemini key is held strictly in volatile memory (never persisted in clear text).
  */
 export const CVStoreModal: React.FC<CVStoreModalProps> = ({
   isOpen,
   onClose,
   onLicenseActivated,
 }) => {
-  const [byokKey, setByokKey] = useState<string>(() => {
-    return localStorage.getItem('cv_byok_gemini_key') || localStorage.getItem('gemini_api_key') || ''
-  })
+  const [byokKey, setByokKey] = useState<string>(() => getByokGeminiKey())
+  const [hasSavedKey, setHasSavedKey] = useState<boolean>(() => Boolean(getByokGeminiKey()))
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null)
 
   useEffect(() => {
     if (!isOpen) return
-    const saved = localStorage.getItem('cv_byok_gemini_key') || localStorage.getItem('gemini_api_key') || ''
-    setByokKey(saved)
+    const current = getByokGeminiKey()
+    setByokKey(current)
+    setHasSavedKey(Boolean(current))
     setFeedback(null)
   }, [isOpen])
 
   if (!isOpen) return null
-
-  const hasSavedKey = Boolean(
-    localStorage.getItem('cv_byok_gemini_key') || localStorage.getItem('gemini_api_key')
-  )
 
   const handleSaveByok = (e: React.FormEvent) => {
     e.preventDefault()
@@ -41,11 +38,11 @@ export const CVStoreModal: React.FC<CVStoreModalProps> = ({
       setFeedback({ type: 'error', message: 'Informe sua chave Google Gemini (ex: AIzaSy...) para usar rotas BYOK.' })
       return
     }
-    localStorage.setItem('cv_byok_gemini_key', clean)
-    localStorage.setItem('gemini_api_key', clean)
+    setByokGeminiKey(clean)
+    setHasSavedKey(true)
     setFeedback({
       type: 'success',
-      message: 'Chave Gemini BYOK salva localmente no seu navegador (nunca armazenada no servidor).',
+      message: 'Chave Gemini BYOK ativada somente na memória RAM desta aba (apagada automaticamente ao fechar, nunca salva em disco ou no servidor).',
     })
     if (onLicenseActivated) {
       onLicenseActivated(clean, 'byok', 999999999)
@@ -53,10 +50,10 @@ export const CVStoreModal: React.FC<CVStoreModalProps> = ({
   }
 
   const handleClearByok = () => {
-    localStorage.removeItem('cv_byok_gemini_key')
-    localStorage.removeItem('gemini_api_key')
+    clearByokGeminiKey()
     setByokKey('')
-    setFeedback({ type: 'info', message: 'Chave BYOK removida deste navegador.' })
+    setHasSavedKey(false)
+    setFeedback({ type: 'info', message: 'Chave BYOK removida da memória desta sessão.' })
   }
 
   return (
@@ -99,15 +96,16 @@ export const CVStoreModal: React.FC<CVStoreModalProps> = ({
 
         <div style={{ background: '#1e293b', borderRadius: '12px', padding: '1.25rem', border: '1px solid #334155', marginBottom: '1rem' }}>
           <h4 style={{ margin: '0 0 0.35rem', fontSize: '0.95rem', fontWeight: 700, color: '#f8fafc' }}>
-            Sua Chave Google Gemini (BYOK — Opcional)
+            Sua Chave Google Gemini (BYOK — Efêmera em RAM)
           </h4>
           <p style={{ margin: '0 0 0.75rem', fontSize: '0.8rem', color: '#94a3b8', lineHeight: 1.5 }}>
-            Necessária apenas se quiser chamar endpoints de IA sob demanda (como geração de Carta de Apresentação ou Tailoring via API). A chave fica salva apenas no <code>localStorage</code> do seu navegador e é enviada no header <code>X-Gemini-API-Key</code>.
+            Necessária apenas se quiser chamar endpoints de IA sob demanda (como Carta de Apresentação ou Tailoring via API). Mantida apenas em memória volátil desta aba (nunca gravada em <code>localStorage</code>) e enviada no header <code>X-Gemini-API-Key</code>.
           </p>
 
           <form onSubmit={handleSaveByok} style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <input
               type="password"
+              autoComplete="off"
               placeholder="Cole sua chave Gemini (AIzaSy...)"
               value={byokKey}
               onChange={e => setByokKey(e.target.value)}
@@ -118,7 +116,7 @@ export const CVStoreModal: React.FC<CVStoreModalProps> = ({
               disabled={!byokKey.trim()}
               style={{ background: '#38bdf8', color: '#0f172a', border: 'none', borderRadius: '8px', padding: '0.6rem 1.25rem', fontWeight: 700, fontSize: '0.85rem', cursor: !byokKey.trim() ? 'not-allowed' : 'pointer' }}
             >
-              Salvar BYOK
+              Ativar na Sessão
             </button>
             {hasSavedKey && (
               <button
@@ -126,7 +124,7 @@ export const CVStoreModal: React.FC<CVStoreModalProps> = ({
                 onClick={handleClearByok}
                 style={{ background: 'transparent', color: '#fca5a5', border: '1px solid #7f1d1d', borderRadius: '8px', padding: '0.6rem 0.9rem', fontWeight: 600, fontSize: '0.82rem', cursor: 'pointer' }}
               >
-                Remover
+                Limpar
               </button>
             )}
           </form>

@@ -1,5 +1,26 @@
 import type { CVData, CVVersions, CoverLetter } from '../types/cv'
 
+// Ephemeral in-memory BYOK key store (never persisted in clear text to localStorage/sessionStorage)
+let _ephemeralByokGeminiKey = ''
+
+export function getByokGeminiKey(): string {
+  return _ephemeralByokGeminiKey
+}
+
+export function setByokGeminiKey(key: string): void {
+  _ephemeralByokGeminiKey = key.trim()
+  try {
+    localStorage.removeItem('cv_byok_gemini_key')
+    localStorage.removeItem('gemini_api_key')
+  } catch {
+    // Ignore storage access errors in restricted contexts
+  }
+}
+
+export function clearByokGeminiKey(): void {
+  setByokGeminiKey('')
+}
+
 /**
  * Returns candidate backend URLs in priority order.
  * Ensures the app works on localhost, via Vercel proxy (/api/v1/cv/*), and directly on Render.
@@ -40,11 +61,10 @@ export async function generateCVFromText(req: GenerateCVRequest): Promise<CVVers
 
   const geminiKey =
     (req.api_key && req.api_key.startsWith('AIzaSy') ? req.api_key : null) ||
-    localStorage.getItem('cv_byok_gemini_key') ||
-    localStorage.getItem('gemini_api_key')
+    getByokGeminiKey()
   if (!geminiKey) {
     throw new Error(
-      'As rotas de IA do CV Maker operam exclusivamente em modo BYOK. Configure sua própria chave Google Gemini (X-Gemini-API-Key) ou use o modo Agent-Native (MCP/API).'
+      'As rotas de IA do CV Maker operam exclusivamente em modo BYOK. Configure sua própria chave Google Gemini (X-Gemini-API-Key) nesta sessão ou use o modo Agent-Native (MCP/API).'
     )
   }
   headers['X-Gemini-API-Key'] = geminiKey
@@ -243,13 +263,11 @@ export interface GenerateCoverLetterParams {
  * (fixes relative /api/* 404 on static production hosts).
  */
 export async function generateCoverLetterWithAI(params: GenerateCoverLetterParams): Promise<CoverLetter> {
-  const geminiKey =
-    localStorage.getItem('cv_byok_gemini_key') ||
-    localStorage.getItem('gemini_api_key')
+  const geminiKey = getByokGeminiKey()
 
   if (!geminiKey) {
     throw new Error(
-      'A adaptação de Carta com IA opera exclusivamente em modo BYOK. Informe sua própria chave Google Gemini (X-Gemini-API-Key) para prosseguir.'
+      'A adaptação de Carta com IA opera exclusivamente em modo BYOK. Informe sua própria chave Google Gemini (X-Gemini-API-Key) nesta sessão para prosseguir.'
     )
   }
 
