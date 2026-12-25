@@ -1,5 +1,5 @@
 # LogicDefense (Heiss-Lab) — Production Web Container (Multi-Stage)
-# Stage 1: Builds Assistente-Moeda Expo Web + Sekundo Expo Web + Vite Portal + 37 SEO Shells
+# Stage 1: Builds Sekundo Expo Web (with unified Coin-Engine) + Vite Portal + SEO Shells
 # Stage 2: Minimal non-root Caddy 2 server replicating all vercel.json cleanUrls & rewrites
 
 FROM node:24-slim AS builder
@@ -9,11 +9,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
-# 2. Deterministic install of Assistente-Moeda sub-app dependencies
-COPY Assistente-Moeda-App/package.json Assistente-Moeda-App/package-lock.json ./Assistente-Moeda-App/
-RUN npm --prefix Assistente-Moeda-App ci --no-audit --no-fund
-
-# 3. Deterministic install of Sekundo monorepo dependencies
+# 2. Deterministic install of Sekundo monorepo dependencies (includes @sekundo/coin-engine)
 COPY Sekundo/package.json Sekundo/package-lock.json ./Sekundo/
 COPY Sekundo/packages/core/package.json ./Sekundo/packages/core/
 COPY Sekundo/packages/coin-engine/package.json ./Sekundo/packages/coin-engine/
@@ -25,7 +21,6 @@ COPY index.html tsconfig*.json vite.config.ts ./
 COPY public ./public
 COPY src ./src
 COPY scripts ./scripts
-COPY Assistente-Moeda-App ./Assistente-Moeda-App
 COPY Sekundo ./Sekundo
 
 # 5. Full production build (Expo Web sub-apps + OG assets + Vite + 37 SEO shells + sitemap/llms.txt)

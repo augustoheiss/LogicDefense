@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { Home } from './pages/Home'
@@ -25,10 +25,74 @@ import TermsOfUse from './pages/TermsOfUse'
 import { NotFoundPage } from './pages/NotFoundPage'
 import './styles/game.css'
 
+const CHUNK_RELOAD_KEY = 'heisslab_chunk_reload_at'
+
+function isDynamicImportError(error: unknown): boolean {
+  const msg = error instanceof Error ? `${error.name}: ${error.message}` : String(error ?? '')
+  return /ChunkLoadError|Loading chunk|Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(msg)
+}
+
+interface RouteErrorBoundaryState {
+  hasError: boolean
+  isChunkError: boolean
+}
+
+class RouteErrorBoundary extends Component<{ children: ReactNode }, RouteErrorBoundaryState> {
+  state: RouteErrorBoundaryState = { hasError: false, isChunkError: false }
+
+  static getDerivedStateFromError(error: unknown): RouteErrorBoundaryState {
+    return { hasError: true, isChunkError: isDynamicImportError(error) }
+  }
+
+  componentDidCatch(error: Error, _info: ErrorInfo) {
+    if (isDynamicImportError(error)) {
+      try {
+        const lastReload = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || '0')
+        if (Date.now() - lastReload > 15_000) {
+          sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
+          window.location.reload()
+          return
+        }
+      } catch {
+        // Fallback to manual retry UI below
+      }
+    }
+    console.error('[RouteErrorBoundary]', error)
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-[#07070f] text-slate-100 flex flex-col items-center justify-center p-6 text-center gap-4">
+          <h2 className="text-lg font-bold">
+            {this.state.isChunkError
+              ? 'Nova versão do portal disponível'
+              : 'Não foi possível carregar esta página'}
+          </h2>
+          <p className="text-sm text-slate-400 max-w-md">
+            {this.state.isChunkError
+              ? 'Atualizamos os arquivos desta ferramenta em segundo plano. Clique abaixo para recarregar a versão mais recente.'
+              : 'Ocorreu um erro inesperado ao renderizar este módulo.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="px-4 py-2 rounded-lg bg-sky-500 text-slate-950 font-semibold text-sm cursor-pointer hover:bg-sky-400"
+          >
+            Recarregar página
+          </button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 export default function App() {
   return (
     <BrowserRouter>
-      <Routes>
+      <RouteErrorBoundary>
+        <Routes>
         {/* Dedicated Headless Print Shell (Zero Portal Chrome — used by API v3 / CLI / MCP PDF Engine) */}
         <Route
           path="/__cv_print"
@@ -103,6 +167,7 @@ export default function App() {
           <Route path="*"                          element={<NotFoundPage />} />
         </Route>
       </Routes>
+      </RouteErrorBoundary>
     </BrowserRouter>
   )
 }

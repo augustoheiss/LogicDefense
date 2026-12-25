@@ -11,10 +11,9 @@ const NAV_LINKS = [
     icon: '🔬',
     children: [
       { to: '/laboratorio/cv-maker',       label: 'CV Maker 3.0',            icon: '📄', desc: '5 Arquétipos YAML & Super Dashboard', isExternal: false },
-      { to: '/laboratorio/assistente-moeda', label: 'Assistente Moeda',        icon: '💰', desc: 'Gestão Financeira & Relatórios',      isExternal: true },
       { to: '/laboratorio/ocorrencias',    label: 'Gerador de Ocorrências',  icon: '📋', desc: 'Preenchimento inteligente de PDFs',   isExternal: false },
       { to: '/laboratorio/api-port',       label: 'Porta USB — API Port',    icon: '🔌', desc: 'Leitor dinâmico de contratos OpenAPI',isExternal: false },
-      { to: '/laboratorio/sekundo',        label: 'Sekundo Event Scheduler', icon: '📅', desc: 'Planejador de Eventos Local-First',   isExternal: true },
+      { to: '/laboratorio/sekundo',        label: 'Sekundo (+ Finanças)',    icon: '📅', desc: 'Eventos, Territórios & Engine Financeira', isExternal: true },
     ]
   },
   {

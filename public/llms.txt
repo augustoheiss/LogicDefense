@@ -12,7 +12,6 @@
 ## Ferramentas SaaS do Laboratório
 - [CV Maker 3.0 · Compilador Universal de Currículos em YAML e PDF com IA](https://heisslab.com.br/laboratorio/cv-maker): Crie currículos de alta densidade com 5 arquétipos em YAML, fórmula X-Y-Z do Google, editor visual Canvas livre, temas executivos e exportação PDF/HTML perfeita.
 - [Sekundo · Planejador Local-First de Finanças, Rotinas, Mapas e PDFs](https://heisslab.com.br/laboratorio/sekundo): Planejador agnóstico e 100% Local-First com chaves hierárquicas infinitas, sincronização P2P WebRTC efêmera, mapas interativos e preenchimento inteligente de PDFs.
-- [Assistente Moeda · Gestão Financeira Diária e Relatórios Local-First](https://heisslab.com.br/laboratorio/assistente-moeda): Controle receitas diárias, acompanhe médias automáticas (diária, semanal e mensal), simule cenários e exporte relatórios prontos para o WhatsApp 100% no seu dispositivo.
 - [Gerador de Ocorrências Escolares em PDF com IA (Zero Dados Retidos)](https://heisslab.com.br/laboratorio/ocorrencias): Faça upload do formulário escolar em PDF, redija ou formalize o relato pedagógico e preencha o documento oficial com precisão milimétrica. Zero dados armazenados.
 - [Porta USB Universal (API Port) · Interface Dinâmica OpenAPI](https://heisslab.com.br/laboratorio/api-port): Conecte sistemas legados sem interface gráfica. Carregue qualquer contrato OpenAPI/Swagger e gere formulários validados, tabelas e exportação HAR automaticamente.
 

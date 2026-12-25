@@ -307,32 +307,7 @@ export const STATIC_ROUTES_META = [
     highlights: [
       'Arquitetura 100% Local-First: privacidade absoluta sem banco em nuvem',
       'Sincronização P2P WebRTC efêmera entre dispositivos via QR/Código',
-      'Mapeamento híbrido de PDFs, escalas de eventos, finanças e territórios',
-    ],
-  },
-  {
-    path: '/laboratorio/assistente-moeda',
-    title: 'Assistente Moeda · Gestão Financeira Diária e Relatórios Local-First | Heiss-Lab',
-    description:
-      'Controle receitas diárias, acompanhe médias automáticas (diária, semanal e mensal), simule cenários e exporte relatórios prontos para o WhatsApp 100% no seu dispositivo.',
-    keywords:
-      'Assistente Moeda, Assistente Moeda Heiss Lab, controle financeiro diário, planilha de receitas local, gestão financeira autônomos',
-    badge: 'FERRAMENTA SAAS · FINANÇAS LOCAL-FIRST',
-    cardSubtitle: 'Gestão Financeira Diária, Médias Estatísticas e Exportação Instantânea para WhatsApp',
-    emoji: '💰',
-    accentColor: '#10b981',
-    secondaryColor: '#f59e0b',
-    iconPath: '/icons/icon-moeda.png',
-    ogImagePath: '/og/tool-assistente-moeda.png',
-    ogType: 'website',
-    schemaType: 'SoftwareApplication',
-    sitemapPriority: 0.9,
-    changefreq: 'weekly',
-    includeInSitemap: true,
-    highlights: [
-      'Tabelas dinâmicas de receitas e despesas com cálculo automático de médias',
-      'Motor estatístico local: zero envio de dados bancários para servidores',
-      'Exportação formatada em 1 clique para prestação de contas no WhatsApp',
+      'Mapeamento híbrido de PDFs, escalas de eventos, finanças (Coin-Engine) e territórios',
     ],
   },
   {
