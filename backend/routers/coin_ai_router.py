@@ -54,10 +54,9 @@ MODEL = os.getenv("COIN_AI_MODEL", "gemini-3.7-flash")
 MAX_OUTPUT_TOKENS = 16384    # Budget shared between thinking + visible output
 THINKING_BUDGET = 4096       # Cap internal reasoning to reserve tokens for actual response
 
-# ── Gemini Client ────────────────────────────────────────────────────────────
-
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+# ── Gemini Client (STRICT BYOK-ONLY — server GEMINI_API_KEY is NEVER used) ──
+# Built-in server AI agent is disabled. Clients must supply their own API key
+# via X-Gemini-API-Key (BYOK) or use the free Agent-Native / MCP endpoints.
 
 # ── Router ───────────────────────────────────────────────────────────────────
 
@@ -181,26 +180,42 @@ async def verify_license_key_and_quota(x_license_key: str | None, estimated_text
 @router.post("/ai-analyst", response_model=AIAnalystResponse)
 async def ai_analyst(
     payload: AIAnalystPayload,
-    authorization: str = Header(None),
-    x_license_key: str = Header(None, alias="X-License-Key")
+    authorization: str | None = Header(None),
+    x_license_key: str | None = Header(None, alias="X-License-Key"),
+    x_gemini_api_key: str | None = Header(None, alias="X-Gemini-API-Key"),
 ) -> AIAnalystResponse:
     """
-    Stateless AI financial analyst.
+    Stateless BYOK-only AI financial analyst.
 
-    Receives financial payload alongside license key in X-License-Key header.
-    Validates quota, computes metrics, queries Gemini, and deducts actual tokens used.
+    Server-hosted AI keys are disabled. Clients must provide their own Google Gemini
+    API key via X-Gemini-API-Key (or Bearer AIzaSy...) or connect an external agent
+    directly to /api/v1/public/analysis-context (Agent-Native / MCP).
     """
-    # License key can be passed via X-License-Key header or Bearer authorization fallback
-    raw_key = x_license_key or (authorization.replace("Bearer ", "").strip() if authorization and not authorization.startswith("eyJ") else None)
-    
-    if not client:
+    raw_bearer = (
+        authorization.replace("Bearer ", "").strip()
+        if authorization and not authorization.startswith("eyJ")
+        else None
+    )
+    byok_key = (x_gemini_api_key or "").strip()
+    if not byok_key and raw_bearer and raw_bearer.startswith("AIzaSy"):
+        byok_key = raw_bearer
+    if not byok_key and x_license_key and x_license_key.strip().startswith("AIzaSy"):
+        byok_key = x_license_key.strip()
+
+    if not byok_key:
         raise HTTPException(
-            status_code=503,
-            detail="GEMINI_API_KEY não configurada. O serviço de IA está indisponível.",
+            status_code=403,
+            detail=(
+                "Agente de IA embutido desativado no servidor (modo BYOK & Agent-Native). "
+                "Informe sua própria chave Google Gemini no header 'X-Gemini-API-Key' ou conecte seu agente "
+                "diretamente via API/MCP em /api/v1/public/analysis-context."
+            ),
         )
 
+    byok_client = genai.Client(api_key=byok_key)
+
     log.info(
-        "AI Analyst request: %d tables, %d transactions, prompt='%s' (%d chars)",
+        "AI Analyst BYOK request: %d tables, %d transactions, prompt='%s' (%d chars)",
         len(payload.tables),
         len(payload.transactions),
         payload.message[:80],
@@ -239,21 +254,19 @@ async def ai_analyst(
         from services.coin_metrics_engine import _empty_metrics
         metrics = _empty_metrics()
 
-    # ── Step 3: Verify License Key & Token Quota ─────────────────────────
+    # ── Step 3: Call Gemini using STRICTLY the client's BYOK key ─────────
     user_message = (
         f"{financial_context}\n\n"
         f"── PERGUNTA DO USUÁRIO ──\n"
         f"{payload.message}"
     )
 
-    license_rec = await verify_license_key_and_quota(raw_key, user_message)
-
     try:
         available_tables = [t.get("name", "") for t in payload.tables if t.get("name")]
         system_prompt = get_system_prompt(available_tables)
 
         response = await asyncio.to_thread(
-            client.models.generate_content,
+            byok_client.models.generate_content,
             model=MODEL,
             contents=user_message,
             config=types.GenerateContentConfig(
@@ -274,20 +287,14 @@ async def ai_analyst(
         if response.usage_metadata:
             total_tokens = response.usage_metadata.total_token_count or 0
 
-        # Deduct actual tokens used from license key with 3x burn multiplier
-        if total_tokens > 0 and license_rec:
-            charged_tokens = int(total_tokens * AI_TOKEN_BURN_MULTIPLIER)
-            deduct_license_tokens(license_rec["key_hash"], charged_tokens, endpoint="/api/coin/ai-analyst")
-            log.info("[Coin AI] Tokens debitados: %d (brutos: %d, multiplicador: %.1fx)", charged_tokens, total_tokens, AI_TOKEN_BURN_MULTIPLIER)
-
     except Exception as exc:
-        log.exception("Gemini API call failed: %s", exc)
+        log.exception("Gemini BYOK API call failed: %s", exc)
         raise HTTPException(
             status_code=502,
-            detail=f"Erro ao consultar a IA: {exc}",
+            detail=f"Erro ao consultar a IA com sua chave BYOK: {exc}",
         ) from exc
 
-    log.info("AI Analyst response generated: %d chars (tokens: %d)", len(analysis_text), total_tokens)
+    log.info("AI Analyst BYOK response generated: %d chars (tokens: %d)", len(analysis_text), total_tokens)
 
     # ── Step 4: Return response ──────────────────────────────────────────
     return AIAnalystResponse(
@@ -304,7 +311,8 @@ async def ai_analyst(
 @router.get("/ai-analyst/health")
 async def ai_analyst_health():
     return {
-        "status": "ok" if client else "no_api_key",
+        "status": "byok_only",
         "model": MODEL,
-        "architecture": "stateless",
+        "architecture": "stateless-byok",
+        "server_key_enabled": False,
     }

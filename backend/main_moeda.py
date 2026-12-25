@@ -46,16 +46,13 @@ from routers.coin_ai_router import router as coin_ai_router
 from routers.coin_bulk_router import router as coin_bulk_router
 from routers.license_router import router as license_router
 from routers.api_keys_router import router as api_keys_router
-from routers.webhook_router import router as webhook_router
-from routers.stripe_webhook_router import router as stripe_webhook_router
 
 app.include_router(public_api_router)
 app.include_router(coin_ai_router)
 app.include_router(coin_bulk_router)
 app.include_router(license_router)
 app.include_router(api_keys_router)
-app.include_router(webhook_router)
-app.include_router(stripe_webhook_router)
+# Stripe & RevenueCat payment webhooks disabled (100% free Local-First / BYOK / Agent-Native)
 
 # ── Health Checks ────────────────────────────────────────────────────────────
 

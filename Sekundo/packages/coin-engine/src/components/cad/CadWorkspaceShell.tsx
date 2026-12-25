@@ -180,7 +180,7 @@ export interface CadWorkspaceShellProps {
   onNavigateCharts: () => void;
   onNavigateMetrics: () => void;
   onNavigateSettings: () => void;
-  onNavigateChat: () => void;
+  onNavigateChat?: () => void;
   onNextActionPress?: (actionType?: string) => void;
   onUpdateDashboardConfig: (config: DashboardConfig) => void;
   renderToolContent: (toolId: CadToolNodeId) => React.ReactNode;
@@ -205,7 +205,6 @@ export function CadWorkspaceShell({
   onUndo,
   onOpenAddModal,
   onOpenTableSwitcher,
-  onNavigateChat,
   onNextActionPress,
   onUpdateDashboardConfig,
   renderToolContent,
@@ -374,14 +373,6 @@ export function CadWorkspaceShell({
           >
             <Text style={styles.hudScoreEmoji}>🩺</Text>
             <Text style={styles.hudScoreText}>{healthScore}</Text>
-          </Pressable>
-
-          <Pressable
-            style={styles.hudAiButton}
-            onPress={onNavigateChat}
-            testID="cad-ai-button"
-          >
-            <Text style={styles.hudAiText}>✨ IA</Text>
           </Pressable>
 
           <Pressable

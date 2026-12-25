@@ -105,12 +105,7 @@ from routers.api_keys_router import router as api_keys_router
 app.include_router(license_router)
 app.include_router(api_keys_router)
 
-# 5. Webhooks de Pagamento
-from routers.webhook_router import router as webhook_router
-from routers.stripe_webhook_router import router as stripe_webhook_router
-
-app.include_router(webhook_router)
-app.include_router(stripe_webhook_router)
+# 5. Webhooks de Pagamento (Stripe & RevenueCat desativados — modo 100% gratuito / BYOK / Agent-Native)
 
 # 6. Sekundo Zero-Knowledge Signaling & E2EE Multi-Peer Relay (/signal/*)
 from routers.sekundo_signaling_router import router as sekundo_signaling_router

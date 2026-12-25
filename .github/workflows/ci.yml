@@ -235,6 +235,7 @@ jobs:
         run: |
           python backend/tests/test_mid_year_metrics_parity.py
           python backend/tests/test_qar1_sit_public_api.py
+          python backend/tests/test_byok_only_and_no_paywall.py
           python -m unittest backend/tests/test_playwright_idle_reaper.py -v
 
       - name: Run Sekundo Zero-Knowledge WebRTC & Encrypted Relay Hardening Suite (9 Tests)

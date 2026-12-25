@@ -16,7 +16,7 @@ interface Message {
   content: string
 }
 
-const API_URL = 'https://heiss-cv-engine.onrender.com/api/generate-cvs'
+const API_URL = 'https://api.heisslab.com.br/api/v1/cv/generate'
 
 interface ChatInterfaceProps {
   onCVGenerated: (versions: CVVersions) => void

@@ -96,8 +96,8 @@ export const CVToolbar: React.FC<CVToolbarProps> = ({
   atsScore,
   onOpenApiKeyModal,
   hasActiveKey,
-  isPro = false,
-  tokenBalance = 0,
+  isPro: _isPro = false,
+  tokenBalance: _tokenBalance = 0,
   onOpenStoreModal,
   onOpenTemplateGallery,
   onOpenAcademy,
@@ -129,12 +129,6 @@ export const CVToolbar: React.FC<CVToolbarProps> = ({
   }
 
   const closeDropdowns = () => setOpenDropdown(null)
-
-  const formattedBalance = tokenBalance >= 1000000
-    ? `${(tokenBalance / 1000000).toFixed(1)}M`
-    : tokenBalance >= 1000
-    ? `${(tokenBalance / 1000).toFixed(0)}k`
-    : tokenBalance.toString()
 
   const currentPersonaObj = PERSONAS.find(p => p.id === activePersona) || PERSONAS[0]
   const currentLayoutObj = LAYOUT_OPTIONS.find(l => l.id === activeLayout) || LAYOUT_OPTIONS[0]
@@ -542,34 +536,30 @@ export const CVToolbar: React.FC<CVToolbarProps> = ({
           </button>
         )}
 
-        {/* Adaptar Carta de Apresentação com IA */}
+        {/* Adaptar Carta de Apresentação com IA (BYOK) */}
         {onOpenCoverLetterModal && (
           <button
             type="button"
             className="cv-btn-secondary"
             onClick={onOpenCoverLetterModal}
-            title="Adaptar carta de apresentação sob medida com IA (Pro)"
+            title="Adaptar carta de apresentação sob medida usando sua própria chave Gemini (BYOK)"
             style={{ borderColor: '#6366f1', color: '#c7d2fe', background: 'rgba(99, 102, 241, 0.15)', fontWeight: 600 }}
           >
-            ✨ Adaptar Carta
+            ✨ Adaptar Carta (BYOK)
           </button>
         )}
 
 
-        {/* Licença Pro */}
+        {/* Chave IA BYOK */}
         {onOpenStoreModal && (
           <button
             type="button"
             className="cv-btn-secondary"
             onClick={onOpenStoreModal}
-            title={isPro ? `Licença Pro Ativa: ${tokenBalance.toLocaleString()} tokens` : 'Desbloquear IA Pro'}
-            style={
-              isPro
-                ? { borderColor: '#38bdf8', color: '#38bdf8', background: 'rgba(56, 189, 248, 0.12)', fontWeight: 600 }
-                : { borderColor: '#818cf8', color: '#c7d2fe', background: 'rgba(99, 102, 241, 0.15)', fontWeight: 600 }
-            }
+            title="Configurar sua própria chave Google Gemini (BYOK) — sem assinatura"
+            style={{ borderColor: '#38bdf8', color: '#38bdf8', background: 'rgba(56, 189, 248, 0.12)', fontWeight: 600 }}
           >
-            {isPro ? `💎 Pro (${formattedBalance})` : '💎 Ativar Pro'}
+            🔑 Chave IA (BYOK)
           </button>
         )}
 

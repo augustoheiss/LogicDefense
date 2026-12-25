@@ -9,7 +9,7 @@ import path from 'node:path'
 const DEFAULT_API_URLS = [
   process.env.CV_MAKER_API_URL,
   'https://heisslab.com.br',
-  'https://heiss-cv-engine.onrender.com',
+  'https://api.heisslab.com.br',
 ].filter(Boolean)
 
 function resolveCandidates(apiUrl) {

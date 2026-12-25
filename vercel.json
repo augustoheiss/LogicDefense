@@ -4,31 +4,31 @@
   "rewrites": [
     {
       "source": "/api/v1/cv/:path*",
-      "destination": "https://heiss-cv-engine.onrender.com/api/v1/cv/:path*"
+      "destination": "https://api.heisslab.com.br/api/v1/cv/:path*"
     },
     {
       "source": "/api/v1/documents/:path*",
-      "destination": "https://heiss-cv-engine.onrender.com/api/v1/documents/:path*"
+      "destination": "https://api.heisslab.com.br/api/v1/documents/:path*"
     },
     {
       "source": "/api/v1/api-keys/:path*",
-      "destination": "https://heiss-cv-engine.onrender.com/api/v1/api-keys/:path*"
+      "destination": "https://api.heisslab.com.br/api/v1/api-keys/:path*"
     },
     {
       "source": "/api/license/:path*",
-      "destination": "https://heiss-cv-engine.onrender.com/api/license/:path*"
+      "destination": "https://api.heisslab.com.br/api/license/:path*"
     },
     {
       "source": "/api/v1/openapi.json",
-      "destination": "https://heiss-cv-engine.onrender.com/api/v1/openapi.json"
+      "destination": "https://api.heisslab.com.br/api/v1/openapi.json"
     },
     {
       "source": "/signal/:path*",
-      "destination": "https://ocorrencias-pdf-writer.onrender.com/signal/:path*"
+      "destination": "https://api.heisslab.com.br/signal/:path*"
     },
     {
       "source": "/share/:path*",
-      "destination": "https://ocorrencias-pdf-writer.onrender.com/signal/share/:path*"
+      "destination": "https://api.heisslab.com.br/signal/share/:path*"
     },
     {
       "source": "/s/:id",
