@@ -29,8 +29,41 @@ import type { SekundoThemeMode } from '../../theme/tokens';
 
 type LeafletNS = typeof Leaflet;
 
-const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+interface WebTileProviderSpec {
+  id: string;
+  url: string;
+  attribution: string;
+  maxZoom: number;
+  subdomains?: string;
+}
+
+const WEB_TILE_PROVIDERS: WebTileProviderSpec[] = [
+  {
+    id: 'osm-standard',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    maxZoom: 19,
+  },
+  {
+    id: 'osm-hot',
+    url: 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · HOT',
+    maxZoom: 19,
+    subdomains: 'abc',
+  },
+  {
+    id: 'osm-de',
+    url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> DE',
+    maxZoom: 18,
+  },
+  {
+    id: 'arcgis-street',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; World Street Map',
+    maxZoom: 19,
+  },
+];
 
 let mapFilterStyleInjected = false;
 function ensureMapThemeFilterCss(): void {
@@ -171,10 +204,36 @@ function TerritoryLeafletDomMap(props: TerritoryLeafletMapProps) {
       LRef.current = L;
       ensureMapThemeFilterCss();
       const map = L.map(containerRef.current, { zoomControl: true, attributionControl: true }).setView([0, 0], 2);
-      tileLayerRef.current = L.tileLayer(OSM_TILE_URL, {
-        maxZoom: 19,
-        attribution: OSM_ATTRIBUTION,
-      }).addTo(map);
+
+      let activeProviderIdx = 0;
+      let consecutiveTileErrors = 0;
+      const mountTileProvider = (idx: number) => {
+        const spec = WEB_TILE_PROVIDERS[idx] || WEB_TILE_PROVIDERS[0];
+        if (tileLayerRef.current) {
+          map.removeLayer(tileLayerRef.current);
+          tileLayerRef.current = null;
+        }
+        const layer = L.tileLayer(spec.url, {
+          maxZoom: spec.maxZoom,
+          attribution: spec.attribution,
+          ...(spec.subdomains ? { subdomains: spec.subdomains } : {}),
+          referrerPolicy: 'origin',
+        } as Leaflet.TileLayerOptions & { referrerPolicy?: string });
+        layer.on('tileload', () => {
+          consecutiveTileErrors = 0;
+        });
+        layer.on('tileerror', () => {
+          consecutiveTileErrors += 1;
+          if (consecutiveTileErrors >= 3 && activeProviderIdx + 1 < WEB_TILE_PROVIDERS.length) {
+            consecutiveTileErrors = 0;
+            activeProviderIdx += 1;
+            mountTileProvider(activeProviderIdx);
+          }
+        });
+        layer.addTo(map);
+        tileLayerRef.current = layer;
+      };
+      mountTileProvider(0);
       dataLayerRef.current = L.featureGroup().addTo(map);
       routeLayerRef.current = L.layerGroup().addTo(map);
       userLocationLayerRef.current = L.layerGroup().addTo(map);
