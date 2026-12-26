@@ -559,7 +559,7 @@ export function hasExplicitTableGoals(goals?: TableGoals | null): boolean {
 
 /**
  * Normalizes either a structured `TableGoals` object or a legacy flat metadata goals map
- * (`{ goal_global_weekly: 600, goal_monthly_weekly_2026-08: 720 }`) into a clean `TableGoals`.
+ * (`{ goal_global_weekly: 1000, goal_monthly_weekly_2026-04: 1250 }`) into a clean `TableGoals`.
  * Returns `undefined` when no explicit goals were present so callers never clobber existing goals.
  */
 export function normalizeImportedTableGoals(rawGoals: unknown): TableGoals | undefined {

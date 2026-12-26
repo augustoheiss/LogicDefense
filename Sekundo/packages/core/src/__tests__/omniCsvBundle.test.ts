@@ -575,35 +575,35 @@ describe('Sekundo Multi-Planilha Master CSV ("CSV Geral") & Single-Engine Planil
   it('SIT-07: preserves global, yearly, monthly, and ISO-week goals when importing an Assistente Moeda Backup v3 CSV through Sekundo Omni-CSV', () => {
     const moedaBackupV3 = [
       '## COIN ASSISTANT BACKUP v3 ##',
-      'table_id,tbl-driver-goals',
+      'table_id,tbl-synthetic-goals',
       'api_key,am_sheet_live_local',
       'last_event_seq,0',
-      'name,Motorista-Executivo',
+      'name,Planilha-Sintetica-Alpha',
       'description,Planilha com metas semanais',
-      'goal_global_daily,85.71',
-      'goal_global_weekly,600',
-      'goal_global_annual,31200',
-      'goal_monthly_daily_2026-08,102.86',
-      'goal_monthly_weekly_2026-08,720',
-      'goal_monthly_annual_2026-08,37440',
-      'goal_weekly_2026-W38,650',
+      'goal_global_daily,142.86',
+      'goal_global_weekly,1000',
+      'goal_global_annual,52000',
+      'goal_monthly_daily_2026-04,178.57',
+      'goal_monthly_weekly_2026-04,1250',
+      'goal_monthly_annual_2026-04,65000',
+      'goal_weekly_2026-W20,1150',
       '## INVESTOR_PROFILE ##',
       'profile_type,safety',
       'emergency_fund_goal_months,12',
       'fire_annual_multiplier,25',
       '## ROWS ##',
       'id,date,value,description,entryType,monthlyValue,monthCount,period_start,period_end,category,tags,metadata_json',
-      'r1,2026-08-09,720,"RECEITA AGOSTO",revenue,,,,,"Geral","PIX","{}"',
-      'r2,2026-12-20,600,"RECEITA DEZEMBRO",revenue,,,,,"Geral","PIX","{}"',
+      'r1,2026-04-12,1250,"RECEITA ABRIL",revenue,,,,,"Geral","PIX","{}"',
+      'r2,2026-10-18,1000,"RECEITA OUTUBRO",revenue,,,,,"Geral","PIX","{}"',
     ].join('\n');
 
     const importedBundle = importOmniCsvBundle(moedaBackupV3);
     const partitions = groupCoinLedgerRowsByTable(importedBundle.coinLedgerRows);
     expect(partitions).toHaveLength(1);
-    expect(partitions[0].tableId).toBe('tbl-driver-goals');
-    expect(partitions[0].tableEnvelope?.goals?.globalGoals?.weeklyGoal).toBe(600);
-    expect(partitions[0].tableEnvelope?.goals?.monthlyGoals?.['2026-08']?.weeklyGoal).toBe(720);
-    expect(partitions[0].tableEnvelope?.goals?.weeklyGoals?.['2026-W38']).toBe(650);
+    expect(partitions[0].tableId).toBe('tbl-synthetic-goals');
+    expect(partitions[0].tableEnvelope?.goals?.globalGoals?.weeklyGoal).toBe(1000);
+    expect(partitions[0].tableEnvelope?.goals?.monthlyGoals?.['2026-04']?.weeklyGoal).toBe(1250);
+    expect(partitions[0].tableEnvelope?.goals?.weeklyGoals?.['2026-W20']).toBe(1150);
 
     // Roundtrip back through Omni-CSV export -> import
     const reExportedOmni = exportOmniCsvBundle(
@@ -612,9 +612,9 @@ describe('Sekundo Multi-Planilha Master CSV ("CSV Geral") & Single-Engine Planil
     );
     const reImportedBundle = importOmniCsvBundle(reExportedOmni);
     const rePartitions = groupCoinLedgerRowsByTable(reImportedBundle.coinLedgerRows);
-    expect(rePartitions[0].tableEnvelope?.goals?.globalGoals?.weeklyGoal).toBe(600);
-    expect(rePartitions[0].tableEnvelope?.goals?.monthlyGoals?.['2026-08']?.weeklyGoal).toBe(720);
-    expect(rePartitions[0].tableEnvelope?.goals?.weeklyGoals?.['2026-W38']).toBe(650);
+    expect(rePartitions[0].tableEnvelope?.goals?.globalGoals?.weeklyGoal).toBe(1000);
+    expect(rePartitions[0].tableEnvelope?.goals?.monthlyGoals?.['2026-04']?.weeklyGoal).toBe(1250);
+    expect(rePartitions[0].tableEnvelope?.goals?.weeklyGoals?.['2026-W20']).toBe(1150);
   });
 });
 
