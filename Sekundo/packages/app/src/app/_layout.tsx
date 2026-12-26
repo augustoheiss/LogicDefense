@@ -61,36 +61,63 @@ function SekundoShellContent() {
 
   useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      const routeTitles: Record<string, string> = {
-        '/': 'Sekundo — Workspace Soberano & Agentes',
-        '/agent-hub': 'Sekundo — Agent Hub · A2A v1.0 & Passaporte did:key',
-        '/schedule-hub': 'Sekundo — Programação, Escalas & WhatsApp',
-        '/roster-swap': 'Sekundo — Banco de Reservas & Trocas',
-        '/territory-checklist': 'Sekundo — Prancheta de Territórios',
-        '/territory-map': 'Sekundo — Mapa de Territórios CAD 2D',
-        '/publisher': 'Sekundo — Operação de Campo (Territórios)',
-        '/share': 'Sekundo — Google Drive (Privado)',
-        '/drive': 'Sekundo — Espaço Privado Google Drive',
-        '/view': 'Sekundo — Visualizador Colaborativo',
-        '/studio': 'Sekundo — Estúdio Documental YAML ⇄ PDF',
-        '/pdf-forms': 'Sekundo — Formulários Oficiais PDF',
-        '/pdf-mapper': 'Sekundo — Mapeador de Campos PDF',
-        '/skeleton-editor': 'Sekundo — Editor Estrutural (Árvore)',
-        '/hoje': 'Sekundo — Cockpit Hoje & Rituais',
-        '/ics-command': 'Sekundo — Comando de Incidentes (ICS / NIMS)',
-        '/run-of-show': 'Sekundo — Mesa de Corte & Régie',
-        '/tournament-bracket': 'Sekundo — Chaves & Emparceiramento Suíço',
-        '/csv-import': 'Sekundo — Central Omni-CSV & GIS',
-        '/create-event': 'Sekundo — Nova Base Multi-Engine',
-        '/p2p-sync': 'Sekundo — Sincronização P2P WebRTC',
+      const routeMeta: Record<string, { title: string; iconSlug: string }> = {
+        '/': { title: 'Sekundo · Workspace Soberano Local-First & Agentes A2A', iconSlug: 'home' },
+        '/agent-hub': { title: 'Agent Hub · A2A v1.0, MCP & Passaporte did:key · Sekundo', iconSlug: 'agent-hub' },
+        '/schedule-hub': { title: 'Programação, Escalas & WhatsApp · Sekundo', iconSlug: 'schedule-hub' },
+        '/roster-swap': { title: 'Banco de Reservas & Trocas de Escala · Sekundo', iconSlug: 'roster-swap' },
+        '/territory-checklist': { title: 'Prancheta & Registro de Territórios · Sekundo', iconSlug: 'territory-checklist' },
+        '/territory-map': { title: 'Mapa de Territórios CAD 2D & GIS · Sekundo', iconSlug: 'territory-map' },
+        '/publisher': { title: 'Operação de Campo & GPS Offline · Sekundo', iconSlug: 'publisher' },
+        '/share': { title: 'Sincronização Google Drive Privado · Sekundo', iconSlug: 'share' },
+        '/drive': { title: 'Espaço Privado Google Drive · Sekundo', iconSlug: 'drive' },
+        '/view': { title: 'Visualizador Colaborativo E2EE · Sekundo', iconSlug: 'view' },
+        '/studio': { title: 'Estúdio Documental YAML ⇄ PDF · Sekundo', iconSlug: 'studio' },
+        '/pdf-forms': { title: 'Formulários Oficiais & Fichas PDF · Sekundo', iconSlug: 'pdf-forms' },
+        '/pdf-mapper': { title: 'Mapeador Visual de Campos PDF · Sekundo', iconSlug: 'pdf-mapper' },
+        '/skeleton-editor': { title: 'Editor Estrutural de Eventos & Árvore · Sekundo', iconSlug: 'skeleton-editor' },
+        '/hoje': { title: 'Cockpit Hoje & Rituais · Sekundo', iconSlug: 'hoje' },
+        '/ics-command': { title: 'Comando de Incidentes ICS & NIMS · Sekundo', iconSlug: 'ics-command' },
+        '/run-of-show': { title: 'Mesa de Corte & Régie ao Vivo · Sekundo', iconSlug: 'run-of-show' },
+        '/tournament-bracket': { title: 'Chaves & Emparceiramento Suíço · Sekundo', iconSlug: 'tournament-bracket' },
+        '/csv-import': { title: 'Central Omni-CSV, Excel & GIS · Sekundo', iconSlug: 'csv-import' },
+        '/create-event': { title: 'Nova Base Multi-Engine · Sekundo', iconSlug: 'create-event' },
+        '/p2p-sync': { title: 'Sincronização P2P WebRTC E2EE · Sekundo', iconSlug: 'p2p-sync' },
       };
+
       const cleanPath = (pathname || '/').replace(/\/+$/, '') || '/';
+      let targetTitle = 'Sekundo · Workspace Soberano';
+      let iconSlug = 'home';
+
       if (cleanPath.startsWith('/s/')) {
-        document.title = 'Sekundo — Escopo Compartilhado';
+        targetTitle = 'Escopo Compartilhado Protegido · Sekundo';
+        iconSlug = 'shared-scope';
       } else if (cleanPath.startsWith('/coin')) {
-        document.title = 'Sekundo — Finanças (Coin-Engine)';
-      } else {
-        document.title = routeTitles[cleanPath] || 'Sekundo — Workspace Soberano';
+        targetTitle = 'Coin-Engine · Finanças Pessoais, DRE & Fluxo · Sekundo';
+        iconSlug = 'coin';
+      } else if (routeMeta[cleanPath]) {
+        targetTitle = routeMeta[cleanPath].title;
+        iconSlug = routeMeta[cleanPath].iconSlug;
+      }
+
+      document.title = targetTitle;
+
+      const basePrefix =
+        typeof window !== 'undefined' &&
+        window.location.pathname.startsWith('/laboratorio/sekundo')
+          ? '/laboratorio/sekundo'
+          : '';
+      const targetHref = `${basePrefix}/icons/routes/${iconSlug}.png`;
+
+      let iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+      if (!iconLink) {
+        iconLink = document.createElement('link');
+        iconLink.rel = 'icon';
+        iconLink.type = 'image/png';
+        document.head.appendChild(iconLink);
+      }
+      if (iconLink.getAttribute('href') !== targetHref) {
+        iconLink.setAttribute('href', targetHref);
       }
     }
   }, [pathname]);

@@ -420,7 +420,7 @@ jobs:
           grep -q '"room_id"' /tmp/ld-smoke-body.txt
 
           # Prove dedicated Sekundo standalone PWA origin (:8081 -> sekundo.heisslab.com.br)
-          for SROUTE in "/healthz-sekundo" "/" "/agent-hub" "/coin" "/manifest.json" "/icons/icon-192.png" "/.well-known/agent-card.json"; do
+          for SROUTE in "/healthz-sekundo" "/" "/agent-hub" "/coin" "/territory-map" "/studio" "/schedule-hub" "/drive" "/s/ci-smoke-id" "/manifest.json" "/robots.txt" "/sitemap.xml" "/llms.txt" "/llms-full.txt" "/icons/icon-192.png" "/icons/routes/home.png" "/og/sekundo-home.png" "/og/sekundo-territory-map.png" "/.well-known/agent-card.json" "/.well-known/agent.json"; do
             SCODE="$(curl -sS -o /tmp/ld-smoke-body.txt -w "%{http_code}" "http://127.0.0.1:8090${SROUTE}")"
             echo "SMOKE SEKUNDO(:8081) GET ${SROUTE} -> HTTP ${SCODE}"
             if [ "${SCODE}" != "200" ]; then
@@ -429,6 +429,47 @@ jobs:
               exit 1
             fi
           done
+
+          # Prove WhatsApp First-Bytes (< 4 KB) Open Graph tags on /, /territory-map and /s/:id
+          # (Download to file first so `head -c 4096` never triggers curl exit 23 under `set -o pipefail`)
+          check_whatsapp_og() {
+            local route="$1"
+            local expected_img="$2"
+            curl -sS -A "WhatsApp/2.23.20.0" -o /tmp/ld-smoke-body.txt "http://127.0.0.1:8090${route}"
+            head -c 4096 /tmp/ld-smoke-body.txt > /tmp/ld-smoke-head.txt
+            if ! grep -q "${expected_img}" /tmp/ld-smoke-head.txt; then
+              echo "::error::Sekundo ${route} missing ${expected_img} in first 4096 bytes!"
+              head -c 600 /tmp/ld-smoke-head.txt || true
+              exit 1
+            fi
+            echo "SMOKE SEKUNDO(:8081) WhatsApp First-Bytes ${route} -> ${expected_img} OK"
+          }
+          check_whatsapp_og "/" "https://sekundo.heisslab.com.br/og/sekundo-home.png"
+          check_whatsapp_og "/territory-map" "https://sekundo.heisslab.com.br/og/sekundo-territory-map.png"
+          check_whatsapp_og "/coin" "https://sekundo.heisslab.com.br/og/sekundo-coin.png"
+          check_whatsapp_og "/s/ci-smoke-id" "https://sekundo.heisslab.com.br/og/sekundo-shared-scope.png"
+          rm -f /tmp/ld-smoke-head.txt
+
+          # Prove Cross-Origin-Resource-Policy: cross-origin on Sekundo OG images (for WhatsApp Web/Discord/LinkedIn)
+          curl -sSI -o /tmp/ld-smoke-body.txt "http://127.0.0.1:8090/og/sekundo-home.png"
+          grep -qi '^cross-origin-resource-policy: cross-origin' /tmp/ld-smoke-body.txt || {
+            echo "::error::Sekundo /og/sekundo-home.png missing CORP: cross-origin header!"
+            cat /tmp/ld-smoke-body.txt
+            exit 1
+          }
+
+          # Prove non-HTML Content-Type on robots.txt, sitemap.xml, llms.txt & .well-known/agent.json
+          for CHECK in "/robots.txt|text/plain" "/sitemap.xml|application/xml" "/llms.txt|text/markdown" "/.well-known/agent.json|application/json"; do
+            RPATH="${CHECK%%|*}"
+            ECT="${CHECK#*|}"
+            curl -sSI -o /tmp/ld-smoke-body.txt "http://127.0.0.1:8090${RPATH}"
+            grep -qi "^content-type: ${ECT}" /tmp/ld-smoke-body.txt || {
+              echo "::error::Sekundo ${RPATH} expected Content-Type ${ECT}"
+              cat /tmp/ld-smoke-body.txt
+              exit 1
+            }
+          done
+
           SEK_MISSING="$(curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:8090/_expo/nonexistent-chunk.js")"
           if [ "${SEK_MISSING}" != "404" ]; then
             echo "::error::Sekundo missing _expo chunk returned ${SEK_MISSING} instead of 404"
