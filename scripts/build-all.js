@@ -21,6 +21,12 @@ if (fs.existsSync(legacyMoedaPublicDir)) {
 }
 
 // -----------------------------------------------------------------------------
+// 0. Ensure Sekundo Per-Route Open Graph Cards (1200x630) & Icons (128x128) exist
+// -----------------------------------------------------------------------------
+console.log('🎨 Ensuring Sekundo per-route Open Graph cards and route icons...');
+execSync('node scripts/generate-sekundo-og-assets.mjs', { cwd: rootDir, stdio: 'inherit' });
+
+// -----------------------------------------------------------------------------
 // 1. Build Sekundo (includes unified Coin-Engine) — Subpath (/laboratorio/sekundo)
 // -----------------------------------------------------------------------------
 console.log('📦 Installing Sekundo monorepo dependencies...');
@@ -72,6 +78,13 @@ execSync('node scripts/generate-og-assets.mjs', { cwd: rootDir, stdio: 'inherit'
 // -----------------------------------------------------------------------------
 console.log('⚡ Building main LogicDefense portal & per-route SEO shells...');
 execSync('npm run build:vite', { cwd: rootDir, stdio: 'inherit' });
+
+// -----------------------------------------------------------------------------
+// 4. Enrich Sekundo Standalone Root PWA + Subpath Sub-Routes (First-Bytes OG,
+//    robots.txt, sitemap.xml, llms.txt, llms-full.txt & /s/index.html)
+// -----------------------------------------------------------------------------
+console.log('🧭 Materializing Sekundo per-route SEO, WhatsApp OG cards, robots/sitemap & llms.txt...');
+execSync('node scripts/generate-sekundo-seo.mjs', { cwd: rootDir, stdio: 'inherit' });
 
 console.log('✅ Full build completed successfully!');
 

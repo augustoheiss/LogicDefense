@@ -60,11 +60,25 @@
 
   handle /og/* {
     header Cache-Control "public, max-age=86400"
+    header Cross-Origin-Resource-Policy "cross-origin"
     file_server
   }
 
   handle /icons/* {
     header Cache-Control "public, max-age=86400"
+    header Cross-Origin-Resource-Policy "cross-origin"
+    file_server
+  }
+
+  handle /laboratorio/sekundo/og/* {
+    header Cache-Control "public, max-age=86400"
+    header Cross-Origin-Resource-Policy "cross-origin"
+    file_server
+  }
+
+  handle /laboratorio/sekundo/icons/* {
+    header Cache-Control "public, max-age=86400"
+    header Cross-Origin-Resource-Policy "cross-origin"
     file_server
   }
 
@@ -130,7 +144,7 @@
   handle /s/* {
     header Cache-Control "no-cache, no-store, private"
     header Permissions-Policy "geolocation=(self), microphone=(), camera=()"
-    rewrite * /laboratorio/sekundo/index.html
+    try_files /laboratorio/sekundo/s/index.html /laboratorio/sekundo/index.html
     file_server
   }
 
@@ -206,8 +220,15 @@
     file_server
   }
 
+  handle /og/* {
+    header Cache-Control "public, max-age=86400"
+    header Cross-Origin-Resource-Policy "cross-origin"
+    file_server
+  }
+
   handle /icons/* {
     header Cache-Control "public, max-age=86400"
+    header Cross-Origin-Resource-Policy "cross-origin"
     file_server
   }
 
@@ -216,8 +237,39 @@
     file_server
   }
 
+  # ── Search Engine, Social Crawler & AI Agent Discovery Files ──────────────
+  handle /robots.txt {
+    header Cache-Control "public, max-age=3600"
+    header Content-Type "text/plain; charset=utf-8"
+    file_server
+  }
+
+  handle /sitemap.xml {
+    header Cache-Control "public, max-age=3600"
+    header Content-Type "application/xml; charset=utf-8"
+    file_server
+  }
+
+  handle /llms.txt {
+    header Cache-Control "public, max-age=3600"
+    header Content-Type "text/markdown; charset=utf-8"
+    file_server
+  }
+
+  handle /llms-full.txt {
+    header Cache-Control "public, max-age=3600"
+    header Content-Type "text/markdown; charset=utf-8"
+    file_server
+  }
+
   handle /.well-known/agent-card.json {
     header Cache-Control "no-cache"
+    reverse_proxy {$API_UPSTREAM:logicdefense-api:8000}
+  }
+
+  handle /.well-known/agent.json {
+    header Cache-Control "no-cache"
+    rewrite * /.well-known/agent-card.json
     reverse_proxy {$API_UPSTREAM:logicdefense-api:8000}
   }
 
@@ -255,7 +307,7 @@
 
   handle /s/* {
     header Cache-Control "no-cache, no-store, private"
-    rewrite * /index.html
+    try_files /s/index.html /index.html
     file_server
   }
 
