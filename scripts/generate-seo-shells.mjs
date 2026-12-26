@@ -212,16 +212,19 @@ function main() {
       const subAppRel = meta.path.replace(/^\//, '')
       for (const baseFolder of [distDir, publicDir]) {
         const subAppFolder = path.join(baseFolder, subAppRel)
-        if (!fs.existsSync(subAppFolder)) continue
         // Enriquece apenas index.html com a meta do portal (preservando sub-rotas
         // do Sekundo que recebem cards OG e ícones próprios via generate-sekundo-seo.mjs)
         const indexPath = path.join(subAppFolder, 'index.html')
-        if (fs.existsSync(indexPath)) {
-          const rawExpo = fs.readFileSync(indexPath, 'utf-8')
-          const enriched = injectIntoExpoHtml(rawExpo, meta)
-          fs.writeFileSync(indexPath, enriched, 'utf-8')
-          patchedExpoFiles++
+        let rawExpo = null
+        try {
+          rawExpo = fs.readFileSync(indexPath, 'utf-8')
+        } catch (err) {
+          if (err && err.code === 'ENOENT') continue
+          throw err
         }
+        const enriched = injectIntoExpoHtml(rawExpo, meta)
+        fs.writeFileSync(indexPath, enriched, 'utf-8')
+        patchedExpoFiles++
       }
       // Também grava o arquivo irmão dist/laboratorio/sekundo.html para suporte a cleanUrls sem barra final
       const siblingHtmlPath = path.join(distDir, `${subAppRel}.html`)

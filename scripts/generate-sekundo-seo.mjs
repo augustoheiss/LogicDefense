@@ -302,6 +302,15 @@ ${sections}
 `
 }
 
+function readFileIfExists(filePath) {
+  try {
+    return fs.readFileSync(filePath, 'utf-8')
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return null
+    throw err
+  }
+}
+
 function processSekundoDirectory(targetDir, { isRootStandalone }) {
   if (!fs.existsSync(targetDir)) return { enrichedCount: 0, skipped: true }
 
@@ -316,11 +325,11 @@ function processSekundoDirectory(targetDir, { isRootStandalone }) {
     }
 
     const htmlPath = path.join(targetDir, meta.htmlFile)
-    if (!fs.existsSync(htmlPath)) {
+    const rawHtml = readFileIfExists(htmlPath)
+    if (rawHtml === null) {
       continue
     }
 
-    const rawHtml = fs.readFileSync(htmlPath, 'utf-8')
     const enriched = injectSekundoHeadFirstBytes(rawHtml, meta, { iconPrefix })
     fs.writeFileSync(htmlPath, enriched, 'utf-8')
     enrichedCount++
@@ -330,14 +339,11 @@ function processSekundoDirectory(targetDir, { isRootStandalone }) {
   const sharedMeta = SEKUNDO_PRIMARY_ROUTES.find((r) => r.path === '/s/[id]')
   if (sharedMeta) {
     const sDir = path.join(targetDir, 's')
-    const sourceCandidates = [
-      path.join(sDir, '[id].html'),
-      path.join(targetDir, 'index.html'),
-    ]
-    const sourceHtmlPath = sourceCandidates.find((p) => fs.existsSync(p))
-    if (sourceHtmlPath) {
+    const baseSharedHtml =
+      readFileIfExists(path.join(sDir, '[id].html')) ??
+      readFileIfExists(path.join(targetDir, 'index.html'))
+    if (baseSharedHtml !== null) {
       fs.mkdirSync(sDir, { recursive: true })
-      const baseSharedHtml = fs.readFileSync(sourceHtmlPath, 'utf-8')
       const enrichedShared = injectSekundoHeadFirstBytes(baseSharedHtml, sharedMeta, {
         iconPrefix,
       })

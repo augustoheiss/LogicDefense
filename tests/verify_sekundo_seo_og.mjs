@@ -28,12 +28,10 @@ function extractAttr(html, regex) {
   return m ? m[1] : null
 }
 
+const HTML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"' }
+
 function unescapeHtml(str = '') {
-  return String(str)
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
+  return String(str).replace(/&(amp|lt|gt|quot);/g, (_, key) => HTML_ENTITIES[key])
 }
 
 function readPngDimensions(filePath) {
