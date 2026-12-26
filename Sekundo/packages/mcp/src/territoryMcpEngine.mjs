@@ -28,20 +28,79 @@ export function sanitizeLine2Lgpd(raw) {
   return trimmed;
 }
 
+const HUB_KEYWORDS = ['ponto', 'hub', 'saida', 'saída', 'base'];
+
+function parseRouteOrderInParens(segment, requireDegreeSymbol) {
+  let pos = 0;
+  while (pos < segment.length) {
+    const open = segment.indexOf('(', pos);
+    if (open === -1) return undefined;
+    const close = segment.indexOf(')', open + 1);
+    if (close === -1) return undefined;
+    const inner = segment.slice(open + 1, close).trim();
+    if (inner.length > 0 && inner.length <= 10) {
+      const last = inner[inner.length - 1];
+      const hasDegree = last === '°' || last === 'º' || last === 'o' || last === 'O';
+      const numPart = (hasDegree ? inner.slice(0, -1) : inner).trim();
+      if ((!requireDegreeSymbol || hasDegree) && /^\d+$/.test(numPart)) {
+        return Number(numPart);
+      }
+    }
+    pos = open + 1;
+  }
+  return undefined;
+}
+
+function findHubMarkerColonIndex(text) {
+  const lower = text.toLowerCase();
+  let bestColon = -1;
+  for (const kw of HUB_KEYWORDS) {
+    let from = 0;
+    while (from < lower.length) {
+      const idx = lower.indexOf(kw, from);
+      if (idx === -1) break;
+      let cursor = idx + kw.length;
+      while (cursor < lower.length && (lower[cursor] === ' ' || lower[cursor] === '\t')) {
+        cursor++;
+      }
+      if (lower[cursor] === ':') {
+        if (bestColon === -1 || cursor < bestColon) {
+          bestColon = cursor;
+        }
+        break;
+      }
+      from = idx + kw.length;
+    }
+  }
+  return bestColon;
+}
+
 export function extractDispatchHubFromLocality(locality) {
   const text = String(locality || '').trim();
   if (!text) return { dispatchHub: undefined, routeOrder: undefined };
-  const hubMatch = text.match(/(?:ponto|hub|saida|sa[ií]da)\s*:\s*([^(\-–—|]+?)(?:\s*\(\s*(\d+)\s*[°ºo]?\s*\))?(?:\s*$|\s*[—\-|])/i);
-  if (hubMatch) {
-    return {
-      dispatchHub: hubMatch[1].trim(),
-      routeOrder: hubMatch[2] ? Number(hubMatch[2]) : undefined,
-    };
+  const colonIdx = findHubMarkerColonIndex(text);
+  if (colonIdx !== -1) {
+    const afterColon = text.slice(colonIdx + 1).trimStart();
+    let stopIdx = afterColon.length;
+    for (let i = 0; i < afterColon.length; i++) {
+      const ch = afterColon[i];
+      if (ch === '(' || ch === '-' || ch === '–' || ch === '—' || ch === '|') {
+        stopIdx = i;
+        break;
+      }
+    }
+    const dispatchHub = afterColon.slice(0, stopIdx).trim();
+    if (dispatchHub) {
+      const tail = afterColon.slice(stopIdx).trimStart();
+      const routeOrder = tail.startsWith('(')
+        ? parseRouteOrderInParens(tail.slice(0, tail.indexOf(')') + 1), false)
+        : undefined;
+      return { dispatchHub, routeOrder };
+    }
   }
-  const orderOnly = text.match(/\(\s*(\d+)\s*[°ºo]\s*\)/);
   return {
     dispatchHub: undefined,
-    routeOrder: orderOnly ? Number(orderOnly[1]) : undefined,
+    routeOrder: parseRouteOrderInParens(text, true),
   };
 }
 
@@ -53,14 +112,19 @@ function normalizeTerritoryCode(raw) {
   return t;
 }
 
+const XML_NAMED_ENTITIES = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+};
+
 function xmlDecode(str) {
-  return String(str || '')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+  return String(str || '').replace(/&(amp|lt|gt|quot|apos|#(\d+));/g, (full, name, dec) => {
+    if (dec !== undefined) return String.fromCharCode(Number(dec));
+    return XML_NAMED_ENTITIES[name] ?? full;
+  });
 }
 
 function colRefToIndex(ref) {

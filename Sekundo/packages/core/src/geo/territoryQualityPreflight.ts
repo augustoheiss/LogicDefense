@@ -24,26 +24,83 @@ export interface DispatchHubExtraction {
   routeOrder?: number;
 }
 
+const HUB_KEYWORDS = ['ponto', 'hub', 'saida', 'saída', 'base'] as const;
+
+function parseRouteOrderInParens(segment: string, requireDegreeSymbol: boolean): number | undefined {
+  let pos = 0;
+  while (pos < segment.length) {
+    const open = segment.indexOf('(', pos);
+    if (open === -1) return undefined;
+    const close = segment.indexOf(')', open + 1);
+    if (close === -1) return undefined;
+    const inner = segment.slice(open + 1, close).trim();
+    if (inner.length > 0 && inner.length <= 10) {
+      const last = inner[inner.length - 1];
+      const hasDegree = last === '°' || last === 'º' || last === 'o' || last === 'O';
+      const numPart = (hasDegree ? inner.slice(0, -1) : inner).trim();
+      if ((!requireDegreeSymbol || hasDegree) && /^\d+$/.test(numPart)) {
+        return Number(numPart);
+      }
+    }
+    pos = open + 1;
+  }
+  return undefined;
+}
+
+function findHubMarkerColonIndex(text: string): number {
+  const lower = text.toLowerCase();
+  let bestColon = -1;
+  for (const kw of HUB_KEYWORDS) {
+    let from = 0;
+    while (from < lower.length) {
+      const idx = lower.indexOf(kw, from);
+      if (idx === -1) break;
+      let cursor = idx + kw.length;
+      while (cursor < lower.length && (lower[cursor] === ' ' || lower[cursor] === '\t')) {
+        cursor++;
+      }
+      if (lower[cursor] === ':') {
+        if (bestColon === -1 || cursor < bestColon) {
+          bestColon = cursor;
+        }
+        break;
+      }
+      from = idx + kw.length;
+    }
+  }
+  return bestColon;
+}
+
 /**
  * Extracts optional structured `dispatchHub` and `routeOrder` from a locality label
  * (e.g. `"Zona Norte - Ponto: Hub Alpha (4°)"` -> `{ dispatchHub: "Hub Alpha", routeOrder: 4 }`)
- * without mutating the original locality text.
+ * without mutating the original locality text. Uses strict O(n) linear scanning (ReDoS-free).
  */
 export function extractDispatchHubAndOrder(locality?: string | null): DispatchHubExtraction {
   const text = String(locality || '').trim();
   if (!text) return {};
-  const hubMatch = text.match(
-    /(?:ponto|hub|saida|sa[ií]da|base)\s*:\s*([^(\-–—|]+?)(?:\s*\(\s*(\d+)\s*[°ºo]?\s*\))?(?:\s*$|\s*[—\-|])/i
-  );
-  if (hubMatch) {
-    return {
-      dispatchHub: hubMatch[1].trim() || undefined,
-      routeOrder: hubMatch[2] ? Number(hubMatch[2]) : undefined,
-    };
+  const colonIdx = findHubMarkerColonIndex(text);
+  if (colonIdx !== -1) {
+    const afterColon = text.slice(colonIdx + 1).trimStart();
+    let stopIdx = afterColon.length;
+    for (let i = 0; i < afterColon.length; i++) {
+      const ch = afterColon[i];
+      if (ch === '(' || ch === '-' || ch === '–' || ch === '—' || ch === '|') {
+        stopIdx = i;
+        break;
+      }
+    }
+    const dispatchHub = afterColon.slice(0, stopIdx).trim();
+    if (dispatchHub) {
+      const tail = afterColon.slice(stopIdx).trimStart();
+      const routeOrder = tail.startsWith('(')
+        ? parseRouteOrderInParens(tail.slice(0, tail.indexOf(')') + 1), false)
+        : undefined;
+      return { dispatchHub, routeOrder };
+    }
   }
-  const orderOnly = text.match(/\(\s*(\d+)\s*[°ºo]\s*\)/);
   return {
-    routeOrder: orderOnly ? Number(orderOnly[1]) : undefined,
+    routeOrder: parseRouteOrderInParens(text, true),
   };
 }
 
