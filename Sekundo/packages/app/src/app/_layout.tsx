@@ -69,7 +69,7 @@ function SekundoShellContent() {
         '/territory-checklist': 'Sekundo — Prancheta de Territórios',
         '/territory-map': 'Sekundo — Mapa de Territórios CAD 2D',
         '/publisher': 'Sekundo — Operação de Campo (Territórios)',
-        '/share': 'Sekundo — Compartilhar Espaços Privados (Google Drive)',
+        '/share': 'Sekundo — Google Drive (Privado)',
         '/drive': 'Sekundo — Espaço Privado Google Drive',
         '/view': 'Sekundo — Visualizador Colaborativo',
         '/studio': 'Sekundo — Estúdio Documental YAML ⇄ PDF',

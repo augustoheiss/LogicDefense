@@ -151,11 +151,11 @@ export function CommandPaletteModal() {
       },
       {
         id: 'share',
-        label: 'Compartilhar E2EE & Links de Capacidade',
-        subtitle: 'Gerar links cifrados Zero-Knowledge com assinatura Ed25519',
+        label: 'Google Drive (Compartilhar Privado)',
+        subtitle: 'Planilhas privadas por e-mail Google com sincronia bidirecional',
         group: 'Agent-Native & Rede',
         icon: 'share',
-        keywords: 'compartilhar link cifrado e2ee capability',
+        keywords: 'compartilhar google drive planilhas sheets privado sincronizar',
         run: () => nav('/share'),
       },
       {

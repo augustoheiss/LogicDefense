@@ -434,8 +434,8 @@ export default function SkeletonEditor() {
                 onPress: () => setExportModalVisible(true),
               },
               {
-                id: 'share-e2ee',
-                label: 'Compartilhar Link E2EE',
+                id: 'share-google-drive',
+                label: 'Google Drive (Privado)',
                 icon: 'share',
                 section: 'Dados & Compartilhamento',
                 onPress: () => router.push(`/share?id=${eventId}` as any),

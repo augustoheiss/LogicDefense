@@ -146,6 +146,7 @@ export default function Dashboard() {
     { label: 'Mapa CAD 2D', shortLabel: 'Mapa', route: mapRoute, icon: 'map' },
     { label: 'Escalas & Agenda', shortLabel: 'Escalas', route: '/schedule-hub', icon: 'calendar' },
     { label: 'Estúdio PDF', shortLabel: 'Estúdio', route: '/studio', icon: 'studio' },
+    { label: 'Google Drive', shortLabel: 'Drive', route: '/share', icon: 'share' },
     { label: 'Agent Hub (A2A)', shortLabel: 'Agentes', route: '/agent-hub', icon: 'bot' },
   ];
 
@@ -209,7 +210,7 @@ export default function Dashboard() {
       title: 'Agent Hub · A2A v1.0 & MCP',
       description: 'Passaporte Pessoal did:key (compatível com OpenRide), servidor MCP de 18 tools (incl. Quadro PDF editável), propostas HITL e BYOK em RAM.',
       route: '/agent-hub',
-      secondaryLabel: 'Compartilhar E2EE',
+      secondaryLabel: 'Google Drive',
       secondaryRoute: '/share',
       icon: 'bot',
       accentTone: 'violet',
@@ -578,7 +579,7 @@ export default function Dashboard() {
                 style={[styles.inlineLinkBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
               >
                 <SekundoIcon name="share" size={14} color={colors.accent} />
-                <Text style={[styles.inlineLinkText, { color: colors.accent }]}>Compartilhar E2EE</Text>
+                <Text style={[styles.inlineLinkText, { color: colors.accent }]}>Google Drive</Text>
               </Pressable>
             </View>
 

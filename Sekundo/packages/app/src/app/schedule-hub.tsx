@@ -38,7 +38,6 @@ import { useLocalEvent } from '../hooks/useLocalEvent';
 import * as storage from '../storage/localStorage';
 import { PrivilegeMatrixModal } from '../components/PrivilegeMatrixModal';
 import { ActivityLogModal } from '../components/audit/ActivityLogModal';
-import { QuickShareSheet } from '../components/share/QuickShareSheet';
 import { MultiEngineSwitcherBar } from '../components/ui/MultiEngineSwitcherBar';
 import {
   loadPersistedActivityLog,
@@ -383,7 +382,6 @@ export default function ScheduleHubConsole() {
   // Custom Text/CSV Paste Modal
   const [showImportModal, setShowImportModal] = useState(false);
   const [customScheduleText, setCustomScheduleText] = useState('');
-  const [showQuickShareModal, setShowQuickShareModal] = useState(false);
 
   // PDF Generation State
   const [s13ServiceYear, setS13ServiceYear] = useState<'all' | '2027' | '2026'>('all');
@@ -1252,6 +1250,14 @@ export default function ScheduleHubConsole() {
       headerRight={
         <>
           <SekundoButton
+            testID="schedule-btn-drive"
+            size="sm"
+            variant="secondary"
+            icon="share"
+            label="Drive"
+            onPress={handleShareScheduleLive}
+          />
+          <SekundoButton
             testID="schedule-btn-whatsapp"
             size="sm"
             variant="secondary"
@@ -1342,15 +1348,9 @@ export default function ScheduleHubConsole() {
                 onPress: () => handleSaveSeedToAppEvents(),
               },
               {
-                id: 'quick-share',
-                label: 'Link Curto de Escopo (Zero Login)',
-                icon: 'link',
-                section: 'Compartilhar',
-                onPress: () => setShowQuickShareModal(true),
-              },
-              {
-                id: 'share-e2ee',
-                label: 'Compartilhar Link Simultâneo E2EE',
+                id: 'share-google-drive',
+                label: 'Google Drive (Privado)',
+                description: 'Planilhas privadas por e-mail Google',
                 icon: 'share',
                 section: 'Compartilhar',
                 onPress: handleShareScheduleLive,
@@ -2240,15 +2240,6 @@ export default function ScheduleHubConsole() {
           </View>
         </View>
       </Modal>
-
-      <QuickShareSheet
-        visible={showQuickShareModal}
-        onClose={() => setShowQuickShareModal(false)}
-        eventId={eventId || 'schedule-hub'}
-        eventTitle={activeUnitName || 'Programação e Territórios'}
-        skeleton={[...activeScheduleRegistry, ...territoryRegistry]}
-        initialScopeKind={activeTab === 'territories' ? 'territories' : 'weeks'}
-      />
 
       <SekundoImportModal
         state={importPipeline.state}

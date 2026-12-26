@@ -377,12 +377,14 @@ export function SekundoAppShell({
             <Pressable
               onPress={() => router.push('/share' as any)}
               accessibilityRole="button"
-              accessibilityLabel="Compartilhar E2EE"
-              {...(Platform.OS === 'web' ? ({ title: 'Compartilhar E2EE' } as any) : {})}
+              accessibilityLabel="Google Drive (Compartilhar Privado)"
+              {...(Platform.OS === 'web'
+                ? ({ title: 'Google Drive (Compartilhar Privado)' } as any)
+                : {})}
               style={[
                 styles.railItem,
                 isCompactRail && styles.railItemCompact,
-                (activeRoute === 'share' || activeRoute === 'p2p-sync') && {
+                activeRoute === 'share' && {
                   backgroundColor: colors.accentSoft,
                 },
               ]}
@@ -390,40 +392,30 @@ export function SekundoAppShell({
               <SekundoIcon
                 name="share"
                 size={15}
-                color={
-                  activeRoute === 'share' || activeRoute === 'p2p-sync'
-                    ? colors.accent
-                    : colors.inkMuted
-                }
+                color={activeRoute === 'share' ? colors.accent : colors.inkMuted}
               />
               {isCompactRail ? (
                 <Text
                   style={[
                     styles.railItemCompactText,
                     {
-                      color:
-                        activeRoute === 'share' || activeRoute === 'p2p-sync'
-                          ? colors.accent
-                          : colors.inkSecondary,
+                      color: activeRoute === 'share' ? colors.accent : colors.inkSecondary,
                     },
                   ]}
                   numberOfLines={1}
                 >
-                  Enviar
+                  Drive
                 </Text>
               ) : (
                 <Text
                   style={[
                     styles.railFooterText,
                     {
-                      color:
-                        activeRoute === 'share' || activeRoute === 'p2p-sync'
-                          ? colors.accent
-                          : colors.inkSecondary,
+                      color: activeRoute === 'share' ? colors.accent : colors.inkSecondary,
                     },
                   ]}
                 >
-                  Compartilhar E2EE
+                  Google Drive
                 </Text>
               )}
             </Pressable>
