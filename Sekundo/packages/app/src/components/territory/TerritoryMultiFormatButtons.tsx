@@ -13,6 +13,7 @@ import {
   deliverTerritoryMultiFormatPreset,
   type TerritoryExportPresetId,
 } from '../../utils/territoryExportDelivery';
+import { useSekundoTheme } from '../../theme/ThemeContext';
 
 interface PresetButtonSpec {
   id: TerritoryExportPresetId;
@@ -130,12 +131,14 @@ export function TerritoryMultiFormatButtons({
   privacySafeMode = true,
   includeKmlPoints = false,
   showImportButton = false,
-  importLabel = '📥 Importar (.XLSX/.KML/.GeoJSON/.CSV)',
+  importLabel = 'Importar (.XLSX/.KML/.GeoJSON/.CSV)',
   onPressImport,
   onFeedback,
   onAfterAction,
   testIdPrefix = 'multi-fmt',
 }: TerritoryMultiFormatButtonsProps) {
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
   const [busyPreset, setBusyPreset] = useState<string | null>(null);
   const webTitle = (title: string) => (Platform.OS === 'web' ? ({ title } as any) : {});
 
@@ -172,13 +175,13 @@ export function TerritoryMultiFormatButtons({
           style={[
             compact ? styles.chipBtnCompact : styles.chipBtnFull,
             {
-              borderColor: '#3B82F6',
-              backgroundColor: 'rgba(59, 130, 246, 0.18)',
+              borderColor: c.accent,
+              backgroundColor: c.accentSoft,
             },
           ]}
         >
-          <Text style={[styles.chipText, { color: '#60A5FA' }]}>
-            {compact ? '📥 Importar Multi' : importLabel}
+          <Text style={[styles.chipText, { color: c.accent }]}>
+            {compact ? 'Importar Multi' : importLabel}
           </Text>
         </Pressable>
       ) : null}
@@ -199,14 +202,14 @@ export function TerritoryMultiFormatButtons({
             style={[
               compact ? styles.chipBtnCompact : styles.chipBtnFull,
               {
-                borderColor: spec.accentColor,
-                backgroundColor: spec.bgColor,
+                borderColor: c.border,
+                backgroundColor: c.surfaceMuted,
                 opacity: busyPreset !== null && !isBusy ? 0.6 : 1,
               },
             ]}
           >
-            <Text style={[styles.chipText, { color: spec.accentColor }]}>
-              {isBusy ? '⏳...' : compact ? spec.shortLabel : spec.fullLabel}
+            <Text style={[styles.chipText, { color: c.inkPrimary }]}>
+              {isBusy ? '...' : compact ? spec.shortLabel.replace(/^[^\w.\s]+\s*/u, '') : spec.fullLabel.replace(/^[^\w.\s]+\s*/u, '')}
             </Text>
           </Pressable>
         );

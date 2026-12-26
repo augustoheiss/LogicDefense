@@ -24,11 +24,35 @@ import {
 } from '@sekundo/core';
 import type { LatLngTuple, MapPin, MapQuadra, TerritoryLeafletMapProps } from './mapTypes';
 import { TerritoryNativeMap } from './TerritoryNativeMap';
+import { useSekundoTheme } from '../../theme/ThemeContext';
+import type { SekundoThemeMode } from '../../theme/tokens';
 
 type LeafletNS = typeof Leaflet;
 
-const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+const BASEMAP_CONFIG: Record<
+  SekundoThemeMode,
+  { url: string; attribution: string; subdomains?: string; maxZoom: number }
+> = {
+  light: {
+    url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+    attribution:
+      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    subdomains: 'abcd',
+    maxZoom: 20,
+  },
+  dark: {
+    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    attribution:
+      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    subdomains: 'abcd',
+    maxZoom: 20,
+  },
+  field: {
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    maxZoom: 19,
+  },
+};
 
 const SHAPE_CSS: Record<string, Partial<CSSStyleDeclaration>> = {
   circle: { width: '24px', height: '24px', borderRadius: '50%' },
@@ -98,9 +122,12 @@ export function TerritoryLeafletMap(props: TerritoryLeafletMapProps) {
 }
 
 function TerritoryLeafletDomMap(props: TerritoryLeafletMapProps) {
+  const { theme } = useSekundoTheme();
+  const themeMode = theme.mode;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const LRef = useRef<LeafletNS | null>(null);
   const mapRef = useRef<Leaflet.Map | null>(null);
+  const tileLayerRef = useRef<Leaflet.TileLayer | null>(null);
   const dataLayerRef = useRef<Leaflet.FeatureGroup | null>(null);
   const routeLayerRef = useRef<Leaflet.LayerGroup | null>(null);
   const userLocationLayerRef = useRef<Leaflet.LayerGroup | null>(null);
@@ -118,6 +145,7 @@ function TerritoryLeafletDomMap(props: TerritoryLeafletMapProps) {
   // 1. Create the map exactly once.
   useEffect(() => {
     let cancelled = false;
+    let resizeObs: ResizeObserver | null = null;
     (async () => {
       const mod = await import('leaflet');
       const L = ((mod as unknown as { default?: LeafletNS }).default ?? mod) as LeafletNS;
@@ -128,7 +156,12 @@ function TerritoryLeafletDomMap(props: TerritoryLeafletMapProps) {
       if (cancelled || !containerRef.current) return;
       LRef.current = L;
       const map = L.map(containerRef.current, { zoomControl: true, attributionControl: true }).setView([0, 0], 2);
-      L.tileLayer(OSM_TILE_URL, { maxZoom: 19, attribution: OSM_ATTRIBUTION }).addTo(map);
+      const cfg = BASEMAP_CONFIG[themeMode] || BASEMAP_CONFIG.dark;
+      tileLayerRef.current = L.tileLayer(cfg.url, {
+        maxZoom: cfg.maxZoom,
+        attribution: cfg.attribution,
+        ...(cfg.subdomains ? { subdomains: cfg.subdomains } : {}),
+      }).addTo(map);
       dataLayerRef.current = L.featureGroup().addTo(map);
       routeLayerRef.current = L.layerGroup().addTo(map);
       userLocationLayerRef.current = L.layerGroup().addTo(map);
@@ -140,17 +173,44 @@ function TerritoryLeafletDomMap(props: TerritoryLeafletMapProps) {
       });
       mapRef.current = map;
       (window as unknown as { __sekundoLeafletMap?: Leaflet.Map }).__sekundoLeafletMap = map;
+      if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+        resizeObs = new ResizeObserver(() => {
+          mapRef.current?.invalidateSize({ animate: false });
+        });
+        resizeObs.observe(containerRef.current);
+      }
       setReady(true);
     })();
     return () => {
       cancelled = true;
+      resizeObs?.disconnect();
       if ((window as unknown as { __sekundoLeafletMap?: Leaflet.Map }).__sekundoLeafletMap === mapRef.current) {
         delete (window as unknown as { __sekundoLeafletMap?: Leaflet.Map }).__sekundoLeafletMap;
       }
       mapRef.current?.remove();
       mapRef.current = null;
+      tileLayerRef.current = null;
     };
   }, []);
+
+  // 1b. Seamlessly swap cartographic basemap tiles when Sekundo theme changes (Positron / Dark Matter / OSM)
+  useEffect(() => {
+    const L = LRef.current;
+    const map = mapRef.current;
+    if (!ready || !L || !map) return;
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+      tileLayerRef.current = null;
+    }
+    const cfg = BASEMAP_CONFIG[themeMode] || BASEMAP_CONFIG.dark;
+    tileLayerRef.current = L.tileLayer(cfg.url, {
+      maxZoom: cfg.maxZoom,
+      attribution: cfg.attribution,
+      ...(cfg.subdomains ? { subdomains: cfg.subdomains } : {}),
+    }).addTo(map);
+    tileLayerRef.current.bringToBack();
+    map.invalidateSize({ animate: false });
+  }, [ready, themeMode]);
 
   const fitToData = () => {
     const map = mapRef.current;
@@ -199,10 +259,10 @@ function TerritoryLeafletDomMap(props: TerritoryLeafletMapProps) {
         const isSelected = selectedKey === q.key;
         const poly = L.polygon(q.boundaryPolygon, {
           color: q.statusColor,
-          weight: isSelected ? 5 : 3,
-          opacity: 0.95,
+          weight: isSelected ? 3.5 : 2.2,
+          opacity: 0.94,
           fillColor: q.statusColor,
-          fillOpacity: isSelected ? 0.5 : 0.38,
+          fillOpacity: isSelected ? 0.34 : 0.2,
         });
         poly.on('click', (e: Leaflet.LeafletMouseEvent) => {
           L.DomEvent.stopPropagation(e);
@@ -262,6 +322,7 @@ function TerritoryLeafletDomMap(props: TerritoryLeafletMapProps) {
         }
 
         if (showStreetLabels && q.perimeterStreets.length > 0) {
+          const isDarkMap = themeMode === 'dark';
           const label = L.marker(q.centroid, {
             interactive: false,
             keyboard: false,
@@ -274,8 +335,10 @@ function TerritoryLeafletDomMap(props: TerritoryLeafletMapProps) {
                   whiteSpace: 'nowrap',
                   fontSize: '10px',
                   fontWeight: '700',
-                  color: '#111827',
-                  textShadow: '0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff',
+                  color: isDarkMap ? '#F8FAFC' : '#0F172A',
+                  textShadow: isDarkMap
+                    ? '0 0 4px #090D16, 0 0 4px #090D16, 0 1px 2px #000'
+                    : '0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff',
                   pointerEvents: 'none',
                 },
               }),
@@ -306,6 +369,7 @@ function TerritoryLeafletDomMap(props: TerritoryLeafletMapProps) {
     props.selectedKey,
     props.editSession?.quadraKey,
     props.routeStopKeys,
+    themeMode,
   ]);
 
   // 3. Explicit re-frame requests (territory chip, "Enquadrar" button — NEVER on mode switch).
@@ -761,7 +825,7 @@ function TerritoryLeafletDomMap(props: TerritoryLeafletMapProps) {
         style={{
           position: 'absolute',
           inset: 0,
-          background: '#12151C',
+          background: theme.colors.canvas,
           cursor: props.pickingOriginMode ? 'crosshair' : undefined,
         }}
       />
@@ -773,7 +837,7 @@ function TerritoryLeafletDomMap(props: TerritoryLeafletMapProps) {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: '#8A94A6',
+            color: theme.colors.inkSecondary,
             fontFamily: 'sans-serif',
             fontSize: 13,
           }}

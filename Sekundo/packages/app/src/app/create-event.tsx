@@ -17,10 +17,22 @@ import {
   TextInput,
   Pressable,
   Platform,
-  useWindowDimensions,
+  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { useSekundoTheme } from '../theme/ThemeContext';
+import { SekundoIcon, type SekundoIconName } from '../components/ui/SekundoIcons';
+import {
+  SekundoAppShell,
+  SekundoBadge,
+  SekundoButton,
+  SekundoCard,
+  SekundoOverflowMenu,
+  SekundoSectionHeader,
+  SekundoSegmentedTabs,
+} from '../components/ui/kit';
 import { useLocalEvent } from '../hooks/useLocalEvent';
 import * as storage from '../storage/localStorage';
 import {
@@ -65,25 +77,26 @@ import {
 } from '../hooks/useSekundoImportPipeline';
 import { SekundoImportModal } from '../components/csv/SekundoImportModal';
 
-const ENGINE_ICONS: Record<string, string> = {
-  territory_logistics: '🗺️',
-  roster_assignments: '📅',
-  study_synthesis: '📖',
-  financial_ledger: '🪙',
-  inventory_assets: '📦',
-  action_tracker: '✅',
-  live_production_ros: '⏱️',
-  incident_command: '🚨',
-  tournament_pairings: '🏆',
-  CheckInEngine: '🚪',
-  DocumentEngine: '🖋️',
-  custom: '🎛️',
+const ENGINE_SVG_ICONS: Record<string, SekundoIconName> = {
+  territory_logistics: 'map',
+  roster_assignments: 'calendar',
+  study_synthesis: 'fileText',
+  financial_ledger: 'wallet',
+  inventory_assets: 'layers',
+  action_tracker: 'checklist',
+  live_production_ros: 'clock',
+  incident_command: 'shield',
+  tournament_pairings: 'trophy',
+  CheckInEngine: 'users',
+  DocumentEngine: 'studio',
+  custom: 'sliders',
 };
 
 export default function CreateEvent() {
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const isDesktop = width >= 860;
+  const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
   const { addEvent, refreshEvents } = useLocalEvent();
 
   const [name, setName] = useState('');
@@ -548,279 +561,271 @@ export default function CreateEvent() {
     router.replace(`/skeleton-editor?id=${state.config.id}`);
   };
 
-  const frequencies: { key: Frequency; icon: string; title: string }[] = [
-    { key: 'weekly', icon: '🔄', title: 'Semanal' },
-    { key: 'monthly', icon: '📅', title: 'Mensal' },
-    { key: 'annual', icon: '🗓️', title: 'Anual' },
-    { key: 'once', icon: '📌', title: 'Único' },
-  ];
-
-  const webTitle = (title: string) => (Platform.OS === 'web' ? ({ title } as any) : {});
-
   return (
-    <SafeAreaView style={styles.cadViewport}>
-      {/* Top Icon-Only AutoCAD Command Ribbon (Downloads ALL Planilhas / Geral de Tudo) */}
-      <View style={styles.topRibbon}>
-        <View style={styles.brandRow}>
-          <Pressable
-            testID="create-event-back-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Painel Inicial"
-            {...webTitle('Voltar ao Painel Inicial')}
-            onPress={() => router.push('/')}
-            style={styles.iconBtn}
-          >
-            <Text style={styles.iconGlyph}>🏠</Text>
-          </Pressable>
-          <Text style={styles.ribbonTitle}>📐 NOVO EVENTO MULTI-ENGINE</Text>
-        </View>
+    <SekundoAppShell
+      activeRoute="create-event"
+      title="Novo Evento Multi-Engine"
+      subtitle="Combine engines operacionais em um único workspace ou importe planilhas"
+      toastMessage={validationError || autoDetectNotice}
+      headerRight={
+        <>
+          <SekundoOverflowMenu
+            triggerLabel="Importar & Modelos"
+            triggerIcon="upload"
+            menuTitle="Planilhas & Backups"
+            actions={[
+              {
+                id: 'pick-file',
+                label: 'Importar Arquivo (.CSV / .XLSX / .KML / .GeoJSON)',
+                icon: 'upload',
+                section: 'Importação',
+                onPress: handlePickCsvFile,
+              },
+              {
+                id: 'download-saved-omni',
+                label: 'Baixar Backup CSV Geral (Todas as Planilhas)',
+                icon: 'download',
+                section: 'Modelos Omni-CSV',
+                onPress: handleDownloadSavedOmniCsv,
+              },
+              {
+                id: 'download-sample-omni',
+                label: 'Baixar Modelo CSV Geral de Exemplo',
+                icon: 'fileText',
+                section: 'Modelos Omni-CSV',
+                onPress: handleDownloadSampleOmniCsv,
+              },
+              {
+                id: 'open-csv-station',
+                label: 'Abrir Central de Dados & Modelos',
+                icon: 'folder',
+                section: 'Navegação',
+                onPress: () => router.push('/csv-import'),
+              },
+            ]}
+          />
+          <SekundoButton
+            testID="create-event-submit-btn"
+            size="sm"
+            variant="primary"
+            icon="plus"
+            label={`Criar Evento (${selectedEngines.length})`}
+            onPress={handleCreate}
+          />
+        </>
+      }
+    >
+      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+        <View style={{ width: '100%', maxWidth: 1120, alignSelf: 'center', gap: 16 }}>
+          {/* Event Identity & Frequency Card */}
+          <SekundoCard style={{ gap: 14 }}>
+            <SekundoSectionHeader
+              title="Identificação e recorrência"
+              meta="Dê um nome ao workspace ou importe um arquivo para preenchimento automático"
+              right={
+                <SekundoButton
+                  testID="create-event-pick-csv-btn"
+                  size="sm"
+                  variant="secondary"
+                  icon="upload"
+                  label={uploadedFileName ? `Arquivo: ${uploadedFileName}` : 'Importar Planilha / GIS'}
+                  onPress={handlePickCsvFile}
+                />
+              }
+            />
 
-        <View style={styles.topActions}>
-          <Pressable
-            testID="create-event-pick-csv-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Importar (.CSV, .XLSX, .KML, .GeoJSON, .JSON)"
-            {...webTitle('Selecionar Arquivo (.CSV, .XLSX, .KML, .GeoJSON, .JSON)')}
-            onPress={handlePickCsvFile}
-            style={[styles.iconBtn, styles.cadBtnBlue]}
-          >
-            <Text style={styles.iconGlyph}>📥</Text>
-          </Pressable>
-
-          <Pressable
-            testID="create-event-download-saved-omni-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Baixar CSV Geral Salvo (Todas as Planilhas)"
-            {...webTitle('TODOS: Baixar CSV Geral com Todas as Planilhas Salvas no Site')}
-            onPress={handleDownloadSavedOmniCsv}
-            style={[styles.iconBtn, styles.cadBtnPurple]}
-          >
-            <Text style={styles.iconGlyph}>🌐</Text>
-          </Pressable>
-
-          <Pressable
-            testID="create-event-download-sample-omni-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Baixar CSV Geral de Exemplo (Todas as Planilhas)"
-            {...webTitle('TODOS: Baixar CSV Geral de Exemplo com Todas as Planilhas')}
-            onPress={handleDownloadSampleOmniCsv}
-            style={styles.iconBtn}
-          >
-            <Text style={styles.iconGlyph}>🧪</Text>
-          </Pressable>
-
-          <Pressable
-            testID="create-event-open-csv-station-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Central de Modelos CSV"
-            {...webTitle('Abrir Central de Modelos CSV')}
-            onPress={() => router.push('/csv-import')}
-            style={styles.iconBtn}
-          >
-            <Text style={styles.iconGlyph}>📚</Text>
-          </Pressable>
-
-          <Pressable
-            testID="create-event-info-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Informações"
-            {...webTitle('Mostrar/Ocultar Detalhes da Engine')}
-            onPress={() => setShowInfoBox((prev) => !prev)}
-            style={[styles.iconBtn, showInfoBox && styles.cadBtnBlue]}
-          >
-            <Text style={styles.iconGlyph}>ℹ️</Text>
-          </Pressable>
-        </View>
-      </View>
-
-      {/* Compact Sub-Ribbon: Event Name Input + Icon Toggles + Launch Button */}
-      <View style={styles.configRibbon}>
-        <TextInput
-          style={styles.nameInput}
-          placeholder="Nome do Evento..."
-          placeholderTextColor="#64748B"
-          value={name}
-          onChangeText={setName}
-        />
-
-        <View style={styles.freqGroup}>
-          {frequencies.map((f) => {
-            const active = frequency === f.key;
-            return (
-              <Pressable
-                key={f.key}
-                accessibilityRole="button"
-                accessibilityLabel={f.title}
-                {...webTitle(`Frequência: ${f.title}`)}
-                onPress={() => setFrequency(f.key)}
-                style={[styles.iconBtn, active && styles.freqPillActive]}
-              >
-                <Text style={styles.iconGlyph}>{f.icon}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Pressable
-          testID="create-event-toggle-autofill-btn"
-          accessibilityRole="button"
-          accessibilityLabel="Auto-Designar c/ Privilégios"
-          {...webTitle(
-            autoFillWithPrivileges
-              ? 'Auto-Designar com Privilégios: ATIVO'
-              : 'Auto-Designar com Privilégios: INATIVO'
-          )}
-          onPress={() => setAutoFillWithPrivileges((prev) => !prev)}
-          style={[
-            styles.iconBtn,
-            autoFillWithPrivileges ? styles.cadBtnEmerald : styles.cadBtnMuted,
-          ]}
-        >
-          <Text style={styles.iconGlyph}>⚡</Text>
-        </Pressable>
-
-        {autoFillWithPrivileges && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Alternar Pareamento de Duplas"
-            {...webTitle(
-              strictSameCategoryPairing ? 'Duplas: Mesma Grade' : 'Duplas: Misto Livre'
-            )}
-            onPress={() => setStrictSameCategoryPairing((prev) => !prev)}
-            style={styles.iconBtn}
-          >
-            <Text style={styles.iconGlyph}>🔗</Text>
-          </Pressable>
-        )}
-
-        <Pressable
-          testID="create-event-submit-btn"
-          accessibilityRole="button"
-          accessibilityLabel="Criar Evento"
-          {...webTitle(`Criar Evento (${selectedEngines.length} Engines)`)}
-          onPress={handleCreate}
-          style={[styles.iconBtn, styles.cadBtnGold]}
-        >
-          <Text style={styles.iconGlyph}>🚀</Text>
-        </Pressable>
-      </View>
-
-      {(autoDetectNotice || validationError) && (
-        <View style={styles.noticeStrip}>
-          <Text style={styles.noticeText} numberOfLines={1}>
-            {validationError || autoDetectNotice}
-          </Text>
-        </View>
-      )}
-
-      {/* Main Split Workspace */}
-      <View
-        style={[
-          styles.workspaceSplit,
-          { flexDirection: isDesktop ? 'row' : 'column' },
-        ]}
-      >
-        {/* Left: Compact Icon Grid of Engines (`58x54px`) */}
-        <View style={[styles.matrixPanel, { flex: isDesktop ? 1 : undefined }]}>
-          <Text style={styles.panelHeaderLabel}>
-            🎛️ ENGINES ({selectedEngines.length})
-          </Text>
-          <View style={styles.enginesGrid}>
-            {availableEngines.map((eng, idx) => {
-              const isChecked = selectedEngines.includes(eng.id);
-              const isInspected = inspectedEngineId === eng.id;
-              const icon = ENGINE_ICONS[eng.id] || '⚙️';
-              return (
-                <Pressable
-                  key={eng.id}
-                  testID={`engine-select-btn-${eng.id}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={eng.name}
-                  {...webTitle(`${eng.name} (${isChecked ? 'Ativa' : 'Inativa'})`)}
-                  onPress={() => handleEngineClick(eng.id)}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+              <View style={{ flex: 1, minWidth: 240 }}>
+                <TextInput
                   style={[
-                    styles.engineButton,
-                    isChecked && styles.engineButtonActive,
-                    isInspected && { borderColor: '#38BDF8', borderWidth: 1.5 },
+                    styles.nameInput,
+                    {
+                      backgroundColor: c.inputBg,
+                      borderColor: c.inputBorder,
+                      color: c.inkPrimary,
+                      minHeight: 42,
+                    },
                   ]}
-                >
-                  <Text style={styles.engineIcon}>{icon}</Text>
-                  <Text style={styles.engineBtnCode}>
-                    E0{idx + 1} {isChecked ? '☑' : '☐'}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
+                  placeholder="Nome do evento ou projeto (ex: Programação Mensal 2026)..."
+                  placeholderTextColor={c.inkMuted}
+                  value={name}
+                  onChangeText={setName}
+                />
+              </View>
 
-        {/* Right: Compact Inspector for Selected Engine ONLY */}
-        <View style={[styles.inspectorPanel, { flex: isDesktop ? 1.1 : undefined }]}>
-          <View style={styles.inspectorHeader}>
-            <Text style={styles.inspectorHeaderTitle} numberOfLines={1}>
-              {ENGINE_ICONS[inspectedEngineId] || '🔍'} {inspectedEngine?.name}
-            </Text>
-          </View>
-
-          <Text style={styles.inspectorCsvMeta} numberOfLines={1}>
-            📄 {inspectedTemplate?.suggestedFilename}
-          </Text>
-
-          <View style={styles.inspectorBtnRow}>
-            <Pressable
-              testID="inspector-download-engine-csv-btn"
-              accessibilityRole="button"
-              accessibilityLabel="Baixar CSV de Exemplo desta Engine"
-              {...webTitle('Baixar .CSV Canônico desta Engine')}
-              onPress={() => handleDownloadEngineSampleCsv(inspectedEngineId)}
-              style={[styles.iconBtn, styles.cadBtnBlue]}
-            >
-              <Text style={styles.iconGlyph}>📥</Text>
-            </Pressable>
-
-            <Pressable
-              testID="inspector-download-saved-omni-btn"
-              accessibilityRole="button"
-              accessibilityLabel="Baixar Planilha Salva Somente Desta Engine"
-              {...webTitle(`Baixar Planilha Salva Somente desta Engine (${inspectedEngine?.name})`)}
-              onPress={handleDownloadSavedInspectedEngineCsv}
-              style={[styles.iconBtn, styles.cadBtnPurple]}
-            >
-              <Text style={styles.iconGlyph}>🌐</Text>
-            </Pressable>
-
-            <Pressable
-              testID="inspector-download-sample-omni-btn"
-              accessibilityRole="button"
-              accessibilityLabel="Baixar Planilha Exemplo Somente Desta Engine"
-              {...webTitle(`Baixar Planilha Exemplo Somente desta Engine (${inspectedEngine?.name})`)}
-              onPress={handleDownloadSampleInspectedEngineCsv}
-              style={styles.iconBtn}
-            >
-              <Text style={styles.iconGlyph}>🧪</Text>
-            </Pressable>
-
-            <Pressable
-              testID="inspector-submit-create-btn"
-              accessibilityRole="button"
-              accessibilityLabel="Criar e Abrir Evento"
-              {...webTitle('Criar e Abrir Evento Agora')}
-              onPress={handleCreate}
-              style={[styles.iconBtn, styles.cadBtnGold]}
-            >
-              <Text style={styles.iconGlyph}>🚀</Text>
-            </Pressable>
-          </View>
-
-          {showInfoBox && (
-            <View style={styles.privilegeInfoBox}>
-              <Text style={styles.privilegeInfoDesc}>
-                {inspectedEngine?.description}
-              </Text>
+              <SekundoSegmentedTabs
+                value={frequency}
+                onChange={(next) => setFrequency(next)}
+                options={[
+                  { id: 'weekly', label: 'Semanal' },
+                  { id: 'monthly', label: 'Mensal' },
+                  { id: 'annual', label: 'Anual' },
+                  { id: 'once', label: 'Único' },
+                ]}
+              />
             </View>
-          )}
+
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+              <SekundoButton
+                testID="create-event-toggle-autofill-btn"
+                size="sm"
+                variant={autoFillWithPrivileges ? 'success' : 'secondary'}
+                icon="sparkles"
+                label={
+                  autoFillWithPrivileges
+                    ? 'Auto-Designar c/ Privilégios: Ativo'
+                    : 'Auto-Designar c/ Privilégios: Desligado'
+                }
+                onPress={() => setAutoFillWithPrivileges((prev) => !prev)}
+              />
+              {autoFillWithPrivileges ? (
+                <SekundoButton
+                  size="sm"
+                  variant="secondary"
+                  icon="link"
+                  label={
+                    strictSameCategoryPairing
+                      ? 'Duplas: Mesma Grade'
+                      : 'Duplas: Pareamento Livre'
+                  }
+                  onPress={() => setStrictSameCategoryPairing((prev) => !prev)}
+                />
+              ) : null}
+            </View>
+          </SekundoCard>
+
+          {/* Named Multi-Engine Selector Grid (Zero mystery E01..E10 squares!) */}
+          <View style={{ gap: 12 }}>
+            <SekundoSectionHeader
+              title={`Engines ativas (${selectedEngines.length} selecionadas)`}
+              meta="Clique em uma engine para ativar ou desativar e inspecionar os modelos CSV"
+            />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+              {availableEngines.map((eng) => {
+                const isChecked = selectedEngines.includes(eng.id);
+                const isInspected = inspectedEngineId === eng.id;
+                const iconName = ENGINE_SVG_ICONS[eng.id] || 'sliders';
+                return (
+                  <Pressable
+                    key={eng.id}
+                    testID={`engine-select-btn-${eng.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={eng.name}
+                    onPress={() => handleEngineClick(eng.id)}
+                    style={{
+                      flexGrow: 1,
+                      flexBasis: 250,
+                      maxWidth: 370,
+                      padding: 14,
+                      borderRadius: 12,
+                      borderWidth: 1.5,
+                      backgroundColor: isChecked ? c.accentSoft : c.surface,
+                      borderColor: isInspected
+                        ? c.accent
+                        : isChecked
+                        ? c.accent
+                        : c.border,
+                      gap: 8,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                        <View
+                          style={{
+                            width: 32,
+                            height: 32,
+                            borderRadius: 8,
+                            backgroundColor: isChecked ? c.accent : c.surfaceMuted,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <SekundoIcon
+                            name={iconName}
+                            size={16}
+                            color={isChecked ? '#FFFFFF' : c.accent}
+                          />
+                        </View>
+                        <Text
+                          style={{
+                            color: c.inkPrimary,
+                            fontSize: 13.5,
+                            fontWeight: '700',
+                            flex: 1,
+                          }}
+                          numberOfLines={1}
+                        >
+                          {eng.name}
+                        </Text>
+                      </View>
+                      <SekundoBadge
+                        label={isChecked ? 'Ativa' : 'Inativa'}
+                        tone={isChecked ? 'emerald' : 'neutral'}
+                        icon={isChecked ? 'check' : undefined}
+                      />
+                    </View>
+                    <Text
+                      style={{ color: c.inkSecondary, fontSize: 12, lineHeight: 17 }}
+                      numberOfLines={2}
+                    >
+                      {eng.description}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* Selected Engine CSV Template Inspector */}
+          {inspectedEngine ? (
+            <SekundoCard style={{ gap: 12 }}>
+              <SekundoSectionHeader
+                title={`Engine em foco: ${inspectedEngine.name}`}
+                meta={`Modelo sugerido: ${inspectedTemplate?.suggestedFilename || 'modelo.csv'}`}
+                right={
+                  <SekundoButton
+                    testID="inspector-submit-create-btn"
+                    size="sm"
+                    variant="primary"
+                    icon="play"
+                    label="Criar e Abrir Workspace"
+                    onPress={handleCreate}
+                  />
+                }
+              />
+              <Text style={{ color: c.inkSecondary, fontSize: 12.5, lineHeight: 18 }}>
+                {inspectedEngine.description}
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <SekundoButton
+                  testID="inspector-download-engine-csv-btn"
+                  size="sm"
+                  variant="secondary"
+                  icon="download"
+                  label="Baixar CSV Canônico"
+                  onPress={() => handleDownloadEngineSampleCsv(inspectedEngineId)}
+                />
+                <SekundoButton
+                  testID="inspector-download-saved-omni-btn"
+                  size="sm"
+                  variant="secondary"
+                  icon="folder"
+                  label="Baixar Planilha Salva"
+                  onPress={handleDownloadSavedInspectedEngineCsv}
+                />
+                <SekundoButton
+                  testID="inspector-download-sample-omni-btn"
+                  size="sm"
+                  variant="ghost"
+                  icon="fileText"
+                  label="Baixar Exemplo"
+                  onPress={handleDownloadSampleInspectedEngineCsv}
+                />
+              </View>
+            </SekundoCard>
+          ) : null}
         </View>
-      </View>
+      </ScrollView>
 
       <SekundoImportModal
         state={importPipeline.state}
@@ -833,11 +838,11 @@ export default function CreateEvent() {
         }}
         onDismiss={importPipeline.dismiss}
       />
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   cadViewport: {
     flex: 1,
     height: Platform.OS === 'web' ? ('100dvh' as any) : '100%',

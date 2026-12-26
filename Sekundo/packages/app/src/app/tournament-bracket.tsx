@@ -28,6 +28,15 @@ import { useSkeleton } from '../hooks/useSkeleton';
 import * as storage from '../storage/localStorage';
 import type { TournamentNodeMeta } from '@sekundo/core';
 import { SearchableVerticalFilter } from '../components/ui/SearchableVerticalFilter';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import {
+  SekundoAppShell,
+  SekundoBadge,
+  SekundoButton,
+  SekundoEmptyState,
+  SekundoSegmentedTabs,
+  SekundoStatStrip,
+} from '../components/ui/kit';
 
 interface MatchItem {
   id: string;
@@ -43,6 +52,7 @@ interface MatchItem {
 
 export default function TournamentBracketConsole() {
   const router = useRouter();
+  const styles = useThemedStyles(rawStyles);
   const { id } = useLocalSearchParams<{ id?: string }>();
   const eventId = id || '';
 
@@ -289,230 +299,206 @@ export default function TournamentBracketConsole() {
 
   const currentRoundMatches = matches.filter((m) => m.roundIndex === selectedRound);
 
+  const handleSeedDemoTournament = () => {
+    const demoMatches: MatchItem[] = [
+      { id: 'm-1-1', roundIndex: 1, boardNumber: 1, contestantA: 'Competidor 01', contestantB: 'Competidor 05' },
+      { id: 'm-1-2', roundIndex: 1, boardNumber: 2, contestantA: 'Competidor 02', contestantB: 'Competidor 06' },
+      { id: 'm-1-3', roundIndex: 1, boardNumber: 3, contestantA: 'Competidor 03', contestantB: 'Competidor 07' },
+      { id: 'm-1-4', roundIndex: 1, boardNumber: 4, contestantA: 'Competidor 04', contestantB: 'Competidor 08' },
+    ];
+    saveMatches(demoMatches);
+    setSelectedRound(1);
+    setActiveTab('matches');
+  };
+
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Header Bar */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <Pressable onPress={() => router.back()} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>← Voltar</Text>
-          </Pressable>
-          <View>
-            <Text style={styles.headerTitle}>Chaves & Emparceiramento Suíço</Text>
-            <Text style={styles.headerSubtitle}>
-              {currentEvent ? currentEvent.config.name : 'Sekundo Tournament Engine'}
-            </Text>
-          </View>
-        </View>
-
-        <Pressable onPress={handleGenerateNextRound} style={styles.generateBtn}>
-          <Text style={styles.generateBtnText}>+ Gerar Próxima Rodada</Text>
-        </Pressable>
-      </View>
-
-      {/* Telemetry Strip */}
-      <View style={styles.telemetryBar}>
-        <View style={styles.telemetryItem}>
-          <Text style={styles.telemetryLabel}>COMPETIDORES</Text>
-          <Text style={styles.telemetryValue}>{standings.length}</Text>
-        </View>
-
-        <View style={styles.telemetryItem}>
-          <Text style={styles.telemetryLabel}>TOTAL DE RODADAS</Text>
-          <Text style={styles.telemetryValue}>{rounds.length}</Text>
-        </View>
-
-        <View style={styles.telemetryItem}>
-          <Text style={styles.telemetryLabel}>INVARIANTE ANTI-REVANCHE</Text>
-          <View
-            style={[
-              styles.antiRematchBadge,
-              rematchCheck.isAntiRematchSafe ? styles.badgeSuccess : styles.badgeError,
-            ]}
-          >
-            <Text style={styles.antiRematchBadgeText}>
-              {rematchCheck.isAntiRematchSafe ? '✅ SEM REVANCHES' : `⚠️ ${rematchCheck.conflicts} REVANCHE(S)`}
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      {/* Tabs & Rounds Bar */}
-      <View style={styles.navBar}>
-        <View style={styles.tabButtonsRow}>
-          <Pressable
-            onPress={() => setActiveTab('matches')}
-            style={[styles.tabButton, activeTab === 'matches' && styles.tabButtonActive]}
-          >
-            <Text style={[styles.tabButtonText, activeTab === 'matches' && styles.tabButtonTextActive]}>
-              ⚔️ Confrontos da Rodada
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setActiveTab('standings')}
-            style={[styles.tabButton, activeTab === 'standings' && styles.tabButtonActive]}
-          >
-            <Text style={[styles.tabButtonText, activeTab === 'standings' && styles.tabButtonTextActive]}>
-              🏆 Tabela de Classificação ({standings.length})
-            </Text>
-          </Pressable>
-        </View>
-
-        {activeTab === 'matches' && (
-          <View style={{ paddingHorizontal: 12, paddingTop: 8 }}>
-            <SearchableVerticalFilter
-              label="Rodada do Torneio"
-              testID="tournament-round-filter"
-              placeholder="🔍 Buscar rodada ou toque para listar todas..."
-              selectedId={String(selectedRound)}
-              allowClear={false}
-              onSelect={(id) => setSelectedRound(Number(id))}
-              options={rounds.map((r) => ({
-                id: String(r),
-                label: `Rodada ${r}`,
-                keywords: [`rodada ${r}`, String(r)],
-              }))}
-            />
-          </View>
-        )}
-      </View>
-
-      {/* Main Content Area */}
+    <SekundoAppShell
+      activeRoute="tournament-bracket"
+      title="Chaves & Emparceiramento Suíço"
+      subtitle={currentEvent ? currentEvent.config.name : 'Invariante anti-revanche e desempate Buchholz'}
+      eventId={eventId}
+      headerRight={
+        <SekundoButton
+          size="sm"
+          variant="primary"
+          icon="plus"
+          label="Próxima Rodada"
+          onPress={handleGenerateNextRound}
+        />
+      }
+    >
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        {activeTab === 'matches' ? (
-          <View style={styles.matchesGrid}>
-            {currentRoundMatches.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>Nenhum confronto nesta rodada</Text>
+        <View style={{ maxWidth: 1180, width: '100%', alignSelf: 'center', gap: 14 }}>
+          <SekundoStatStrip
+            items={[
+              { label: 'Competidores', value: standings.length, icon: 'users' },
+              { label: 'Rodadas', value: rounds.length, icon: 'layers' },
+              {
+                label: 'Invariante Anti-Revanche',
+                value: rematchCheck.isAntiRematchSafe
+                  ? 'Sem revanches'
+                  : `${rematchCheck.conflicts} conflito(s)`,
+                tone: rematchCheck.isAntiRematchSafe ? 'emerald' : 'danger',
+                icon: rematchCheck.isAntiRematchSafe ? 'check' : 'alert',
+              },
+            ]}
+          />
+
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <SekundoSegmentedTabs
+              value={activeTab}
+              onChange={(next) => setActiveTab(next)}
+              options={[
+                { id: 'matches', label: 'Confrontos da Rodada', icon: 'swap', count: currentRoundMatches.length },
+                { id: 'standings', label: 'Classificação', icon: 'trophy', count: standings.length },
+              ]}
+            />
+
+            {activeTab === 'matches' && rounds.length > 0 && (
+              <View style={{ minWidth: 260, flex: 1, maxWidth: 380 }}>
+                <SearchableVerticalFilter
+                  label="Rodada do Torneio"
+                  testID="tournament-round-filter"
+                  placeholder="Selecionar rodada…"
+                  selectedId={String(selectedRound)}
+                  allowClear={false}
+                  onSelect={(nextId) => setSelectedRound(Number(nextId))}
+                  options={rounds.map((r) => ({
+                    id: String(r),
+                    label: `Rodada ${r}`,
+                    keywords: [`rodada ${r}`, String(r)],
+                  }))}
+                />
               </View>
-            ) : (
-              currentRoundMatches.map((match) => {
-                const isCompleted = match.winner !== undefined;
-                return (
-                  <View key={match.id} style={styles.matchCard}>
-                    <View style={styles.matchHeader}>
-                      <Text style={styles.boardLabel}>MESA {match.boardNumber}</Text>
-                      <View
-                        style={[
-                          styles.matchStatusBadge,
-                          isCompleted ? styles.matchStatusCompleted : styles.matchStatusPending,
-                        ]}
-                      >
-                        <Text style={styles.matchStatusText}>
-                          {isCompleted ? 'FINALIZADO' : 'EM DISPUTA'}
-                        </Text>
-                      </View>
-                    </View>
-
-                    {/* Competitors versus box */}
-                    <View style={styles.versusContainer}>
-                      <View style={styles.competitorBox}>
-                        <Text
-                          style={[
-                            styles.competitorName,
-                            match.winner === match.contestantA && styles.winnerName,
-                          ]}
-                        >
-                          {match.contestantA}
-                        </Text>
-                        <Text style={styles.scoreText}>
-                          {match.scoreA !== undefined ? match.scoreA : '-'}
-                        </Text>
-                      </View>
-
-                      <Text style={styles.vsText}>VS</Text>
-
-                      <View style={styles.competitorBox}>
-                        <Text
-                          style={[
-                            styles.competitorName,
-                            match.winner === match.contestantB && styles.winnerName,
-                          ]}
-                        >
-                          {match.contestantB}
-                        </Text>
-                        <Text style={styles.scoreText}>
-                          {match.scoreB !== undefined ? match.scoreB : '-'}
-                        </Text>
-                      </View>
-                    </View>
-
-                    {/* Action buttons to register results */}
-                    {!match.isBye && (
-                      <View style={styles.resultActionsRow}>
-                        <Pressable
-                          onPress={() => setMatchResult(match.id, 'A')}
-                          style={[
-                            styles.actionBtn,
-                            match.winner === match.contestantA && styles.actionBtnActive,
-                          ]}
-                        >
-                          <Text style={styles.actionBtnText}>1-0 Vitória A</Text>
-                        </Pressable>
-
-                        <Pressable
-                          onPress={() => setMatchResult(match.id, 'DRAW')}
-                          style={[
-                            styles.actionBtn,
-                            match.winner === 'DRAW' && styles.actionBtnActive,
-                          ]}
-                        >
-                          <Text style={styles.actionBtnText}>½-½ Empate</Text>
-                        </Pressable>
-
-                        <Pressable
-                          onPress={() => setMatchResult(match.id, 'B')}
-                          style={[
-                            styles.actionBtn,
-                            match.winner === match.contestantB && styles.actionBtnActive,
-                          ]}
-                        >
-                          <Text style={styles.actionBtnText}>0-1 Vitória B</Text>
-                        </Pressable>
-                      </View>
-                    )}
-                  </View>
-                );
-              })
             )}
           </View>
-        ) : (
-          <View style={styles.standingsWrapper}>
-            <View style={styles.tableHeader}>
-              <Text style={[styles.thText, { width: 40 }]}>POS</Text>
-              <Text style={[styles.thText, { flex: 1 }]}>COMPETIDOR</Text>
-              <Text style={[styles.thText, { width: 60, textAlign: 'center' }]}>PONTOS</Text>
-              <Text style={[styles.thText, { width: 50, textAlign: 'center' }]}>V</Text>
-              <Text style={[styles.thText, { width: 50, textAlign: 'center' }]}>E</Text>
-              <Text style={[styles.thText, { width: 50, textAlign: 'center' }]}>D</Text>
-              <Text style={[styles.thText, { width: 80, textAlign: 'right' }]}>BUCHHOLZ</Text>
-            </View>
 
-            {standings.map((st, index) => (
-              <View key={st.name} style={styles.tableRow}>
-                <Text style={[styles.tdText, { width: 40, fontWeight: '800' }]}>#{index + 1}</Text>
-                <Text style={[styles.tdText, { flex: 1, fontWeight: '700', color: '#F8FAFC' }]}>
-                  {st.name}
-                </Text>
-                <Text style={[styles.tdText, { width: 60, textAlign: 'center', color: '#10B981', fontWeight: '800' }]}>
-                  {st.points}
-                </Text>
-                <Text style={[styles.tdText, { width: 50, textAlign: 'center' }]}>{st.wins}</Text>
-                <Text style={[styles.tdText, { width: 50, textAlign: 'center' }]}>{st.draws}</Text>
-                <Text style={[styles.tdText, { width: 50, textAlign: 'center' }]}>{st.losses}</Text>
-                <Text style={[styles.tdText, { width: 80, textAlign: 'right', color: '#94A3B8' }]}>
-                  {st.buchholz.toFixed(1)}
-                </Text>
+          {activeTab === 'matches' ? (
+            currentRoundMatches.length === 0 ? (
+              <SekundoEmptyState
+                icon="trophy"
+                title="Nenhum confronto nesta rodada"
+                description="Gere uma chave suíça demonstrativa com 8 competidores ou crie a próxima rodada a partir do seu evento."
+                primaryAction={{
+                  label: 'Gerar chave demo (8 jogadores)',
+                  icon: 'plus',
+                  onPress: handleSeedDemoTournament,
+                }}
+                secondaryAction={{
+                  label: 'Gerar próxima rodada',
+                  icon: 'swap',
+                  onPress: handleGenerateNextRound,
+                }}
+              />
+            ) : (
+              <View style={styles.matchesGrid}>
+                {currentRoundMatches.map((match) => {
+                  const isCompleted = match.winner !== undefined;
+                  return (
+                    <View key={match.id} style={styles.matchCard}>
+                      <View style={styles.matchHeader}>
+                        <Text style={styles.boardLabel}>Mesa {match.boardNumber}</Text>
+                        <SekundoBadge
+                          label={isCompleted ? 'Finalizado' : 'Em disputa'}
+                          tone={isCompleted ? 'emerald' : 'amber'}
+                        />
+                      </View>
+
+                      <View style={styles.versusContainer}>
+                        <View style={styles.competitorBox}>
+                          <Text
+                            style={[
+                              styles.competitorName,
+                              match.winner === match.contestantA && styles.winnerName,
+                            ]}
+                          >
+                            {match.contestantA}
+                          </Text>
+                          <Text style={styles.scoreText}>
+                            {match.scoreA !== undefined ? match.scoreA : '—'}
+                          </Text>
+                        </View>
+
+                        <Text style={styles.vsText}>VS</Text>
+
+                        <View style={styles.competitorBox}>
+                          <Text
+                            style={[
+                              styles.competitorName,
+                              match.winner === match.contestantB && styles.winnerName,
+                            ]}
+                          >
+                            {match.contestantB}
+                          </Text>
+                          <Text style={styles.scoreText}>
+                            {match.scoreB !== undefined ? match.scoreB : '—'}
+                          </Text>
+                        </View>
+                      </View>
+
+                      {!match.isBye && (
+                        <View style={styles.resultActionsRow}>
+                          <SekundoButton
+                            size="sm"
+                            variant={match.winner === match.contestantA ? 'primary' : 'secondary'}
+                            label="1–0 A"
+                            onPress={() => setMatchResult(match.id, 'A')}
+                          />
+                          <SekundoButton
+                            size="sm"
+                            variant={match.winner === 'DRAW' ? 'primary' : 'secondary'}
+                            label="½–½ Empate"
+                            onPress={() => setMatchResult(match.id, 'DRAW')}
+                          />
+                          <SekundoButton
+                            size="sm"
+                            variant={match.winner === match.contestantB ? 'primary' : 'secondary'}
+                            label="0–1 B"
+                            onPress={() => setMatchResult(match.id, 'B')}
+                          />
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
               </View>
-            ))}
-          </View>
-        )}
+            )
+          ) : (
+            <View style={styles.standingsWrapper}>
+              <View style={styles.tableHeader}>
+                <Text style={[styles.thText, { width: 44 }]}>Pos</Text>
+                <Text style={[styles.thText, { flex: 1 }]}>Competidor</Text>
+                <Text style={[styles.thText, { width: 64, textAlign: 'center' }]}>Pts</Text>
+                <Text style={[styles.thText, { width: 48, textAlign: 'center' }]}>V</Text>
+                <Text style={[styles.thText, { width: 48, textAlign: 'center' }]}>E</Text>
+                <Text style={[styles.thText, { width: 48, textAlign: 'center' }]}>D</Text>
+                <Text style={[styles.thText, { width: 84, textAlign: 'right' }]}>Buchholz</Text>
+              </View>
+
+              {standings.map((st, index) => (
+                <View key={st.name} style={styles.tableRow}>
+                  <Text style={[styles.tdText, { width: 44, fontWeight: '800' }]}>#{index + 1}</Text>
+                  <Text style={[styles.tdText, { flex: 1, fontWeight: '700' }]}>{st.name}</Text>
+                  <Text style={[styles.tdText, { width: 64, textAlign: 'center', fontWeight: '800' }]}>
+                    {st.points}
+                  </Text>
+                  <Text style={[styles.tdText, { width: 48, textAlign: 'center' }]}>{st.wins}</Text>
+                  <Text style={[styles.tdText, { width: 48, textAlign: 'center' }]}>{st.draws}</Text>
+                  <Text style={[styles.tdText, { width: 48, textAlign: 'center' }]}>{st.losses}</Text>
+                  <Text style={[styles.tdText, { width: 84, textAlign: 'right' }]}>
+                    {st.buchholz.toFixed(1)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
+        </View>
       </ScrollView>
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#0F172A',

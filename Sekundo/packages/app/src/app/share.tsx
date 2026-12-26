@@ -46,9 +46,21 @@ import {
 import { PrivilegeMatrixModal } from '../components/PrivilegeMatrixModal';
 import { API } from '../config/api';
 import * as Clipboard from 'expo-clipboard';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { useSekundoTheme } from '../theme/ThemeContext';
+import {
+  SekundoAppShell,
+  SekundoButton,
+  SekundoCard,
+  SekundoSectionHeader,
+  SekundoStatStrip,
+} from '../components/ui/kit';
 
 export default function ShareEvent() {
   const router = useRouter();
+  const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
   const { id } = useLocalSearchParams();
   const eventId = typeof id === 'string' ? id : '';
 
@@ -173,9 +185,11 @@ export default function ShareEvent() {
 
   if (eventsLoading || skeletonLoading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#FFB800" />
-      </View>
+      <SekundoAppShell activeRoute="share" title="Compartilhamento Seguro E2EE">
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={c.accent} />
+        </View>
+      </SekundoAppShell>
     );
   }
 
@@ -293,124 +307,110 @@ export default function ShareEvent() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.card}>
-        {/* Header */}
-        <View style={styles.header}>
-          <Pressable onPress={() => router.back()} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>← Voltar</Text>
-          </Pressable>
-          <Text style={styles.title}>Compartilhamento Seguro</Text>
-          <Text style={styles.subtitle}>
-            Evento: {event.config.name}
-          </Text>
-        </View>
+    <SekundoAppShell
+      activeRoute="share"
+      title="Compartilhamento Seguro E2EE"
+      subtitle={`Evento: ${event.config.name} · AES-256-GCM Zero-Knowledge`}
+      eventId={effectiveEventId}
+      headerRight={
+        <SekundoButton
+          size="sm"
+          variant="secondary"
+          icon="shield"
+          label="Privilégios & PINs"
+          onPress={() => setShowPrivilegeModal(true)}
+        />
+      }
+    >
+      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+        <View style={{ width: '100%', maxWidth: 820, alignSelf: 'center', gap: 16 }}>
+          <SekundoStatStrip
+            items={[
+              { label: 'Selo Admin (Editar/Exportar)', value: governanceStats.adminCount, icon: 'shield', tone: 'amber' },
+              {
+                label: 'Somente Consulta',
+                value: Math.max(0, governanceStats.authorizedViewers - governanceStats.adminCount),
+                icon: 'eye',
+                tone: 'accent',
+              },
+              { label: 'Sem Privilégio (Bloqueados)', value: governanceStats.blockedCount, icon: 'lock', tone: 'danger' },
+            ]}
+          />
 
-        {/* Informative Alert */}
-        <View style={styles.alertBox}>
-          <Text style={styles.alertTitle}>🔒 Política Zero-Knowledge + Controle por Lista de Privilégios</Text>
-          <Text style={styles.alertText}>
-            A senha de criptografia nunca vai na URL. Ao abrir o link, cada pessoa confirma (apenas no
-            1º acesso) seu Nome Completo, Grupo e PIN. Quem não estiver na Lista de Privilégios é
-            bloqueado. Somente quem tiver o 👑 Selo Admin poderá editar e exportar a planilha.
-          </Text>
-        </View>
-
-        {/* Governance & Privilege List Summary Box */}
-        <View style={styles.governanceBox}>
-          <View style={styles.governanceHeaderRow}>
-            <Text style={styles.governanceTitle}>🛡️ HIERARQUIA EMBUTIDA NO LINK</Text>
-            <Pressable
-              onPress={() => setShowPrivilegeModal(true)}
-              style={styles.managePrivBtn}
-            >
-              <Text style={styles.managePrivBtnText}>⚙️ Editar Selo Admin & PINs</Text>
-            </Pressable>
-          </View>
-          <View style={styles.governanceStatsRow}>
-            <View style={styles.statBadge}>
-              <Text style={[styles.statNumber, { color: '#FDE68A' }]}>
-                👑 {governanceStats.adminCount}
-              </Text>
-              <Text style={styles.statLabel}>Selo Admin (Editar/Exportar)</Text>
-            </View>
-            <View style={styles.statBadge}>
-              <Text style={[styles.statNumber, { color: '#38BDF8' }]}>
-                👁️ {governanceStats.authorizedViewers - governanceStats.adminCount}
-              </Text>
-              <Text style={styles.statLabel}>Somente Consulta</Text>
-            </View>
-            <View style={styles.statBadge}>
-              <Text style={[styles.statNumber, { color: '#F87171' }]}>
-                ⛔ {governanceStats.blockedCount}
-              </Text>
-              <Text style={styles.statLabel}>Sem Privilégio (Bloqueados)</Text>
-            </View>
-          </View>
-          {governanceStats.adminNames.length > 0 && (
-            <Text style={styles.adminListHint} numberOfLines={2}>
-              👑 Admins ativos: {governanceStats.adminNames.join(' • ')}
-            </Text>
-          )}
-        </View>
-
-        {/* Input Form */}
-        {!shareUrl ? (
-          <View style={styles.form}>
-            <Text style={styles.label}>SENHA DE CRIPTOGRAFIA E2EE DA SALA</Text>
-            <TextInput
-              style={styles.input}
-              secureTextEntry
-              value={passphrase}
-              onChangeText={setPassphrase}
-              placeholder="ex: sekundo-sala-segura-2026"
-              placeholderTextColor="#4F5E74"
+          <SekundoCard style={{ gap: 10 }}>
+            <SekundoSectionHeader
+              title="Política Zero-Knowledge + Lista de Privilégios"
+              meta="A senha nunca trafega na URL; pessoas não cadastradas são bloqueadas localmente"
             />
-            <Text style={styles.inputSub}>
-              Escolha uma senha forte. Ela deriva a chave AES-256-GCM local para o link e para a sincronização simultânea.
+            <Text style={{ color: c.inkSecondary, fontSize: 13, lineHeight: 19 }}>
+              Ao abrir o link, cada pessoa confirma no primeiro acesso seu Nome Completo, Grupo e PIN. Somente quem possuir o Selo Admin pode editar e exportar planilhas.
             </Text>
-
-            <Pressable
-              onPress={handleGenerateLink}
-              disabled={!passphrase.trim() || generating}
-              style={[
-                styles.primaryBtn,
-                (!passphrase.trim() || generating) && styles.btnDisabled,
-              ]}
-            >
-              {generating ? (
-                <ActivityIndicator size="small" color="#12151C" />
-              ) : (
-                <Text style={styles.primaryBtnText}>🔐 Criptografar & Gerar Link Simultâneo</Text>
-              )}
-            </Pressable>
-          </View>
-        ) : (
-          <View style={styles.resultContainer}>
-            <Text style={styles.label}>
-              LINK COMPARTILHÁVEL PRONTO {roomId ? `• SALA: ${roomId}` : ''}
-            </Text>
-            
-            <View style={styles.urlDisplay}>
-              <Text style={styles.urlText} numberOfLines={2}>
-                {shareUrl}
+            {governanceStats.adminNames.length > 0 ? (
+              <Text style={{ color: c.accent, fontSize: 12, fontWeight: '600' }}>
+                Admins ativos: {governanceStats.adminNames.join(' · ')}
               </Text>
-            </View>
+            ) : null}
+          </SekundoCard>
 
-            <View style={styles.resultActions}>
-              <Pressable onPress={handleCopy} style={styles.copyBtn}>
-                <Text style={styles.copyBtnText}>
-                  {copied ? '✓ Copiado!' : '📋 Copiar Link'}
-                </Text>
-              </Pressable>
-              
-              <Pressable onPress={() => setShareUrl(null)} style={styles.resetBtn}>
-                <Text style={styles.resetBtnText}>Nova Senha</Text>
-              </Pressable>
-            </View>
-          </View>
-        )}
-      </View>
+          <SekundoCard style={{ gap: 14 }}>
+            {!shareUrl ? (
+              <View style={{ gap: 12 }}>
+                <SekundoSectionHeader
+                  title="Senha de criptografia E2EE da sala"
+                  meta="Deriva a chave AES-256-GCM local para o link e sincronização simultânea"
+                />
+                <TextInput
+                  style={[
+                    styles.input,
+                    { backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+                  ]}
+                  secureTextEntry
+                  value={passphrase}
+                  onChangeText={setPassphrase}
+                  placeholder="ex: sekundo-sala-segura-2026"
+                  placeholderTextColor={c.inkMuted}
+                />
+                <SekundoButton
+                  size="md"
+                  variant="primary"
+                  icon="lock"
+                  label={generating ? 'Criptografando...' : 'Criptografar & Gerar Link Simultâneo'}
+                  disabled={!passphrase.trim() || generating}
+                  onPress={handleGenerateLink}
+                />
+              </View>
+            ) : (
+              <View style={{ gap: 12 }}>
+                <SekundoSectionHeader
+                  title="Link compartilhável pronto"
+                  meta={roomId ? `Sala simultânea: ${roomId}` : 'Link E2EE gerado'}
+                />
+                <View style={styles.urlDisplay}>
+                  <Text style={styles.urlText} numberOfLines={3}>
+                    {shareUrl}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
+                  <SekundoButton
+                    size="md"
+                    variant="primary"
+                    icon={copied ? 'check' : 'copy'}
+                    label={copied ? 'Link Copiado' : 'Copiar Link'}
+                    onPress={handleCopy}
+                  />
+                  <SekundoButton
+                    size="md"
+                    variant="secondary"
+                    icon="key"
+                    label="Gerar com Nova Senha"
+                    onPress={() => setShareUrl(null)}
+                  />
+                </View>
+              </View>
+            )}
+          </SekundoCard>
+        </View>
+      </ScrollView>
 
       <PrivilegeMatrixModal
         visible={showPrivilegeModal}
@@ -418,7 +418,7 @@ export default function ShareEvent() {
         participants={privilegeRoster}
         onChangeParticipants={handleUpdatePrivilegeRoster}
       />
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 
@@ -432,7 +432,7 @@ function PlatformShareUrlBase(): string {
   return 'https://heisslab.com.br/laboratorio/sekundo';
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#12151C',

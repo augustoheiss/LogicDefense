@@ -48,9 +48,20 @@ import {
   TerritoryS13Section,
   S89AssignmentsSection,
 } from '../components/forms/PdfFormsSections';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { useSekundoTheme } from '../theme/ThemeContext';
+import { SekundoIcon, type SekundoIconName } from '../components/ui/SekundoIcons';
+import {
+  SekundoAppShell,
+  SekundoButton,
+  SekundoSectionHeader,
+} from '../components/ui/kit';
 
 export default function PDFFormsConsole() {
   const router = useRouter();
+  const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
   const { id, template } = useLocalSearchParams<{ id?: string; template?: string }>();
   const eventId = id || '';
   const { flatRegistry } = useSkeleton(eventId);
@@ -324,58 +335,92 @@ export default function PDFFormsConsole() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        <View style={styles.navRow}>
-          <Pressable onPress={() => router.back()} style={styles.backButton}>
-            <Text style={styles.backButtonText}>← Voltar ao Esqueleto</Text>
-          </Pressable>
-          <Pressable
+    <SekundoAppShell
+      activeRoute="pdf-forms"
+      title="Formulários Oficiais PDF"
+      subtitle="Preenchimento automático AcroForm, Mala Direta e imposição 4-Up 100% offline"
+      eventId={eventId}
+      toastMessage={statusMessage}
+      headerRight={
+        <>
+          <SekundoButton
+            size="sm"
+            variant="secondary"
+            icon="mapPin"
+            label="Mapeador mm"
+            onPress={() => router.push(`/pdf-mapper?id=${eventId}` as any)}
+          />
+          <SekundoButton
+            size="sm"
+            variant="primary"
+            icon="studio"
+            label="Estúdio PDF"
             onPress={() => router.push(`/studio?id=${eventId}` as any)}
-            style={styles.studioBtn}
-          >
-            <Text style={styles.studioBtnText}>🖋️ Abrir Estúdio Documental YAML ⇄ PDF</Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.header}>
-          <Text style={styles.title}>Central de Formulários Oficiais PDF</Text>
-          <Text style={styles.subtitle}>
-            Preenchimento automático, Mala Direta e imposição gráfica 4-Up via leitura nativa de AcroForms. 100% Offline & Soberano.
-          </Text>
-        </View>
-
+          />
+        </>
+      }
+    >
+      <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>SELECIONE O MODELO DE FORMULÁRIO</Text>
+          <SekundoSectionHeader
+            title="Selecione o modelo de formulário"
+            meta="Compilação vetorial local sem envio de arquivos a servidores"
+          />
           <View style={styles.templateRow}>
             {(
               [
                 [
                   'slips_4up',
-                  'Fichas de Designação 4-Up (4 por Página)',
+                  'printer' as SekundoIconName,
+                  'Fichas de Designação 4-Up',
                   'Imposição 4-Up em folha A4 com corte em guilhotina (Designado, Data, Sala, Atividade).',
                 ],
                 [
                   'territory_ledger',
-                  'Registro Histórico Multi-Ciclo de Territórios (4 Colunas)',
-                  'Tabela de designação/conclusão de territórios (4 Colunas) + fichas táticas de quadras.',
+                  'map' as SekundoIconName,
+                  'Registro Multi-Ciclo de Territórios',
+                  'Tabela histórica em 4 colunas + cartões táticos de quadras para trabalho de campo.',
                 ],
                 [
                   'custom',
-                  '📂 Reconhecimento Automático de PDF',
-                  'Carregue qualquer arquivo PDF com campos interativos para detecção e mapeamento automático.',
+                  'upload' as SekundoIconName,
+                  'Reconhecimento Automático de PDF',
+                  'Carregue qualquer PDF com campos interativos para detecção e mapeamento semântico automático.',
                 ],
               ] as const
-            ).map(([key, title, desc]) => (
-              <Pressable
-                key={key}
-                onPress={() => setSelectedTemplate(key)}
-                style={[styles.templateCard, selectedTemplate === key && styles.templateCardActive]}
-              >
-                <Text style={styles.templateCardTitle}>{title}</Text>
-                <Text style={styles.templateCardDesc}>{desc}</Text>
-              </Pressable>
-            ))}
+            ).map(([key, icon, title, desc]) => {
+              const active = selectedTemplate === key;
+              return (
+                <Pressable
+                  key={key}
+                  onPress={() => setSelectedTemplate(key)}
+                  style={[
+                    styles.templateCard,
+                    {
+                      backgroundColor: active ? c.accentSoft : c.surface,
+                      borderColor: active ? c.accent : c.border,
+                    },
+                  ]}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                    <View
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 8,
+                        backgroundColor: active ? c.accent : c.surfaceMuted,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <SekundoIcon name={icon} size={16} color={active ? '#FFFFFF' : c.accent} />
+                    </View>
+                    <Text style={[styles.templateCardTitle, { marginBottom: 0, flex: 1 }]}>{title}</Text>
+                  </View>
+                  <Text style={styles.templateCardDesc}>{desc}</Text>
+                </Pressable>
+              );
+            })}
           </View>
         </View>
 
@@ -411,11 +456,11 @@ export default function PDFFormsConsole() {
           </View>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0A0D14' },
   scrollContent: { padding: 24, maxWidth: 900, alignSelf: 'center', width: '100%' },
   navRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 },

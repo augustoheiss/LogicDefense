@@ -24,6 +24,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { SearchableVerticalFilter } from '../ui/SearchableVerticalFilter';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 export type PinShape = 'circle' | 'triangle' | 'square' | 'pentagon' | 'hexagon' | 'diamond' | 'star' | 'pin';
 
@@ -102,6 +103,7 @@ export function PinStyleModal({
   onClose,
   onApply,
 }: PinStyleModalProps) {
+  const styles = useThemedStyles(rawStyles);
   const [scope, setScope] = useState<'single' | 'territory' | 'neighborhood' | 'city'>('single');
   const [shape, setShape] = useState<PinShape>(initialShape);
   const [color, setColor] = useState<string>(initialColor);
@@ -412,7 +414,7 @@ export function PinStyleModal({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.78)',

@@ -121,6 +121,14 @@ import {
 import { SekundoImportModal } from '../components/csv/SekundoImportModal';
 import { SearchableVerticalFilter } from '../components/ui/SearchableVerticalFilter';
 import { useLiveGpsLocation, openExternalGoogleMaps } from '../hooks/useLiveGpsLocation';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { useSekundoTheme } from '../theme/ThemeContext';
+import {
+  SekundoAppShell,
+  SekundoBadge,
+  SekundoButton,
+  SekundoOverflowMenu,
+} from '../components/ui/kit';
 
 const BUFFER_OPTIONS_METERS = [-5, 0, 3, 6, 10, 20, 40];
 
@@ -176,6 +184,9 @@ const SHAPE_ICONS: Record<PinShape, string> = {
 
 export default function TerritoryMapScreen() {
   const router = useRouter();
+  const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
   const { width: viewportWidth } = useWindowDimensions();
   const isMobile = viewportWidth < 768;
   const { id, territory } = useLocalSearchParams();
@@ -2233,91 +2244,121 @@ export default function TerritoryMapScreen() {
 
   if (loading && flatRegistry.length === 0) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#FFB800" />
-        <Text style={styles.loadingText}>Carregando visualização cartográfica...</Text>
-      </View>
+      <SekundoAppShell activeRoute="territory-map" variant="canvas" title="Mapa CAD & GIS">
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={c.accent} />
+          <Text style={styles.loadingText}>Carregando visualização cartográfica...</Text>
+        </View>
+      </SekundoAppShell>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Compact CAD Tool Dock (AutoCAD / Image Editor Paradigm: Pure Icons + 2-Step Popover) */}
-      <CadToolDock
-        testID="territory-cad-dock"
-        tools={cadTools}
-        leftSlot={
-          <View style={styles.cadLeftBar}>
-            <Pressable
-              testID="map-back-btn"
-              onPress={() => router.replace(`/skeleton-editor?id=${eventId}`)}
-              style={styles.cadBackIconBtn}
-              accessibilityLabel="Voltar ao Editor"
-            >
-              <Text style={styles.cadBackIconText}>←</Text>
-            </Pressable>
-            <View style={styles.cadTitleWrap}>
-              <Text style={styles.cadTitleText} numberOfLines={1}>
-                🗺️ {selectedTerritory === 'all' ? 'Mapa CAD' : selectedTerritory}
-              </Text>
-              <Text style={styles.cadHudSubText} numberOfLines={1}>
-                {stats.percent}% ({stats.worked}/{stats.total})
-              </Text>
-            </View>
-            <Pressable
-              testID="map-quick-manage-btn"
-              onPress={() => openTerritoryManager('edit')}
-              style={{
-                backgroundColor: 'rgba(16, 185, 129, 0.16)',
-                borderColor: 'rgba(16, 185, 129, 0.5)',
-                borderWidth: 1,
-                borderRadius: 7,
-                paddingVertical: 5,
-                paddingHorizontal: 8,
-                marginLeft: 4,
-              }}
-              accessibilityLabel="Gerenciar territórios, endereços, compartilhar ou exportar"
-            >
-              <Text style={{ color: '#34D399', fontSize: 11, fontWeight: '800' }}>
-                ✏️ Territórios / 📤 Multi
-              </Text>
-            </Pressable>
-            <Pressable
-              testID="map-quick-multi-export-btn"
-              onPress={() => openTerritoryManager('share_export')}
-              style={{
-                backgroundColor: 'rgba(56, 189, 248, 0.16)',
-                borderColor: 'rgba(56, 189, 248, 0.55)',
-                borderWidth: 1,
-                borderRadius: 7,
-                paddingVertical: 5,
-                paddingHorizontal: 8,
-                marginLeft: 4,
-              }}
-              accessibilityLabel="Exportar .ZIP GIS, .KML, .GeoJSON, .XLSX ou .CSV"
-            >
-              <Text style={{ color: '#38BDF8', fontSize: 11, fontWeight: '800' }}>
-                🧩 .ZIP / .KML / .XLSX
-              </Text>
-            </Pressable>
-          </View>
-        }
-      />
-      {actionToast ? (
-        <View
-          style={{
-            backgroundColor: 'rgba(16, 185, 129, 0.18)',
-            borderColor: '#10B981',
-            borderWidth: 1,
-            paddingVertical: 6,
-            paddingHorizontal: 14,
-          }}
-        >
-          <Text style={{ color: '#34D399', fontSize: 12, fontWeight: '700' }}>
-            {actionToast}
-          </Text>
-        </View>
-      ) : null}
+    <SekundoAppShell
+      activeRoute="territory-map"
+      variant="canvas"
+      title={selectedTerritory === 'all' ? 'Mapa CAD & GIS' : `Território ${selectedTerritory}`}
+      subtitle={`Cobertura ${stats.percent}% (${stats.worked}/${stats.total}) · Cartografia soberana`}
+      eventId={eventId}
+      toastMessage={actionToast}
+      headerRight={
+        <>
+          <SekundoBadge
+            label={`${stats.percent}% · ${stats.worked}/${stats.total}`}
+            tone={stats.percent >= 100 ? 'emerald' : 'accent'}
+            icon="check"
+          />
+          <SekundoOverflowMenu
+            triggerLabel="GIS & Ações"
+            triggerIcon="layers"
+            menuTitle="Territórios & Intercâmbio GIS"
+            actions={[
+              {
+                id: 'edit-terr',
+                label: 'Gerenciar Territórios & Nome/Nº',
+                icon: 'edit',
+                section: 'Gestão',
+                onPress: () => openTerritoryManager('edit'),
+              },
+              {
+                id: 'new-terr',
+                label: 'Criar Novo Território',
+                icon: 'plus',
+                section: 'Gestão',
+                onPress: () => openTerritoryManager('new_territory'),
+              },
+              {
+                id: 'export-multi',
+                label: 'Exportar .ZIP GIS / .KML / .XLSX',
+                icon: 'download',
+                section: 'Intercâmbio',
+                onPress: () => openTerritoryManager('share_export'),
+              },
+              {
+                id: 'recency',
+                label: 'Relatório de Recência & Prioridade',
+                icon: 'clock',
+                section: 'Análise',
+                onPress: () => setShowRecencyModal(true),
+              },
+              {
+                id: 'delta',
+                label: 'Sincronizar Progresso (Delta Sync)',
+                icon: 'sync',
+                section: 'Análise',
+                onPress: () => setShowDeltaSyncModal(true),
+              },
+              {
+                id: 'checklist',
+                label: 'Abrir Prancheta Linear',
+                icon: 'checklist',
+                section: 'Visões',
+                onPress: () =>
+                  router.push(
+                    `/territory-checklist?id=${eventId}${
+                      selectedTerritory !== 'all' ? `&territory=${encodeURIComponent(selectedTerritory)}` : ''
+                    }`
+                  ),
+              },
+              {
+                id: 'publisher',
+                label: 'Modo Operador de Campo',
+                icon: 'compass',
+                section: 'Visões',
+                onPress: () =>
+                  router.push(
+                    `/publisher?id=${eventId}${
+                      selectedTerritory !== 'all' ? `&territory=${encodeURIComponent(selectedTerritory)}` : ''
+                    }`
+                  ),
+              },
+            ]}
+          />
+          <SekundoButton
+            testID="map-quick-toggle-mode"
+            size="sm"
+            variant="primary"
+            icon={mapViewMode === 'quadras' ? 'mapPin' : 'layers'}
+            label={
+              mapViewMode === 'quadras'
+                ? `Ver Pontos (${allPins.length})`
+                : `Ver Quadras (${allQuadras.length})`
+            }
+            onPress={() => {
+              if (mapViewMode === 'quadras') {
+                setMapViewMode('pins');
+                setSelectedQuadraKey(null);
+              } else {
+                setMapViewMode('quadras');
+                setSelectedPinKey(null);
+              }
+            }}
+          />
+        </>
+      }
+    >
+      {/* Compact CAD Tool Dock (Pure Icons + 2-Step Popover) */}
+      <CadToolDock testID="territory-cad-dock" tools={cadTools} />
 
       {/* Main Workspace (Map + Responsive Drawer/BottomSheet) */}
       <View style={styles.workspace}>
@@ -2420,71 +2461,43 @@ export default function TerritoryMapScreen() {
             }
           />
 
-          {/* Top-right floating tactical controls (1-click Quadras/Pontos switch preserving zoom, Live GPS, Walking Direction, Unlocated) */}
-          <View style={styles.mapOverlay} pointerEvents="box-none">
-            <Pressable
-              testID="map-quick-toggle-mode"
-              onPress={() => {
-                if (mapViewMode === 'quadras') {
-                  setMapViewMode('pins');
-                  setSelectedQuadraKey(null);
-                } else {
-                  setMapViewMode('quadras');
-                  setSelectedPinKey(null);
-                }
-                // Deliberately preserves current map center & zoom!
-              }}
-              style={[
-                styles.mapOverlayBtn,
-                { borderColor: '#38BDF8', backgroundColor: 'rgba(15, 23, 42, 0.92)' },
-              ]}
-            >
-              <Text style={[styles.mapOverlayBtnText, { color: '#38BDF8' }]}>
-                {mapViewMode === 'quadras'
-                  ? `📍 Ver Pontos (${allPins.length})`
-                  : `🔷 Ver Quadras (${allQuadras.length})`}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              testID="map-toggle-paper-overlay-btn"
-              onPress={handleTogglePaperMapOverlay}
-              style={[
-                styles.mapOverlayBtn,
-                paperMapOverlay?.enabled && {
-                  borderColor: '#F59E0B',
-                  backgroundColor: 'rgba(120, 53, 15, 0.92)',
-                },
-              ]}
-            >
-              <Text style={styles.mapOverlayBtnText}>
-                {paperMapOverlay?.enabled ? '🗺️ Papel: ON' : '🗺️ Papel'}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              testID="map-toggle-routing-privacy-btn"
-              onPress={handleToggleRoutingPrivacyMode}
-              style={[
-                styles.mapOverlayBtn,
-                routingPrivacyMode === 'offline_first'
-                  ? {
-                      borderColor: '#10B981',
-                      backgroundColor: 'rgba(6, 78, 59, 0.92)',
-                    }
-                  : {
-                      borderColor: '#38BDF8',
-                      backgroundColor: 'rgba(12, 74, 110, 0.92)',
-                    },
-              ]}
-            >
-              <Text style={styles.mapOverlayBtnText}>
-                {routingPrivacyMode === 'offline_first' ? '🔒 Rota Offline' : '🌐 Rota OSRM'}
-              </Text>
-            </Pressable>
-
-            <Pressable
+          {/* Clean Compact Map Navigation HUD (Consolidated right-side controls) */}
+          <View
+            style={[
+              styles.mapOverlay,
+              {
+                backgroundColor: c.surface,
+                borderWidth: 1,
+                borderColor: c.border,
+                borderRadius: 12,
+                padding: 6,
+                gap: 6,
+              },
+            ]}
+            pointerEvents="box-none"
+          >
+            <SekundoButton
+              testID="map-toggle-gps-btn"
+              size="sm"
+              variant={gpsEnabled || userLocation ? 'primary' : 'ghost'}
+              icon="gps"
+              label={userLocation?.isManual ? 'Partida' : gpsEnabled ? 'GPS Ativo' : 'GPS'}
+              onPress={toggleGps}
+            />
+            <SekundoButton
+              testID="map-pick-origin-btn"
+              size="sm"
+              variant={pickingOriginMode ? 'success' : 'ghost'}
+              icon="mapPin"
+              label={pickingOriginMode ? 'Toque...' : 'Partida'}
+              onPress={() => setPickingOriginMode((prev) => !prev)}
+            />
+            <SekundoButton
               testID="map-toggle-walking-seq-btn"
+              size="sm"
+              variant={showWalkingSequence ? 'primary' : 'ghost'}
+              icon="route"
+              label={showWalkingSequence ? 'Rota ON' : 'Direção'}
               onPress={() => {
                 const next = !showWalkingSequence;
                 setShowWalkingSequence(next);
@@ -2492,10 +2505,13 @@ export default function TerritoryMapScreen() {
                   if (mapViewMode !== 'pins') {
                     setMapViewMode('pins');
                   }
-                  // If a specific quadra or single territory is selected, trace the street-following route from user's GPS
                   if (selectedQuadra) {
                     handleTraceQuadraAddressesRoute(selectedQuadra);
-                  } else if (selectedTerritory !== 'all' && rawMapPins.length > 0 && rawMapPins.length <= ROUTING_POLICY_CONFIG.maxPinsForAutoSequence) {
+                  } else if (
+                    selectedTerritory !== 'all' &&
+                    rawMapPins.length > 0 &&
+                    rawMapPins.length <= ROUTING_POLICY_CONFIG.maxPinsForAutoSequence
+                  ) {
                     const pendingPins = rawMapPins.filter((p) => p.worked === 0);
                     const targetPins = pendingPins.length > 0 ? pendingPins : rawMapPins;
                     handleTraceMultiStopRouteInMap(
@@ -2515,78 +2531,48 @@ export default function TerritoryMapScreen() {
                   }
                 }
               }}
-              style={[
-                styles.mapOverlayBtn,
-                showWalkingSequence && {
-                  borderColor: '#38BDF8',
-                  backgroundColor: 'rgba(12, 74, 110, 0.92)',
+            />
+            <SekundoOverflowMenu
+              triggerIcon="moreHorizontal"
+              menuTitle="Camadas do Mapa"
+              actions={[
+                {
+                  id: 'paper',
+                  label: paperMapOverlay?.enabled ? 'Ocultar Mapa de Papel' : 'Sobrepor Mapa de Papel',
+                  icon: 'map',
+                  onPress: handleTogglePaperMapOverlay,
                 },
-              ]}
-            >
-              <Text style={styles.mapOverlayBtnText}>
-                {showWalkingSequence ? '👣 Direção: ON' : '👣 Direção'}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              testID="map-toggle-gps-btn"
-              onPress={toggleGps}
-              style={[
-                styles.mapOverlayBtn,
-                (gpsEnabled || userLocation) && {
-                  borderColor: '#38BDF8',
-                  backgroundColor: 'rgba(30, 58, 138, 0.92)',
+                {
+                  id: 'routing-privacy',
+                  label:
+                    routingPrivacyMode === 'offline_first'
+                      ? 'Privacidade: Rota Offline (Alternar p/ OSRM)'
+                      : 'Rota Online OSRM (Alternar p/ Offline)',
+                  icon: 'lock',
+                  onPress: handleToggleRoutingPrivacyMode,
                 },
+                ...(userLocation
+                  ? [
+                      {
+                        id: 'center-gps',
+                        label: 'Centralizar na Minha Posição',
+                        icon: 'compass' as const,
+                        onPress: centerOnUser,
+                      },
+                    ]
+                  : []),
+                ...(mapViewMode === 'pins' && unlocatedPins.length > 0
+                  ? [
+                      {
+                        id: 'unlocated',
+                        label: `Ver ${unlocatedPins.length} endereços sem coordenada`,
+                        icon: 'alert' as const,
+                        onPress: () => setShowUnlocated(!showUnlocated),
+                      },
+                    ]
+                  : []),
               ]}
-            >
-              <Text style={styles.mapOverlayBtnText}>
-                {userLocation?.isManual
-                  ? '📍 Partida Manual'
-                  : gpsEnabled
-                  ? '🛰️ GPS Ativo'
-                  : '🛰️ Meu GPS'}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              testID="map-pick-origin-btn"
-              onPress={() => setPickingOriginMode((prev) => !prev)}
-              style={[
-                styles.mapOverlayBtn,
-                pickingOriginMode && {
-                  borderColor: '#10B981',
-                  backgroundColor: 'rgba(6, 78, 59, 0.92)',
-                },
-              ]}
-            >
-              <Text style={styles.mapOverlayBtnText}>
-                {pickingOriginMode ? '📍 Toque no Mapa...' : '📍 Definir Partida'}
-              </Text>
-            </Pressable>
-
-            {userLocation ? (
-              <Pressable
-                testID="map-center-gps-btn"
-                onPress={centerOnUser}
-                style={[
-                  styles.mapOverlayBtn,
-                  { borderColor: '#38BDF8', backgroundColor: 'rgba(30, 58, 138, 0.92)' },
-                ]}
-              >
-                <Text style={styles.mapOverlayBtnText}>🎯 Centralizar</Text>
-              </Pressable>
-            ) : null}
-
-            {mapViewMode === 'pins' && unlocatedPins.length > 0 ? (
-              <Pressable
-                onPress={() => setShowUnlocated(!showUnlocated)}
-                style={[styles.mapOverlayBtn, styles.mapOverlayBtnWarn]}
-              >
-                <Text style={styles.mapOverlayBtnText}>
-                  📍 {unlocatedPins.length} sem coord.
-                </Text>
-              </Pressable>
-            ) : null}
+            />
           </View>
 
           {/* Interactive Origin Picker Prompt when GPS is unavailable or manual origin is requested */}
@@ -3833,11 +3819,11 @@ export default function TerritoryMapScreen() {
           importPipeline.dismiss();
         }}
       />
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#12151C',

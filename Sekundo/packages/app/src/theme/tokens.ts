@@ -9,6 +9,25 @@
 
 export type SekundoThemeMode = 'light' | 'dark' | 'field';
 
+export type SekundoTone = 'neutral' | 'accent' | 'emerald' | 'amber' | 'violet' | 'danger';
+
+export const SEKUNDO_SPACING = {
+  xs: 4,
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 24,
+  xxl: 32,
+} as const;
+
+export const SEKUNDO_RADIUS = {
+  sm: 6,
+  md: 8,
+  lg: 12,
+  xl: 16,
+  pill: 999,
+} as const;
+
 export interface SekundoThemeTokens {
   mode: SekundoThemeMode;
   isDark: boolean;
@@ -19,6 +38,11 @@ export interface SekundoThemeTokens {
     surface: string;
     surfaceHover: string;
     surfaceMuted: string;
+    inputBg: string;
+    inputBorder: string;
+    focusRing: string;
+    rowHover: string;
+    rowSelected: string;
     border: string;
     borderStrong: string;
     inkPrimary: string;
@@ -38,6 +62,11 @@ export interface SekundoThemeTokens {
     kbdBg: string;
     kbdBorder: string;
     overlay: string;
+    // CVD-safe cartographic semantics (Blue / Emerald / Amber / Slate)
+    mapPrimary: string;
+    mapDone: string;
+    mapPending: string;
+    mapAlert: string;
   };
 }
 
@@ -52,6 +81,11 @@ export const SEKUNDO_THEMES: Record<SekundoThemeMode, SekundoThemeTokens> = {
       surface: '#FFFFFF',
       surfaceHover: '#F1F5FA',
       surfaceMuted: '#EEF2F6',
+      inputBg: '#FFFFFF',
+      inputBorder: '#CBD5E1',
+      focusRing: 'rgba(29, 78, 216, 0.28)',
+      rowHover: '#F8FAFC',
+      rowSelected: '#EFF6FF',
       border: '#DCE3EC',
       borderStrong: '#B8C4D4',
       inkPrimary: '#0F172A',
@@ -71,6 +105,10 @@ export const SEKUNDO_THEMES: Record<SekundoThemeMode, SekundoThemeTokens> = {
       kbdBg: '#F1F5F9',
       kbdBorder: '#CBD5E1',
       overlay: 'rgba(15, 23, 42, 0.45)',
+      mapPrimary: '#1D4ED8',
+      mapDone: '#059669',
+      mapPending: '#D97706',
+      mapAlert: '#475569',
     },
   },
   dark: {
@@ -83,6 +121,11 @@ export const SEKUNDO_THEMES: Record<SekundoThemeMode, SekundoThemeTokens> = {
       surface: '#161C26',
       surfaceHover: '#1D2533',
       surfaceMuted: '#121821',
+      inputBg: '#0F141D',
+      inputBorder: '#2D3A4E',
+      focusRing: 'rgba(59, 130, 246, 0.35)',
+      rowHover: '#1A2230',
+      rowSelected: 'rgba(59, 130, 246, 0.14)',
       border: '#263040',
       borderStrong: '#3B485E',
       inkPrimary: '#F1F5F9',
@@ -102,6 +145,10 @@ export const SEKUNDO_THEMES: Record<SekundoThemeMode, SekundoThemeTokens> = {
       kbdBg: '#1E2736',
       kbdBorder: '#334155',
       overlay: 'rgba(2, 6, 23, 0.72)',
+      mapPrimary: '#3B82F6',
+      mapDone: '#10B981',
+      mapPending: '#F59E0B',
+      mapAlert: '#94A3B8',
     },
   },
   field: {
@@ -114,6 +161,11 @@ export const SEKUNDO_THEMES: Record<SekundoThemeMode, SekundoThemeTokens> = {
       surface: '#FFFFFF',
       surfaceHover: '#E2E8F0',
       surfaceMuted: '#F8FAFC',
+      inputBg: '#FFFFFF',
+      inputBorder: '#0F172A',
+      focusRing: 'rgba(30, 58, 138, 0.40)',
+      rowHover: '#F1F5F9',
+      rowSelected: '#DBEAFE',
       border: '#0F172A',
       borderStrong: '#020617',
       inkPrimary: '#020617',
@@ -133,6 +185,31 @@ export const SEKUNDO_THEMES: Record<SekundoThemeMode, SekundoThemeTokens> = {
       kbdBg: '#E2E8F0',
       kbdBorder: '#0F172A',
       overlay: 'rgba(2, 6, 23, 0.60)',
+      mapPrimary: '#1E3A8A',
+      mapDone: '#065F46',
+      mapPending: '#B45309',
+      mapAlert: '#0F172A',
     },
   },
 };
+
+export function getToneColors(
+  theme: SekundoThemeTokens,
+  tone: SekundoTone
+): { fg: string; bg: string; border: string } {
+  const c = theme.colors;
+  switch (tone) {
+    case 'accent':
+      return { fg: c.accent, bg: c.accentSoft, border: c.accent };
+    case 'emerald':
+      return { fg: c.emerald, bg: c.emeraldSoft, border: c.emerald };
+    case 'amber':
+      return { fg: c.amber, bg: c.amberSoft, border: c.amber };
+    case 'violet':
+      return { fg: c.violet, bg: c.violetSoft, border: c.violet };
+    case 'danger':
+      return { fg: c.danger, bg: c.dangerSoft, border: c.danger };
+    default:
+      return { fg: c.inkSecondary, bg: c.surfaceMuted, border: c.border };
+  }
+}

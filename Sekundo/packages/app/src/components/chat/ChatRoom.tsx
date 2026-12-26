@@ -9,6 +9,7 @@
 import React, { useState, useRef } from 'react';
 import { StyleSheet, Text, View, TextInput, Pressable, ScrollView } from 'react-native';
 import type { ChatMessage } from '@sekundo/core';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 interface ChatRoomProps {
   messages: ChatMessage[];
@@ -17,6 +18,7 @@ interface ChatRoomProps {
 }
 
 export function ChatRoom({ messages, onSendMessage, currentUser }: ChatRoomProps) {
+  const styles = useThemedStyles(rawStyles);
   const [inputText, setInputText] = useState('');
   const scrollRef = useRef<ScrollView | null>(null);
 
@@ -89,7 +91,7 @@ export function ChatRoom({ messages, onSendMessage, currentUser }: ChatRoomProps
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: {
     flex: 1,
     height: '100%',

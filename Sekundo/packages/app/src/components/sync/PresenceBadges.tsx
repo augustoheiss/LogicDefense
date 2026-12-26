@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Platform,
 } from 'react-native';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 export interface PresenceBadgesProps {
   nodeId: string;
@@ -21,6 +22,7 @@ export function PresenceBadges({
   onExportDelta,
   onImportDelta,
 }: PresenceBadgesProps) {
+  const styles = useThemedStyles(rawStyles);
   const [expanded, setExpanded] = useState(false);
   const [deltaText, setDeltaText] = useState('');
   const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
@@ -96,7 +98,7 @@ export function PresenceBadges({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   wrapper: { position: 'relative' },
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   nodePill: {

@@ -33,6 +33,7 @@ import {
   type ShareScopeKind,
   type CapabilityLinkArtifacts,
 } from '@sekundo/core';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 import { API, getHeaders } from '../../config/api';
 import { shareLocationPayload } from '../../storage/omniStorageBridge';
 import { SearchableVerticalFilter } from '../ui/SearchableVerticalFilter';
@@ -109,6 +110,7 @@ export function QuickShareSheet({
   initialSelectedKeys = [],
   initialTitle,
 }: QuickShareSheetProps) {
+  const styles = useThemedStyles(rawStyles);
   const router = useRouter();
 
   const territorySummaries = useMemo(
@@ -640,7 +642,7 @@ export function QuickShareSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(2, 6, 23, 0.78)',

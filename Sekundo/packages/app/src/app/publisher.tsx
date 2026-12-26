@@ -77,6 +77,15 @@ import {
 } from '../storage/omniStorageBridge';
 import { useLiveGpsLocation, openExternalGoogleMaps } from '../hooks/useLiveGpsLocation';
 import { SearchableVerticalFilter } from '../components/ui/SearchableVerticalFilter';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { useSekundoTheme } from '../theme/ThemeContext';
+import {
+  SekundoAppShell,
+  SekundoBadge,
+  SekundoButton,
+  SekundoOverflowMenu,
+  SekundoSegmentedTabs,
+} from '../components/ui/kit';
 
 function extractNumericHouseNumber(numStr?: string): number | null {
   if (!numStr) return null;
@@ -112,6 +121,9 @@ function sortUnitsByWalkingMode(
 
 export default function PublisherModeScreen() {
   const router = useRouter();
+  const styles = useThemedStyles(rawStyles);
+  const { theme, mode: themeMode, setMode: setThemeMode } = useSekundoTheme();
+  const c = theme.colors;
   const { id, territory } = useLocalSearchParams();
   const rawEventId = typeof id === 'string' ? id : '';
   const initialTerritory = typeof territory === 'string' ? territory : '';
@@ -631,215 +643,115 @@ export default function PublisherModeScreen() {
 
   if (loading && flatRegistry.length === 0) {
     return (
-      <View style={[styles.loadingContainer, daylightMode && styles.containerDaylight]}>
-        <ActivityIndicator size="large" color="#FFB800" />
-      </View>
+      <SekundoAppShell activeRoute="publisher" title="Operador de Campo" hideMobileBottomNav>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={c.accent} />
+        </View>
+      </SekundoAppShell>
     );
   }
 
   return (
-    <SafeAreaView style={[styles.container, daylightMode && styles.containerDaylight]}>
-      {/* Compact Field Header */}
-      <View style={[styles.header, daylightMode && styles.headerDaylight]}>
-        <View style={styles.topRow}>
-          <Pressable
-            onPress={() => router.replace(`/territory-checklist?id=${eventId}&territory=${encodeURIComponent(effectiveTerritory)}`)}
-            style={[styles.backBtn, daylightMode && styles.btnDaylight]}
-          >
-            <Text style={[styles.backBtnText, daylightMode && styles.textDaylight]}>← Prancheta</Text>
-          </Pressable>
-
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', flexShrink: 1, maxWidth: '100%' }}>
-            <Pressable
-              onPress={toggleWalkMode}
-              style={[styles.backBtn, daylightMode && styles.btnDaylight]}
-              accessibilityLabel="Alternar ordem de caminhada na rua"
-            >
-              <Text style={[styles.backBtnText, daylightMode && styles.textDaylight]}>
-                {walkMode === 'sidewalk' ? '🚶 Calçada (Ímpar/Par)' : '🔢 Sequencial'}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={toggleDaylightMode}
-              style={[styles.backBtn, daylightMode && styles.btnDaylightActive]}
-              accessibilityLabel="Alternar modo alto contraste solar"
-            >
-              <Text style={[styles.backBtnText, daylightMode && styles.textDaylight]}>
-                {daylightMode ? '🌙 Escuro' : '☀️ Modo Sol'}
-              </Text>
-            </Pressable>
-
-            <View style={[styles.modeSwitch, daylightMode && styles.modeSwitchDaylight]}>
-              <Pressable
-                testID="publisher-view-cards-btn"
-                onPress={() => setViewMode('cards')}
-                style={[styles.modeBtn, viewMode === 'cards' && styles.modeBtnActive]}
-              >
-                <Text style={[styles.modeBtnText, viewMode === 'cards' && styles.modeBtnTextActive]}>
-                  📋 Quadras ({territoryQuadras.length})
-                </Text>
-              </Pressable>
-              <Pressable
-                testID="publisher-view-map-btn"
-                onPress={() => {
-                  setViewMode('map');
-                  setFitRequest((n) => n + 1);
-                }}
-                style={[styles.modeBtn, viewMode === 'map' && styles.modeBtnActive]}
-              >
-                <Text style={[styles.modeBtnText, viewMode === 'map' && styles.modeBtnTextActive]}>
-                  🗺️ Mapa
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-
-        {/* Territory Selector (Combobox Vertical Pesquisável + New Action) */}
-        <View style={{ paddingHorizontal: 14, paddingVertical: 8, gap: 8 }}>
-          <SearchableVerticalFilter
-            label="Território Ativo"
-            testID="publisher-territory-filter"
-            placeholder="🔍 Digite o nº ou bairro do território, ou clique p/ abrir todos..."
-            selectedId={effectiveTerritory}
-            allowClear={false}
-            onSelect={(id) => {
-              setActiveTerritory(id);
-              setFitRequest((n) => n + 1);
+    <SekundoAppShell
+      activeRoute="publisher"
+      hideMobileBottomNav
+      title={`Território ${effectiveTerritory}${effectiveTerritoryName ? ` — ${effectiveTerritoryName}` : ''}`}
+      subtitle={`${stats.worked}/${stats.total} casas concluídas (${stats.percent}%) · Modo Campo`}
+      eventId={eventId}
+      toastMessage={actionToast}
+      headerRight={
+        <>
+          <SekundoSegmentedTabs
+            value={viewMode}
+            onChange={(next) => {
+              setViewMode(next);
+              if (next === 'map') setFitRequest((n) => n + 1);
             }}
-            options={territoryList.map((tNum) => {
-              const tName = resolveTerritoryNameFromNodes(flatRegistry, tNum);
-              return {
-                id: tNum,
-                label: `Território ${tNum}${tName ? ` • ${tName}` : ''}`,
-                keywords: [tNum, tName || ''],
-              };
-            })}
-          />
-          <Pressable
-            testID="publisher-add-territory-chip"
-            onPress={() => openTerritoryManager('new_territory')}
-            style={[
-              styles.territoryChip,
-              {
-                alignSelf: 'flex-start',
-                minHeight: 44,
-                justifyContent: 'center',
-                backgroundColor: 'rgba(16, 185, 129, 0.14)',
-                borderColor: 'rgba(16, 185, 129, 0.45)',
-              },
+            options={[
+              { id: 'cards', label: 'Quadras', icon: 'checklist', count: territoryQuadras.length },
+              { id: 'map', label: 'Mapa', icon: 'map' },
             ]}
-          >
-            <Text style={[styles.territoryChipText, { color: '#34D399' }]}>
-              ➕ Novo Território
-            </Text>
-          </Pressable>
-        </View>
-
-        {/* Big Progress & Assignment Banner */}
-        <View style={styles.progressBanner}>
-          <View style={styles.progressTextRow}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', flexShrink: 1, maxWidth: '100%' }}>
-              <Text style={[styles.territoryTitle, daylightMode && styles.textDaylight]}>
-                📱 Território {effectiveTerritory}{effectiveTerritoryName ? ` — ${effectiveTerritoryName}` : ''}
-              </Text>
-              <Pressable
-                testID="publisher-edit-territory-btn"
-                onPress={() => openTerritoryManager('edit')}
-                style={[
-                  styles.gmapsHeaderChip,
-                  {
-                    backgroundColor: 'rgba(255, 184, 0, 0.16)',
-                    borderColor: 'rgba(255, 184, 0, 0.45)',
-                  },
-                ]}
-              >
-                <Text style={[styles.gmapsHeaderChipText, { color: '#FFB800' }]}>
-                  ✏️ Nome / Nº
-                </Text>
-              </Pressable>
-              <Pressable
-                testID="publisher-add-address-btn"
-                onPress={() =>
+          />
+          <SekundoOverflowMenu
+            triggerLabel="Ações"
+            triggerIcon="moreHorizontal"
+            menuTitle={`Território ${effectiveTerritory}`}
+            actions={[
+              {
+                id: 'walk-mode',
+                label: walkMode === 'sidewalk' ? 'Ordem: Calçada (Ímpar/Par)' : 'Ordem: Sequencial',
+                description: 'Alterna sequência de leitura das casas na rua',
+                icon: 'compass',
+                section: 'Campo',
+                onPress: toggleWalkMode,
+              },
+              {
+                id: 'theme-field',
+                label: themeMode === 'field' ? 'Desativar Alto Contraste Solar' : 'Ativar Tema Campo (Sol Forte)',
+                icon: 'sun',
+                section: 'Campo',
+                onPress: () => {
+                  setThemeMode(themeMode === 'field' ? 'dark' : 'field');
+                  toggleDaylightMode();
+                },
+              },
+              {
+                id: 'assign',
+                label: assignmentInfo.workerName
+                  ? `Operador: ${assignmentInfo.workerName}`
+                  : 'Designar Operador Responsável',
+                icon: 'users',
+                section: 'Gestão do território',
+                onPress: () => {
+                  setAssigneeDraft(assignmentInfo.workerName);
+                  setEditingAssignee(!editingAssignee);
+                },
+              },
+              {
+                id: 'edit-terr',
+                label: 'Editar Nome / Número',
+                icon: 'edit',
+                section: 'Gestão do território',
+                onPress: () => openTerritoryManager('edit'),
+              },
+              {
+                id: 'add-addr',
+                label: 'Adicionar Endereço',
+                icon: 'plus',
+                section: 'Gestão do território',
+                onPress: () =>
                   openTerritoryManager(
                     'new_address',
                     territoryQuadras[0]?.key,
                     territoryQuadras[0]?.label
-                  )
-                }
-                style={[
-                  styles.gmapsHeaderChip,
-                  {
-                    backgroundColor: 'rgba(16, 185, 129, 0.14)',
-                    borderColor: 'rgba(16, 185, 129, 0.45)',
-                  },
-                ]}
-              >
-                <Text style={[styles.gmapsHeaderChipText, { color: '#34D399' }]}>
-                  🏠 + Endereço
-                </Text>
-              </Pressable>
-              <Pressable
-                testID="publisher-transfer-territory-btn"
-                onPress={() =>
+                  ),
+              },
+              {
+                id: 'new-terr',
+                label: 'Criar Novo Território',
+                icon: 'plus',
+                section: 'Gestão do território',
+                onPress: () => openTerritoryManager('new_territory'),
+              },
+              {
+                id: 'transfer',
+                label: 'Transferir Endereços',
+                icon: 'swap',
+                section: 'Gestão do território',
+                onPress: () =>
                   openTerritoryManager(
                     'transfer_addresses',
                     territoryQuadras[0]?.key,
                     territoryQuadras[0]?.label
-                  )
-                }
-                style={[
-                  styles.gmapsHeaderChip,
-                  {
-                    backgroundColor: 'rgba(192, 132, 252, 0.16)',
-                    borderColor: 'rgba(192, 132, 252, 0.45)',
-                  },
-                ]}
-              >
-                <Text style={[styles.gmapsHeaderChipText, { color: '#C084FC' }]}>
-                  🔀 Transferir
-                </Text>
-              </Pressable>
-              <Pressable
-                testID="publisher-share-territory-btn"
-                onPress={handleQuickShareTerritory}
-                style={[
-                  styles.gmapsHeaderChip,
-                  {
-                    backgroundColor: 'rgba(16, 185, 129, 0.22)',
-                    borderColor: '#10B981',
-                  },
-                ]}
-              >
-                <Text style={[styles.gmapsHeaderChipText, { color: '#34D399' }]}>
-                  📲 Compartilhar
-                </Text>
-              </Pressable>
-              <Pressable
-                testID="publisher-export-csv-btn"
-                onPress={handleExportUpdatedCsv}
-                style={styles.gmapsHeaderChip}
-              >
-                <Text style={styles.gmapsHeaderChipText}>📤 Exportar CSV</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  setAssigneeDraft(assignmentInfo.workerName);
-                  setEditingAssignee(!editingAssignee);
-                }}
-                style={[styles.assigneeBadge, assignmentInfo.isOverdue && styles.assigneeBadgeOverdue]}
-              >
-                <Text style={styles.assigneeBadgeText}>
-                  {assignmentInfo.workerName
-                    ? `👤 ${assignmentInfo.workerName}${assignmentInfo.assignedAt ? ` (${assignmentInfo.assignedAt})` : ''}${assignmentInfo.isOverdue ? ` ⚠️ ${assignmentInfo.daysAssigned}d` : ''}`
-                    : '👤 + Designar operador'}
-                </Text>
-              </Pressable>
-              {territoryQuadras[0] ? (
-                <Pressable
-                  testID="publisher-territory-gmaps-btn"
-                  onPress={() =>
+                  ),
+              },
+              {
+                id: 'gmaps',
+                label: 'Abrir no Google Maps',
+                icon: 'compass',
+                section: 'Exportação & Navegação',
+                onPress: () => {
+                  if (territoryQuadras[0]) {
                     openExternalGoogleMaps({
                       lat: territoryQuadras[0].centerLat,
                       lng: territoryQuadras[0].centerLng,
@@ -849,61 +761,95 @@ export default function PublisherModeScreen() {
                       originLat: userLocation?.lat,
                       originLng: userLocation?.lng,
                       mode: 'directions',
-                    })
+                    });
                   }
-                  style={styles.gmapsHeaderChip}
-                >
-                  <Text style={styles.gmapsHeaderChipText}>🗺️ Abrir no Google Maps</Text>
-                </Pressable>
-              ) : null}
-            </View>
-            <Text style={[styles.progressCount, daylightMode && { color: '#047857' }]}>
-              {stats.worked}/{stats.total} casas ({stats.percent}%)
-            </Text>
-          </View>
-
-          {actionToast ? (
-            <View
-              style={{
-                backgroundColor: 'rgba(16, 185, 129, 0.16)',
-                borderColor: 'rgba(16, 185, 129, 0.45)',
-                borderWidth: 1,
-                borderRadius: 8,
-                paddingVertical: 6,
-                paddingHorizontal: 10,
-                marginTop: 6,
+                },
+              },
+              {
+                id: 'export-csv',
+                label: 'Exportar CSV Atualizado',
+                icon: 'download',
+                section: 'Exportação & Navegação',
+                onPress: handleExportUpdatedCsv,
+              },
+              {
+                id: 'back-checklist',
+                label: 'Abrir Prancheta Completa',
+                icon: 'checklist',
+                section: 'Exportação & Navegação',
+                onPress: () =>
+                  router.replace(
+                    `/territory-checklist?id=${eventId}&territory=${encodeURIComponent(effectiveTerritory)}`
+                  ),
+              },
+            ]}
+          />
+        </>
+      }
+    >
+      {/* Compact Field Selector & Progress Strip */}
+      <View style={styles.header}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <View style={{ flex: 1, minWidth: 220 }}>
+            <SearchableVerticalFilter
+              label="Território Ativo"
+              testID="publisher-territory-filter"
+              placeholder="Digite nº ou bairro do território..."
+              selectedId={effectiveTerritory}
+              allowClear={false}
+              onSelect={(id) => {
+                setActiveTerritory(id);
+                setFitRequest((n) => n + 1);
               }}
-            >
-              <Text style={{ color: '#34D399', fontSize: 12, fontWeight: '700' }}>
-                {actionToast}
-              </Text>
-            </View>
-          ) : null}
-
-          {editingAssignee ? (
-            <View style={styles.assigneeEditRow}>
-              <TextInput
-                value={assigneeDraft}
-                onChangeText={setAssigneeDraft}
-                placeholder="Nome do operador responsável..."
-                placeholderTextColor="#64748B"
-                style={[styles.assigneeInput, daylightMode && styles.assigneeInputDaylight]}
-              />
-              <Pressable onPress={handleSaveAssignee} style={styles.assigneeSaveBtn}>
-                <Text style={styles.assigneeSaveText}>Salvar</Text>
-              </Pressable>
-            </View>
-          ) : null}
-
-          <View style={[styles.track, daylightMode && { backgroundColor: '#CBD5E1' }]}>
-            <View
-              style={[
-                styles.fill,
-                stats.percent === 100 && styles.fillDone,
-                { width: `${stats.percent}%` },
-              ]}
+              options={territoryList.map((tNum) => {
+                const tName = resolveTerritoryNameFromNodes(flatRegistry, tNum);
+                return {
+                  id: tNum,
+                  label: `Território ${tNum}${tName ? ` · ${tName}` : ''}`,
+                  keywords: [tNum, tName || ''],
+                };
+              })}
             />
           </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {assignmentInfo.workerName ? (
+              <SekundoBadge
+                label={`${assignmentInfo.workerName}${assignmentInfo.isOverdue ? ` (${assignmentInfo.daysAssigned}d)` : ''}`}
+                tone={assignmentInfo.isOverdue ? 'danger' : 'accent'}
+                icon="users"
+              />
+            ) : null}
+            <SekundoBadge
+              label={`${stats.worked}/${stats.total} (${stats.percent}%)`}
+              tone={stats.percent === 100 ? 'emerald' : 'accent'}
+              icon="check"
+            />
+          </View>
+        </View>
+
+        {editingAssignee ? (
+          <View style={styles.assigneeEditRow}>
+            <TextInput
+              value={assigneeDraft}
+              onChangeText={setAssigneeDraft}
+              placeholder="Nome do operador responsável..."
+              placeholderTextColor={c.inkMuted}
+              style={styles.assigneeInput}
+            />
+            <SekundoButton size="sm" variant="primary" label="Salvar" onPress={handleSaveAssignee} />
+          </View>
+        ) : null}
+
+        <View style={[styles.track, { backgroundColor: c.surfaceMuted }]}>
+          <View
+            style={[
+              styles.fill,
+              {
+                width: `${stats.percent}%`,
+                backgroundColor: stats.percent === 100 ? c.emerald : c.accent,
+              },
+            ]}
+          />
         </View>
       </View>
 
@@ -1484,34 +1430,42 @@ export default function PublisherModeScreen() {
         </ScrollView>
       )}
 
-      {/* Sticky Bottom Action Bar: Share / Export CSV / Delta Sync */}
-      <View style={[styles.bottomBar, daylightMode && styles.headerDaylight, { flexDirection: 'row', gap: 8, flexWrap: 'wrap' }]}>
-        <Pressable
-          testID="publisher-bottom-share-btn"
-          onPress={handleQuickShareTerritory}
-          style={[
-            styles.returnBtn,
-            {
-              flex: 1,
-              minWidth: 160,
-              backgroundColor: 'rgba(16, 185, 129, 0.2)',
-              borderColor: '#10B981',
-            },
-          ]}
-        >
-          <Text style={[styles.returnBtnText, { color: '#34D399' }]}>
-            📲 Compartilhar Território (WhatsApp / Maps)
-          </Text>
-        </Pressable>
-        <Pressable
-          testID="publisher-bottom-delta-btn"
-          onPress={() => setShowDeltaModal(true)}
-          style={[styles.returnBtn, { flex: 1, minWidth: 180 }]}
-        >
-          <Text style={styles.returnBtnText}>
-            🔄 Sincronizar Progresso em Equipe (Delta)
-          </Text>
-        </Pressable>
+      {/* Clean Sticky Bottom Action Bar (Replaces neon yellow slab) */}
+      <View
+        style={[
+          styles.bottomBar,
+          {
+            backgroundColor: c.surface,
+            borderTopColor: c.border,
+            flexDirection: 'row',
+            gap: 10,
+            flexWrap: 'wrap',
+            justifyContent: 'flex-end',
+          },
+        ]}
+      >
+        <View style={{ flex: 1, minWidth: 160 }}>
+          <SekundoButton
+            testID="publisher-bottom-share-btn"
+            variant="secondary"
+            size="md"
+            icon="share"
+            label="Compartilhar Território"
+            style={{ width: '100%' }}
+            onPress={handleQuickShareTerritory}
+          />
+        </View>
+        <View style={{ flex: 1, minWidth: 180 }}>
+          <SekundoButton
+            testID="publisher-bottom-delta-btn"
+            variant="primary"
+            size="md"
+            icon="sync"
+            label="Sincronizar Progresso (Delta)"
+            style={{ width: '100%' }}
+            onPress={() => setShowDeltaModal(true)}
+          />
+        </View>
       </View>
 
       <AddressEditModal
@@ -1568,11 +1522,11 @@ export default function PublisherModeScreen() {
           await commitTerritoryNodes(updated);
         }}
       />
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: {
     flex: 1,
     width: '100%',
