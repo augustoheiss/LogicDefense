@@ -28,7 +28,7 @@ import {
   type AuthenticatedSessionPrincipal,
   type AdmissionVerificationResult,
   listOperationalGroups,
-  verifyParticipantAdmission,
+  verifyParticipantAdmissionAsync,
 } from '@sekundo/core';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 
@@ -72,11 +72,11 @@ export function IdentityAdmissionGateModal({
 
   if (!visible) return null;
 
-  const handleConfirmRegistration = () => {
+  const handleConfirmRegistration = async () => {
     setErrorMsg(null);
     setRejectionState(null);
 
-    const result = verifyParticipantAdmission(
+    const result = await verifyParticipantAdmissionAsync(
       {
         fullName,
         groupTag: selectedGroup,

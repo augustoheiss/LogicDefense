@@ -1579,7 +1579,7 @@ export default function TerritoryMapScreen() {
     return [
       {
         id: 'mode',
-        icon: mapViewMode === 'quadras' ? '🔷' : '📍',
+        iconName: mapViewMode === 'quadras' ? 'grid' : 'mapPin',
         label:
           mapViewMode === 'quadras'
             ? `Modo Cartográfico: Quadras (${allQuadras.length})`
@@ -1678,7 +1678,7 @@ export default function TerritoryMapScreen() {
       },
       {
         id: 'symbology',
-        icon: '🎯',
+        iconName: 'sliders',
         label: 'Simbologia & Hierarquia de Ícones',
         shortcut: 'S',
         accentColor: '#A855F7',
@@ -1793,7 +1793,7 @@ export default function TerritoryMapScreen() {
       },
       {
         id: 'filter',
-        icon: '🔍',
+        iconName: 'search',
         label: 'Filtro Tático, Território & Busca',
         shortcut: 'F',
         accentColor: '#FFB800',
@@ -1886,7 +1886,7 @@ export default function TerritoryMapScreen() {
       },
       {
         id: 'fit',
-        icon: '⌖',
+        iconName: 'gps',
         label: 'Enquadrar Camadas no Mapa (Zoom Fit)',
         shortcut: 'Z',
         accentColor: '#38BDF8',
@@ -1899,7 +1899,7 @@ export default function TerritoryMapScreen() {
       },
       {
         id: 'layers',
-        icon: '🛣️',
+        iconName: 'layers',
         label: 'Camadas Auxiliares & Mapa Offline',
         shortcut: 'L',
         accentColor: '#10B981',
@@ -2045,7 +2045,7 @@ export default function TerritoryMapScreen() {
       },
       {
         id: 'manage',
-        icon: '🗂️',
+        iconName: 'folder',
         label: 'Gerenciar Territórios, Endereços, Importar & Exportar Multi-Formato',
         shortcut: 'E',
         accentColor: '#10B981',
@@ -2134,7 +2134,7 @@ export default function TerritoryMapScreen() {
       },
       {
         id: 'recency',
-        icon: '📊',
+        iconName: 'clock',
         label: 'Painel de Recência e Prioridade',
         shortcut: 'R',
         accentColor: '#FFB800',
@@ -2147,7 +2147,7 @@ export default function TerritoryMapScreen() {
       },
       {
         id: 'sync',
-        icon: '🔄',
+        iconName: 'sync',
         label: 'Sincronizar Progresso em Equipe (Delta Sync)',
         shortcut: 'D',
         accentColor: '#3B82F6',
@@ -2183,7 +2183,7 @@ export default function TerritoryMapScreen() {
       },
       {
         id: 'operator',
-        icon: '📱',
+        iconName: 'compass',
         label: 'Modo Operador de Campo (Visão de Rua)',
         shortcut: 'O',
         accentColor: '#10B981',
@@ -2202,7 +2202,7 @@ export default function TerritoryMapScreen() {
       },
       {
         id: 'checklist',
-        icon: '📋',
+        iconName: 'checklist',
         label: 'Modo Checklist Linear de Territórios',
         shortcut: 'C',
         accentColor: '#38BDF8',

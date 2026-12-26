@@ -35,7 +35,7 @@ import { StudioInspectorPanel, collectAllPrimitives } from '../components/studio
 import { StudioTopToolbar } from '../components/studio/StudioTopToolbar';
 import { QuickFillForm } from '../components/forms/QuickFillForm';
 import { useThemedStyles } from '../theme/useThemedStyles';
-import { SekundoAppShell } from '../components/ui/kit';
+import { SekundoAppShell, SekundoButton } from '../components/ui/kit';
 
 export default function StudioScreen() {
   const router = useRouter();
@@ -124,8 +124,19 @@ export default function StudioScreen() {
     initialPreset:
       params.preset === 'territorios-multiciclo'
         ? 'territorios-multiciclo'
-        : 'fichas-4up',
+        : params.preset === 'fichas-4up'
+        ? 'fichas-4up'
+        : params.preset === 'saved-board'
+        ? 'saved-board'
+        : 'quadro-designacoes',
+    explicitPreset: Boolean(params.preset && params.preset !== 'saved-board'),
   });
+
+  // Automatically pick Inspector when document has 0 fields so right panel is never blank
+  const fieldsCount = doc.sdoc?.fields?.length || 0;
+  useEffect(() => {
+    setRightSidebarTab(fieldsCount > 0 ? 'fill' : 'inspector');
+  }, [fieldsCount > 0]);
 
   const pages = doc.displayList?.pages || [];
   const activePage = pages[Math.min(doc.currentPageIndex, Math.max(0, pages.length - 1))] || null;
@@ -167,10 +178,13 @@ export default function StudioScreen() {
   };
 
   const handleSelectPreset = (
-    preset: 'fichas-4up' | 'territorios-multiciclo' | 'auto' | string
+    preset: 'quadro-designacoes' | 'fichas-4up' | 'territorios-multiciclo' | 'auto' | string
   ) => {
-    if (preset === 'fichas-4up' || preset.endsWith('-4up')) setDataSourceMode('reuniao');
-    else if (preset !== 'auto') setDataSourceMode('territorios');
+    if (preset === 'quadro-designacoes' || preset === 'fichas-4up' || preset.endsWith('-4up')) {
+      setDataSourceMode('reuniao');
+    } else if (preset !== 'auto') {
+      setDataSourceMode('territorios');
+    }
     doc.loadBuiltinPreset(preset);
   };
 
@@ -255,8 +269,17 @@ export default function StudioScreen() {
       activeRoute="studio"
       variant="canvas"
       title="Estúdio Documental YAML ⇄ PDF"
-      subtitle="Composição vetorial em milímetros, AcroForms e exportação offline"
+      subtitle="Composição vetorial em milímetros, Quadro Único A4, AcroForms e exportação offline"
       eventId={eventId}
+      headerRight={
+        <SekundoButton
+          size="sm"
+          variant="secondary"
+          icon="printer"
+          label="Quadro & Formulários"
+          onPress={() => router.push(`/pdf-forms?id=${eventId}` as any)}
+        />
+      }
     >
       <StudioTopToolbar
         onBack={() => (router.canGoBack() ? router.back() : router.push('/'))}
