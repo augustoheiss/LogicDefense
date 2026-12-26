@@ -45,18 +45,25 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+const ALLOWED_TILE_HOSTS = new Set([
+  'tile.openstreetmap.org',
+  'a.tile.openstreetmap.org',
+  'b.tile.openstreetmap.org',
+  'c.tile.openstreetmap.org',
+  'a.tile.openstreetmap.fr',
+  'b.tile.openstreetmap.fr',
+  'c.tile.openstreetmap.fr',
+  'tile.openstreetmap.de',
+]);
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
 
-  // Cache-first for OSM & fallback street tiles (only cache HTTP 200 ok responses)
-  if (
-    url.hostname.endsWith('tile.openstreetmap.org') ||
-    url.hostname.endsWith('tile.openstreetmap.fr') ||
-    url.hostname.endsWith('tile.openstreetmap.de')
-  ) {
+  // Cache-first for OSM & fallback street tiles (strict exact-host allowlist; only cache HTTP 200 ok)
+  if (url.protocol === 'https:' && ALLOWED_TILE_HOSTS.has(url.hostname)) {
     event.respondWith(
       caches.open(TILE_CACHE).then(async (cache) => {
         const cached = await cache.match(req);
