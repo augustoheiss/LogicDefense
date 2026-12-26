@@ -28,12 +28,12 @@ import {
   extractDriveFileIdFromInput,
   saveDriveSpaceBinding,
   type DrivePullResult,
+  type DriveSpaceBinding,
 } from '../sync/googleDriveSheetsAdapter';
 import {
-  saveScheduleRegistry,
-  saveTerritoryRegistry,
-  savePrivilegeParticipants,
-} from '../storage/omniStorageBridge';
+  buildDriveEventId,
+  upsertDriveLinkedEventFromDecoded,
+} from '../sync/driveWorkspaceStore';
 import { useSekundoTheme } from '../theme/ThemeContext';
 import {
   SekundoAppShell,
@@ -116,29 +116,33 @@ export default function PrivateDriveViewerScreen() {
     try {
       setLoading(true);
       const { decoded, meta } = pullResult;
-      if (decoded.scheduleRegistry.length > 0) {
-        await saveScheduleRegistry(decoded.scheduleRegistry);
-      }
-      if (decoded.territoryRegistry.length > 0) {
-        await saveTerritoryRegistry(decoded.territoryRegistry);
-      }
-      if (decoded.participants.length > 0 && pullResult.effectiveRole === 'admin') {
-        await savePrivilegeParticipants(decoded.participants);
-      }
-      saveDriveSpaceBinding({
-        spaceId: (decoded.spaceId || (params.space as SekundoSpaceId) || 'unit_operations'),
+      const spaceId: SekundoSpaceId =
+        decoded.spaceId || (params.space as SekundoSpaceId) || 'unit_operations';
+      const binding: DriveSpaceBinding = {
+        spaceId,
         fileId: meta.fileId,
         title: meta.name,
         webViewLink: meta.webViewLink,
-        modules: decoded.modules.length > 0 ? decoded.modules : ['schedules', 'territories', 'territory_cycles'],
+        modules:
+          decoded.modules.length > 0
+            ? decoded.modules
+            : ['schedules', 'territories', 'territory_cycles'],
         lastRevisionId: meta.headRevisionId,
         lastSyncedAtIso: new Date().toISOString(),
         lastSyncedByEmail: session.email,
+      };
+      saveDriveSpaceBinding(binding);
+      await upsertDriveLinkedEventFromDecoded({
+        binding,
+        role: pullResult.effectiveRole,
+        scheduleRegistry: decoded.scheduleRegistry,
+        territoryRegistry: decoded.territoryRegistry,
+        participants: pullResult.effectiveRole === 'admin' ? decoded.participants : [],
       });
       setStatusMsg(
         pullResult.effectiveRole === 'admin'
-          ? 'Planilha carregada no seu Workspace local (Modo Admin). Você pode editar e sincronizar de volta!'
-          : 'Planilha carregada para consulta rápida offline (Modo Leitor).'
+          ? `Base "${meta.name}" importada separadamente no Sekundo (Modo Admin). Suas planilhas locais do PC continuam intactas!`
+          : `Base "${meta.name}" importada para consulta rápida (Modo Leitor).`
       );
     } catch (err: any) {
       setErrorMsg(err?.message || 'Falha ao salvar no workspace local.');
@@ -146,6 +150,13 @@ export default function PrivateDriveViewerScreen() {
       setLoading(false);
     }
   };
+
+  const importedDriveEventId = pullResult
+    ? buildDriveEventId(
+        pullResult.decoded.spaceId || (params.space as SekundoSpaceId) || 'unit_operations',
+        pullResult.meta.fileId
+      )
+    : '';
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -359,14 +370,24 @@ export default function PrivateDriveViewerScreen() {
                   variant="secondary"
                   icon="calendar"
                   label="Escalas"
-                  onPress={() => router.push('/schedule-hub' as any)}
+                  onPress={async () => {
+                    await handleLoadIntoWorkspace();
+                    router.push(
+                      `/schedule-hub${importedDriveEventId ? `?id=${encodeURIComponent(importedDriveEventId)}` : ''}` as any
+                    );
+                  }}
                 />
                 <SekundoButton
                   size="sm"
                   variant="secondary"
                   icon="map"
                   label="Mapa"
-                  onPress={() => router.push('/territory-map' as any)}
+                  onPress={async () => {
+                    await handleLoadIntoWorkspace();
+                    router.push(
+                      `/territory-map${importedDriveEventId ? `?id=${encodeURIComponent(importedDriveEventId)}` : ''}` as any
+                    );
+                  }}
                 />
                 <SekundoButton
                   size="sm"
@@ -380,8 +401,12 @@ export default function PrivateDriveViewerScreen() {
                     size="sm"
                     variant="secondary"
                     icon="share"
-                    label="Compartilhar"
-                    onPress={() => router.push('/share' as any)}
+                    label="Drive"
+                    onPress={() =>
+                      router.push(
+                        `/share${importedDriveEventId ? `?id=${encodeURIComponent(importedDriveEventId)}` : ''}` as any
+                      )
+                    }
                   />
                 )}
               </View>

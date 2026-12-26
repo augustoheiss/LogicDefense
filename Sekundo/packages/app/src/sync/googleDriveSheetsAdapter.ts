@@ -113,19 +113,23 @@ export function clearDriveSpaceBinding(spaceId: SekundoSpaceId): void {
   writeStorageJson(DRIVE_BINDINGS_STORAGE_KEY, all);
 }
 
-interface StoredBaseSnapshot {
+export interface StoredDriveBaseSnapshot {
   revisionId?: string;
   scheduleRegistry: FlatSkeletonEntry[];
   territoryRegistry: FlatSkeletonEntry[];
   participants: ParticipantProfile[];
 }
 
-function saveBaseSnapshot(fileId: string, snap: StoredBaseSnapshot): void {
+function saveBaseSnapshot(fileId: string, snap: StoredDriveBaseSnapshot): void {
   writeStorageJson(`${DRIVE_BASE_SNAPSHOT_PREFIX}${fileId}`, snap);
 }
 
-function loadBaseSnapshot(fileId: string): StoredBaseSnapshot | null {
-  return readStorageJson<StoredBaseSnapshot>(`${DRIVE_BASE_SNAPSHOT_PREFIX}${fileId}`);
+export function loadStoredDriveBaseSnapshot(fileId: string): StoredDriveBaseSnapshot | null {
+  return readStorageJson<StoredDriveBaseSnapshot>(`${DRIVE_BASE_SNAPSHOT_PREFIX}${fileId}`);
+}
+
+function loadBaseSnapshot(fileId: string): StoredDriveBaseSnapshot | null {
+  return loadStoredDriveBaseSnapshot(fileId);
 }
 
 /**

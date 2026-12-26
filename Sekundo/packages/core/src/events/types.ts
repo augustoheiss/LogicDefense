@@ -21,12 +21,35 @@ export type Frequency = 'once' | 'weekly' | 'monthly' | 'annual';
 // ---------------------------------------------------------------------------
 
 /**
+ * Explicit link between a Sekundo Event/Base and a PRIVATE Google Drive spreadsheet.
+ * Absent on local-only PC bases so local spreadsheets are never auto-shared or mixed with Drive.
+ */
+export interface EventDriveSyncLink {
+  /** Google Drive / Sheets file ID */
+  fileId: string;
+  /** Isolated workspace compartment */
+  spaceId: 'unit_operations' | 'admin_governance' | 'unit_finance';
+  /** Remote spreadsheet title */
+  title: string;
+  /** Direct Google Sheets URL */
+  webViewLink: string;
+  /** Modules included in this Drive spreadsheet */
+  modules: string[];
+  /** Signed-in user's effective role on this spreadsheet */
+  role?: 'admin' | 'reader';
+  /** Last synced Drive headRevisionId */
+  lastRevisionId?: string;
+  /** Last sync timestamp (ISO 8601) */
+  lastSyncedAtIso?: string;
+}
+
+/**
  * The configuration of a single event container.
  * An event can hold multiple skeletons simultaneously
  * (e.g., "Meio de Semana" + "Fim de Semana" + "Territórios").
  */
 export interface EventConfig {
-  /** Unique identifier (UUID v4). */
+  /** Unique identifier (UUID v4 or deterministic `drive_<space>_<fileId>`). */
   id: string;
 
   /** Human-readable event name. */
@@ -73,6 +96,12 @@ export interface EventConfig {
    * Dynamic schema columns + on-demand active mathematical laws.
    */
   transformerConfig?: TransformerConfig;
+
+  /**
+   * Explicit link to a PRIVATE Google Drive spreadsheet.
+   * Undefined on local-only PC bases (guarantees zero accidental sharing with Drive).
+   */
+  driveSync?: EventDriveSyncLink;
 }
 
 /**

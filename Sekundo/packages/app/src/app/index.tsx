@@ -36,9 +36,16 @@ import { deliverFile } from '../utils/deliverFile';
 import { PrivilegeMatrixModal } from '../components/PrivilegeMatrixModal';
 import {
   loadSavedPrivilegeParticipants,
-  savePrivilegeParticipants,
   exportFullSiteOmniCsvFromStorage,
 } from '../storage/omniStorageBridge';
+import {
+  hydrateMissingDriveEventsFromStoredSnapshots,
+  isDriveLinkedEvent,
+  getSpaceBadgeLabel,
+  syncDriveLinkedEvent,
+  resolveParticipantsForEvent,
+  saveParticipantsForEvent,
+} from '../sync/driveWorkspaceStore';
 import { useSekundoTheme } from '../theme/ThemeContext';
 import { SekundoIcon, type SekundoIconName } from '../components/ui/SekundoIcons';
 import type { SekundoThemeMode } from '../theme/tokens';
@@ -62,11 +69,13 @@ export default function Dashboard() {
   const { colors } = theme;
 
   const [isHydrated, setIsHydrated] = useState(false);
-  const { events, loading, deleteEventState } = useLocalEvent();
+  const { events, loading, deleteEventState, refreshEvents } = useLocalEvent();
   const [participants, setParticipants] = useState<ParticipantProfile[]>(
     DEFAULT_PRIVILEGE_MATRIX_PARTICIPANTS
   );
+  const [privilegeTargetEventId, setPrivilegeTargetEventId] = useState<string | undefined>(undefined);
   const [privilegeModalOpen, setPrivilegeModalOpen] = useState(false);
+  const [syncingEventId, setSyncingEventId] = useState<string | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -81,6 +90,11 @@ export default function Dashboard() {
       router.replace(`/view${q.toString() ? `?${q.toString()}` : ''}` as any);
       return;
     }
+    hydrateMissingDriveEventsFromStoredSnapshots()
+      .then((count) => {
+        if (count > 0) void refreshEvents();
+      })
+      .catch(() => undefined);
     loadSavedPrivilegeParticipants().then((loaded) => {
       if (loaded && loaded.length > 0) {
         setParticipants(loaded);
@@ -90,13 +104,35 @@ export default function Dashboard() {
 
   const showToast = (msg: string) => {
     setStatusToast(msg);
-    setTimeout(() => setStatusToast(null), 3500);
+    setTimeout(() => setStatusToast(null), 4000);
   };
 
   const handleSaveParticipants = async (next: ParticipantProfile[]) => {
     setParticipants(next);
-    await savePrivilegeParticipants(next);
-    showToast(`${next.length} perfis salvos na matriz de privilégios.`);
+    await saveParticipantsForEvent(privilegeTargetEventId, events, next);
+    showToast(
+      privilegeTargetEventId
+        ? `${next.length} perfis salvos na base do Google Drive. Clique em "Sincronizar" para gravar na planilha.`
+        : `${next.length} perfis salvos na matriz local (Só PC).`
+    );
+  };
+
+  const handleSyncDriveEventRow = async (ev: (typeof events)[number]) => {
+    if (!isDriveLinkedEvent(ev) || syncingEventId) return;
+    try {
+      setSyncingEventId(ev.config.id);
+      const isReader = ev.config.driveSync?.role === 'reader';
+      const res = await syncDriveLinkedEvent({
+        event: ev,
+        mode: isReader ? 'pull' : 'push',
+      });
+      await refreshEvents();
+      showToast(`✓ ${res.message}`);
+    } catch (err: any) {
+      showToast(`Erro ao sincronizar: ${err?.message || 'falha no Google Drive.'}`);
+    } finally {
+      setSyncingEventId(null);
+    }
   };
 
   const handleDownloadOmniCsvGeral = async () => {
@@ -122,15 +158,31 @@ export default function Dashboard() {
   const isDesktop = isHydrated && width >= 960;
   const isTablet = isHydrated && width >= 640 && width < 960;
 
+  const driveUnitEvent =
+    events.find((e) => e.config.driveSync?.spaceId === 'unit_operations') || null;
   const territoryEvents = events.filter((e) =>
     getActiveEngines(e.config).includes('territory_logistics')
   );
   const activeTerritoryEvent =
+    driveUnitEvent ||
     territoryEvents.find((e) => e.config.id !== 'seed-territorios-padrao') ||
     territoryEvents[0] ||
     events[0] ||
     null;
 
+  const activeScheduleEvent =
+    driveUnitEvent ||
+    events.find(
+      (e) =>
+        getActiveEngines(e.config).includes('roster_assignments') &&
+        e.config.driveSync?.spaceId !== 'admin_governance'
+    ) ||
+    events[0] ||
+    null;
+
+  const scheduleRoute = activeScheduleEvent
+    ? `/schedule-hub?id=${encodeURIComponent(activeScheduleEvent.config.id)}`
+    : '/schedule-hub';
   const territoryRoute = activeTerritoryEvent
     ? `/territory-checklist?id=${encodeURIComponent(activeTerritoryEvent.config.id)}`
     : '/territory-checklist';
@@ -144,7 +196,7 @@ export default function Dashboard() {
     { label: 'Finanças', shortLabel: 'Finanças', route: '/coin', icon: 'wallet' },
     { label: 'Territórios', shortLabel: 'Territórios', route: territoryRoute, icon: 'checklist' },
     { label: 'Mapa CAD 2D', shortLabel: 'Mapa', route: mapRoute, icon: 'map' },
-    { label: 'Escalas & Agenda', shortLabel: 'Escalas', route: '/schedule-hub', icon: 'calendar' },
+    { label: 'Escalas & Agenda', shortLabel: 'Escalas', route: scheduleRoute, icon: 'calendar' },
     { label: 'Estúdio PDF', shortLabel: 'Estúdio', route: '/studio', icon: 'studio' },
     { label: 'Google Drive', shortLabel: 'Drive', route: '/share', icon: 'share' },
     { label: 'Agent Hub (A2A)', shortLabel: 'Agentes', route: '/agent-hub', icon: 'bot' },
@@ -177,7 +229,7 @@ export default function Dashboard() {
       id: 'schedules',
       title: 'Programação & Escalas',
       description: 'Matriz de 26 privilégios com rotação justa, anti-conflito, trocas auditadas e saída para WhatsApp e calendário ICS.',
-      route: '/schedule-hub',
+      route: scheduleRoute,
       secondaryLabel: 'Privilégios',
       icon: 'calendar',
       accentTone: 'accent',
@@ -569,10 +621,10 @@ export default function Dashboard() {
               })}
             </View>
 
-            {/* Local Events & Workspaces List (Google Drive / Linear row aesthetics) */}
+            {/* Local & Google Drive Events List (strictly badged: Drive vs Local Só PC) */}
             <View style={[styles.sectionHeader, { marginTop: 8 }]}>
               <Text style={[styles.sectionTitle, { color: colors.inkPrimary }]}>
-                Bases & Eventos Locais ({events.length})
+                Bases &amp; Planilhas ({events.length}) — Drive Privado vs. Local (Só PC)
               </Text>
               <Pressable
                 onPress={() => router.push('/share' as any)}
@@ -616,6 +668,18 @@ export default function Dashboard() {
               ) : (
                 events.map((ev, idx) => {
                   const engines = getActiveEngines(ev.config);
+                  const isDrive = isDriveLinkedEvent(ev);
+                  const driveSync = ev.config.driveSync;
+                  const isAdminsSpace = driveSync?.spaceId === 'admin_governance';
+                  const hasSchedule =
+                    !isAdminsSpace &&
+                    (engines.includes('roster_assignments') ||
+                      Boolean(driveSync?.modules?.includes('schedules')));
+                  const hasTerritory =
+                    !isAdminsSpace &&
+                    (engines.includes('territory_logistics') ||
+                      Boolean(driveSync?.modules?.includes('territories')));
+                  const isSyncing = syncingEventId === ev.config.id;
                   const isConfirming = confirmDeleteId === ev.config.id;
                   return (
                     <View
@@ -625,15 +689,105 @@ export default function Dashboard() {
                         idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border },
                       ]}
                     >
-                      <View style={{ flex: 1, minWidth: 180 }}>
-                        <Text style={[styles.eventName, { color: colors.inkPrimary }]}>
-                          {ev.config.name}
-                        </Text>
+                      <View style={{ flex: 1, minWidth: 200 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <Text style={[styles.eventName, { color: colors.inkPrimary }]}>
+                            {ev.config.name}
+                          </Text>
+                          <View
+                            style={{
+                              paddingHorizontal: 8,
+                              paddingVertical: 2,
+                              borderRadius: 999,
+                              borderWidth: 1,
+                              backgroundColor: isDrive ? colors.emeraldSoft : colors.surfaceMuted,
+                              borderColor: isDrive ? colors.emerald : colors.border,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 11,
+                                fontWeight: '700',
+                                color: isDrive ? colors.emerald : colors.inkMuted,
+                              }}
+                            >
+                              {isDrive
+                                ? `Google Drive · ${getSpaceBadgeLabel(driveSync?.spaceId)}`
+                                : 'Local · Só PC'}
+                            </Text>
+                          </View>
+                        </View>
                         <Text style={[styles.eventMeta, { color: colors.inkMuted }]}>
-                          {ev.config.frequency} · {engines.join(', ')}
+                          {isDrive
+                            ? `${driveSync?.role === 'reader' ? 'Somente Leitura' : 'Admin (Sincronizável)'}${
+                                driveSync?.lastSyncedAtIso
+                                  ? ` · Sincronizado ${new Date(driveSync.lastSyncedAtIso).toLocaleString('pt-BR')}`
+                                  : ''
+                              }`
+                            : `100% local (nunca compartilhada automaticamente) · ${engines.join(', ')}`}
                         </Text>
                       </View>
                       <View style={styles.eventActions}>
+                        {hasSchedule && (
+                          <Pressable
+                            onPress={() =>
+                              router.push(`/schedule-hub?id=${encodeURIComponent(ev.config.id)}` as any)
+                            }
+                            style={[styles.rowActionBtn, { borderColor: colors.accent, backgroundColor: colors.accentSoft }]}
+                          >
+                            <Text style={[styles.rowActionText, { color: colors.accent }]}>Escalas</Text>
+                          </Pressable>
+                        )}
+                        {hasTerritory && (
+                          <>
+                            <Pressable
+                              onPress={() =>
+                                router.push(
+                                  `/territory-checklist?id=${encodeURIComponent(ev.config.id)}` as any
+                                )
+                              }
+                              style={[styles.rowActionBtn, { borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}
+                            >
+                              <Text style={[styles.rowActionText, { color: colors.inkPrimary }]}>Territórios</Text>
+                            </Pressable>
+                            <Pressable
+                              onPress={() =>
+                                router.push(`/territory-map?id=${encodeURIComponent(ev.config.id)}` as any)
+                              }
+                              style={[styles.rowActionBtn, { borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}
+                            >
+                              <Text style={[styles.rowActionText, { color: colors.inkPrimary }]}>Mapa</Text>
+                            </Pressable>
+                          </>
+                        )}
+                        {isAdminsSpace && (
+                          <Pressable
+                            onPress={async () => {
+                              const loaded = await resolveParticipantsForEvent(ev.config.id, events);
+                              setParticipants(loaded);
+                              setPrivilegeTargetEventId(ev.config.id);
+                              setPrivilegeModalOpen(true);
+                            }}
+                            style={[styles.rowActionBtn, { borderColor: colors.accent, backgroundColor: colors.accentSoft }]}
+                          >
+                            <Text style={[styles.rowActionText, { color: colors.accent }]}>Privilégios</Text>
+                          </Pressable>
+                        )}
+                        {isDrive && (
+                          <Pressable
+                            onPress={() => handleSyncDriveEventRow(ev)}
+                            disabled={Boolean(syncingEventId)}
+                            style={[styles.rowActionBtn, { borderColor: colors.emerald, backgroundColor: colors.emeraldSoft }]}
+                          >
+                            <Text style={[styles.rowActionText, { color: colors.emerald }]}>
+                              {isSyncing
+                                ? 'Sincronizando…'
+                                : driveSync?.role === 'reader'
+                                  ? 'Puxar'
+                                  : 'Sincronizar'}
+                            </Text>
+                          </Pressable>
+                        )}
                         <Pressable
                           onPress={() =>
                             router.push(`/skeleton-editor?id=${encodeURIComponent(ev.config.id)}` as any)
@@ -642,20 +796,12 @@ export default function Dashboard() {
                         >
                           <Text style={[styles.rowActionText, { color: colors.inkPrimary }]}>Editor</Text>
                         </Pressable>
-                        <Pressable
-                          onPress={() =>
-                            router.push(`/p2p-sync?id=${encodeURIComponent(ev.config.id)}&role=admin` as any)
-                          }
-                          style={[styles.rowActionBtn, { borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}
-                        >
-                          <Text style={[styles.rowActionText, { color: colors.inkPrimary }]}>P2P</Text>
-                        </Pressable>
                         {isConfirming ? (
                           <Pressable
                             onPress={async () => {
                               await deleteEventState(ev.config.id);
                               setConfirmDeleteId(null);
-                              showToast(`Evento "${ev.config.name}" removido.`);
+                              showToast(`Base "${ev.config.name}" removida deste navegador.`);
                             }}
                             style={[styles.rowActionBtn, { borderColor: colors.danger, backgroundColor: colors.dangerSoft }]}
                           >

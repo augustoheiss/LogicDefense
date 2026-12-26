@@ -270,11 +270,24 @@ export async function persistTerritoryRegistryMutation(params: {
   rawRegistry?: FlatSkeletonEntry[];
   saveSkeletonFn?: (nodes: FlatSkeletonEntry[]) => Promise<void>;
   allowEmpty?: boolean;
+  /**
+   * When true (used for Google Drive-linked isolated bases), writes ONLY to the active
+   * event's skeleton (`sekundo_skeleton_<eventId>`) without overwriting the global
+   * local-only PC territory registry.
+   */
+  skipGlobalHubMirror?: boolean;
 }): Promise<{
   cleanTerritoryNodes: FlatSkeletonEntry[];
   mergedRawRegistry: FlatSkeletonEntry[];
 }> {
-  const { eventId, cleanTerritoryNodes, rawRegistry, saveSkeletonFn, allowEmpty } = params;
+  const {
+    eventId,
+    cleanTerritoryNodes,
+    rawRegistry,
+    saveSkeletonFn,
+    allowEmpty,
+    skipGlobalHubMirror,
+  } = params;
   if (!allowEmpty && (!Array.isArray(cleanTerritoryNodes) || cleanTerritoryNodes.length === 0)) {
     return {
       cleanTerritoryNodes: [],
@@ -282,21 +295,23 @@ export async function persistTerritoryRegistryMutation(params: {
     };
   }
 
-  // 1. Save rollback backup snapshot before mutating (both localStorage and IndexedDB)
-  try {
-    const previous = await loadSavedTerritoryRegistry();
-    if (previous && previous.length > 0) {
-      const prevStr = JSON.stringify(previous);
-      writeWebLocalStorage(TERRITORY_HUB_REGISTRY_BACKUP_KEY, prevStr);
-      await localStore.storage.setItem(TERRITORY_HUB_REGISTRY_BACKUP_KEY, prevStr);
-      await writeTerritoryIndexedDbMirror(TERRITORY_HUB_REGISTRY_BACKUP_KEY, previous);
+  if (!skipGlobalHubMirror) {
+    // 1. Save rollback backup snapshot before mutating (both localStorage and IndexedDB)
+    try {
+      const previous = await loadSavedTerritoryRegistry();
+      if (previous && previous.length > 0) {
+        const prevStr = JSON.stringify(previous);
+        writeWebLocalStorage(TERRITORY_HUB_REGISTRY_BACKUP_KEY, prevStr);
+        await localStore.storage.setItem(TERRITORY_HUB_REGISTRY_BACKUP_KEY, prevStr);
+        await writeTerritoryIndexedDbMirror(TERRITORY_HUB_REGISTRY_BACKUP_KEY, previous);
+      }
+    } catch {
+      // ignore backup failure
     }
-  } catch {
-    // ignore backup failure
-  }
 
-  // 2. Persist clean territory snapshot to `sekundo:territory_hub_registry_v1`
-  await saveTerritoryRegistry(cleanTerritoryNodes);
+    // 2. Persist clean territory snapshot to `sekundo:territory_hub_registry_v1`
+    await saveTerritoryRegistry(cleanTerritoryNodes);
+  }
 
   // 3. Reconcile into `rawRegistry` and persist to `sekundo_skeleton_${eventId}`
   let baseRaw = rawRegistry || [];

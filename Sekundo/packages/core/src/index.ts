@@ -25,6 +25,7 @@ export * as rollover from './events/rollover';
 export type {
   Frequency,
   EventConfig,
+  EventDriveSyncLink,
   EventState,
   EventLifecycle,
   RolloverSnapshot,

@@ -12,11 +12,13 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, TextInput, Pressable, Linking, StyleSheet } from 'react-native';
+import { useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import {
   SHAREABLE_WORKSPACE_SPACES,
   SEKUNDO_WORKSPACE_SPACES,
   encodeWorkspaceSpaceToSheets,
+  selectEnginePartitionNodes,
   type SekundoSpaceId,
   type SekundoSpaceModule,
   type PrivateDriveRole,
@@ -47,14 +49,13 @@ import {
   type DriveSpaceBinding,
   type DrivePermissionEntry,
 } from '../../sync/googleDriveSheetsAdapter';
+import * as localStore from '../../storage/localStorage';
 import {
-  loadSavedScheduleRegistry,
-  loadSavedTerritoryRegistry,
-  loadSavedPrivilegeParticipants,
-  saveScheduleRegistry,
-  saveTerritoryRegistry,
-  savePrivilegeParticipants,
-} from '../../storage/omniStorageBridge';
+  buildDriveEventId,
+  upsertDriveLinkedEventFromDecoded,
+  hydrateMissingDriveEventsFromStoredSnapshots,
+  loadEventScopedParticipants,
+} from '../../sync/driveWorkspaceStore';
 import { useSekundoTheme } from '../../theme/ThemeContext';
 import {
   SekundoButton,
@@ -68,7 +69,11 @@ export interface GoogleDrivePrivateSharePanelProps {
   scheduleRegistry: FlatSkeletonEntry[];
   territoryRegistry: FlatSkeletonEntry[];
   participants: ParticipantProfile[];
+  onDriveEventsChanged?: () => void | Promise<void>;
+  onOpenPrivilegesForDrive?: (eventId: string, participants: ParticipantProfile[]) => void;
   onWorkspaceHydratedFromDrive?: (payload: {
+    eventId?: string;
+    spaceId?: SekundoSpaceId;
     scheduleRegistry?: FlatSkeletonEntry[];
     territoryRegistry?: FlatSkeletonEntry[];
     participants?: ParticipantProfile[];
@@ -88,8 +93,11 @@ export function GoogleDrivePrivateSharePanel({
   scheduleRegistry,
   territoryRegistry,
   participants,
+  onDriveEventsChanged,
+  onOpenPrivilegesForDrive,
   onWorkspaceHydratedFromDrive,
 }: GoogleDrivePrivateSharePanelProps) {
+  const router = useRouter();
   const { theme } = useSekundoTheme();
   const c = theme.colors;
 
@@ -123,6 +131,17 @@ export function GoogleDrivePrivateSharePanel({
 
   const spaceDef = SEKUNDO_WORKSPACE_SPACES[selectedSpace];
   const activeBinding = bindings[selectedSpace] || null;
+  const activeDriveEventId = activeBinding
+    ? buildDriveEventId(selectedSpace, activeBinding.fileId)
+    : null;
+
+  useEffect(() => {
+    hydrateMissingDriveEventsFromStoredSnapshots()
+      .then((count) => {
+        if (count > 0) void onDriveEventsChanged?.();
+      })
+      .catch(() => undefined);
+  }, [onDriveEventsChanged]);
 
   useEffect(() => {
     const def = SEKUNDO_WORKSPACE_SPACES[selectedSpace];
@@ -227,11 +246,26 @@ export function GoogleDrivePrivateSharePanel({
         participants,
         userEmail: session.email,
       });
+      const createdEvent = await upsertDriveLinkedEventFromDecoded({
+        binding,
+        role: 'admin',
+        scheduleRegistry: selectedModules.includes('schedules') ? scheduleRegistry : [],
+        territoryRegistry: selectedModules.includes('territories') ? territoryRegistry : [],
+        participants: selectedModules.includes('privilege_matrix') ? participants : [],
+      });
       setBindings(loadAllDriveSpaceBindings());
+      await onDriveEventsChanged?.();
       await refreshPermissions(session.accessToken, binding.fileId);
       setFeedback({
         tone: 'emerald',
-        text: `Planilha privada "${binding.title}" criada no seu Google Drive (restrita ao seu e-mail até você autorizar outras pessoas).`,
+        text: `Planilha privada "${binding.title}" criada no Drive e salva como base dedicada no Sekundo (suas outras planilhas locais no PC continuam 100% isoladas).`,
+      });
+      onWorkspaceHydratedFromDrive?.({
+        eventId: createdEvent.eventId,
+        spaceId: selectedSpace,
+        scheduleRegistry: selectedModules.includes('schedules') ? scheduleRegistry : undefined,
+        territoryRegistry: selectedModules.includes('territories') ? territoryRegistry : undefined,
+        participants: selectedModules.includes('privilege_matrix') ? participants : undefined,
       });
     } catch (err: any) {
       setFeedback({ tone: 'danger', text: err?.message || 'Erro ao criar planilha no Google Drive.' });
@@ -251,11 +285,15 @@ export function GoogleDrivePrivateSharePanel({
       return;
     }
     try {
-      setBusyLabel('Conectando planilha...');
+      setBusyLabel('Conectando e importando planilha...');
       setFeedback(null);
       const pulled = await pullSpaceFromDrive(session.accessToken, parsedId);
+      const effectiveSpaceId: SekundoSpaceId =
+        pulled.decoded.spaceId && SEKUNDO_WORKSPACE_SPACES[pulled.decoded.spaceId]
+          ? pulled.decoded.spaceId
+          : selectedSpace;
       const binding: DriveSpaceBinding = {
-        spaceId: selectedSpace,
+        spaceId: effectiveSpaceId,
         fileId: pulled.meta.fileId,
         title: pulled.meta.name,
         webViewLink: pulled.meta.webViewLink,
@@ -265,12 +303,32 @@ export function GoogleDrivePrivateSharePanel({
         lastSyncedByEmail: session.email,
       };
       saveDriveSpaceBinding(binding);
+      const imported = await upsertDriveLinkedEventFromDecoded({
+        binding,
+        role: pulled.effectiveRole,
+        scheduleRegistry: pulled.decoded.scheduleRegistry,
+        territoryRegistry: pulled.decoded.territoryRegistry,
+        participants: pulled.decoded.participants,
+      });
+      if (effectiveSpaceId !== selectedSpace) {
+        setSelectedSpace(effectiveSpaceId);
+      }
       setBindings(loadAllDriveSpaceBindings());
       setConnectUrlInput('');
+      await onDriveEventsChanged?.();
       await refreshPermissions(session.accessToken, binding.fileId);
+      onWorkspaceHydratedFromDrive?.({
+        eventId: imported.eventId,
+        spaceId: effectiveSpaceId,
+        scheduleRegistry:
+          pulled.decoded.scheduleRegistry.length > 0 ? pulled.decoded.scheduleRegistry : undefined,
+        territoryRegistry:
+          pulled.decoded.territoryRegistry.length > 0 ? pulled.decoded.territoryRegistry : undefined,
+        participants: pulled.decoded.participants.length > 0 ? pulled.decoded.participants : undefined,
+      });
       setFeedback({
         tone: 'emerald',
-        text: `Conectado à planilha "${binding.title}" (${pulled.effectiveRole === 'admin' ? 'Admin/Editor' : 'Somente Leitura'}).`,
+        text: `Planilha "${binding.title}" conectada e importada como base dedicada (${pulled.effectiveRole === 'admin' ? 'Admin' : 'Leitor'} · ${imported.scheduleCount} programação · ${imported.territoryCount} territórios · ${imported.participantCount} privilégios). Abra direto nos botões abaixo!`,
       });
     } catch (err: any) {
       setFeedback({ tone: 'danger', text: err?.message || 'Não foi possível conectar esta planilha.' });
@@ -284,17 +342,22 @@ export function GoogleDrivePrivateSharePanel({
     try {
       setBusyLabel('Sincronizando (merge 3-vias)...');
       setFeedback(null);
-      const [latestSched, latestTerr, latestPrivs] = await Promise.all([
-        loadSavedScheduleRegistry().catch(() => null),
-        loadSavedTerritoryRegistry().catch(() => null),
-        loadSavedPrivilegeParticipants().catch(() => null),
+      const driveEventId = buildDriveEventId(selectedSpace, activeBinding.fileId);
+      const [driveSkeleton, drivePrivs] = await Promise.all([
+        localStore.loadSkeleton(driveEventId).catch(() => null),
+        loadEventScopedParticipants(driveEventId).catch(() => null),
       ]);
-      const freshSchedules =
-        latestSched && latestSched.length > 0 ? latestSched : scheduleRegistry;
-      const freshTerritories =
-        latestTerr && latestTerr.length > 0 ? latestTerr : territoryRegistry;
-      const freshParticipants =
-        latestPrivs && latestPrivs.length > 0 ? latestPrivs : participants;
+      const driveScheds = driveSkeleton
+        ? selectEnginePartitionNodes(driveSkeleton, 'roster_assignments')
+        : [];
+      const driveTerrs = driveSkeleton
+        ? selectEnginePartitionNodes(driveSkeleton, 'territory_logistics')
+        : [];
+
+      const freshSchedules = driveScheds.length > 0 ? driveScheds : scheduleRegistry;
+      const freshTerritories = driveTerrs.length > 0 ? driveTerrs : territoryRegistry;
+      const freshParticipants = drivePrivs && drivePrivs.length > 0 ? drivePrivs : participants;
+
       const res = await pushSpaceToDriveWithMerge(
         session.accessToken,
         { ...activeBinding, modules: selectedModules, title: customTitle.trim() || activeBinding.title },
@@ -306,18 +369,26 @@ export function GoogleDrivePrivateSharePanel({
           privacySafeMode: true,
         }
       );
+      const updatedBinding = loadAllDriveSpaceBindings()[selectedSpace] || {
+        ...activeBinding,
+        lastRevisionId: res.newRevisionId,
+        lastSyncedAtIso: new Date().toISOString(),
+      };
+      await upsertDriveLinkedEventFromDecoded({
+        binding: updatedBinding,
+        role: 'admin',
+        scheduleRegistry: selectedModules.includes('schedules') ? res.finalSchedules : driveScheds,
+        territoryRegistry: selectedModules.includes('territories') ? res.finalTerritories : driveTerrs,
+        participants: selectedModules.includes('privilege_matrix')
+          ? res.finalParticipants
+          : freshParticipants,
+      });
       setBindings(loadAllDriveSpaceBindings());
+      await onDriveEventsChanged?.();
       if (res.mergedWithRemoteChanges) {
-        if (selectedModules.includes('schedules') && res.finalSchedules.length > 0) {
-          await saveScheduleRegistry(res.finalSchedules);
-        }
-        if (selectedModules.includes('territories') && res.finalTerritories.length > 0) {
-          await saveTerritoryRegistry(res.finalTerritories);
-        }
-        if (selectedModules.includes('privilege_matrix') && res.finalParticipants.length > 0) {
-          await savePrivilegeParticipants(res.finalParticipants);
-        }
         onWorkspaceHydratedFromDrive?.({
+          eventId: driveEventId,
+          spaceId: selectedSpace,
           scheduleRegistry: selectedModules.includes('schedules') ? res.finalSchedules : undefined,
           territoryRegistry: selectedModules.includes('territories') ? res.finalTerritories : undefined,
           participants: selectedModules.includes('privilege_matrix') ? res.finalParticipants : undefined,
@@ -327,7 +398,7 @@ export function GoogleDrivePrivateSharePanel({
         tone: 'emerald',
         text: res.mergedWithRemoteChanges
           ? `Sincronizado com merge seguro! Alterações feitas no Google Planilhas foram mescladas (${res.conflicts.length} conflito(s) resolvido(s)).`
-          : 'Planilha Google atualizada com sucesso (100% privada).',
+          : 'Planilha Google atualizada com sucesso (somente esta base vinculada · 100% privada).',
       });
     } catch (err: any) {
       setFeedback({ tone: 'danger', text: err?.message || 'Erro ao sincronizar com Google Planilhas.' });
@@ -342,24 +413,28 @@ export function GoogleDrivePrivateSharePanel({
       setBusyLabel('Puxando do Google Planilhas...');
       setFeedback(null);
       const pulled = await pullSpaceFromDrive(session.accessToken, activeBinding.fileId);
-      if (pulled.decoded.scheduleRegistry.length > 0) {
-        await saveScheduleRegistry(pulled.decoded.scheduleRegistry);
-      }
-      if (pulled.decoded.territoryRegistry.length > 0) {
-        await saveTerritoryRegistry(pulled.decoded.territoryRegistry);
-      }
-      if (pulled.decoded.participants.length > 0) {
-        await savePrivilegeParticipants(pulled.decoded.participants);
-      }
-      saveDriveSpaceBinding({
+      const updatedBinding: DriveSpaceBinding = {
         ...activeBinding,
         title: pulled.meta.name,
+        webViewLink: pulled.meta.webViewLink,
+        modules: pulled.decoded.modules.length > 0 ? pulled.decoded.modules : activeBinding.modules,
         lastRevisionId: pulled.meta.headRevisionId,
         lastSyncedAtIso: new Date().toISOString(),
         lastSyncedByEmail: session.email,
+      };
+      saveDriveSpaceBinding(updatedBinding);
+      const imported = await upsertDriveLinkedEventFromDecoded({
+        binding: updatedBinding,
+        role: pulled.effectiveRole,
+        scheduleRegistry: pulled.decoded.scheduleRegistry,
+        territoryRegistry: pulled.decoded.territoryRegistry,
+        participants: pulled.decoded.participants,
       });
       setBindings(loadAllDriveSpaceBindings());
+      await onDriveEventsChanged?.();
       onWorkspaceHydratedFromDrive?.({
+        eventId: imported.eventId,
+        spaceId: selectedSpace,
         scheduleRegistry:
           pulled.decoded.scheduleRegistry.length > 0 ? pulled.decoded.scheduleRegistry : undefined,
         territoryRegistry:
@@ -368,7 +443,7 @@ export function GoogleDrivePrivateSharePanel({
       });
       setFeedback({
         tone: 'emerald',
-        text: `Dados atualizados a partir do Google Planilhas (${pulled.decoded.scheduleRegistry.length} nós de agenda, ${pulled.decoded.territoryRegistry.length} nós territoriais).`,
+        text: `Base "${updatedBinding.title}" atualizada a partir do Google Planilhas (${imported.scheduleCount} programação · ${imported.territoryCount} territórios · ${imported.participantCount} privilégios). Suas planilhas locais no PC não foram alteradas.`,
       });
     } catch (err: any) {
       setFeedback({ tone: 'danger', text: err?.message || 'Erro ao puxar alterações do Google Planilhas.' });
@@ -525,8 +600,9 @@ export function GoogleDrivePrivateSharePanel({
           })}
         </View>
 
-        {/* Physical Lock Banner for Personal Finances */}
+        {/* Physical Lock Banner for Personal Finances & Local PC Isolation */}
         <View style={[styles.lockBanner, { backgroundColor: c.surfaceMuted, borderColor: c.border }]}>
+          <SekundoBadge label="Planilhas Locais do PC: Só PC" tone="emerald" />
           <SekundoBadge label="Finanças Pessoais: Bloqueado" tone="danger" />
           <SekundoBadge label="Link Público: Proibido" tone="emerald" />
           <SekundoBadge label="LGPD Notas: Removidas" tone="accent" />
@@ -734,9 +810,77 @@ export function GoogleDrivePrivateSharePanel({
                   onPress={() => {
                     clearDriveSpaceBinding(selectedSpace);
                     setBindings(loadAllDriveSpaceBindings());
+                    void onDriveEventsChanged?.();
                   }}
                 />
               </View>
+
+              {/* Direct 1-click Launch into Engines bound to THIS isolated Google Drive Base */}
+              {activeDriveEventId && (
+                <View style={[styles.dividerRow, { borderTopColor: c.border, marginTop: 4 }]}>
+                  <Text style={[styles.metaText, { color: c.inkSecondary, fontWeight: '700' }]}>
+                    Abrir esta base do Google Drive no App Sekundo (isolada das planilhas locais do PC):
+                  </Text>
+                  <View style={styles.actionsWrap}>
+                    {(selectedModules.includes('schedules') || selectedSpace === 'unit_operations') && (
+                      <SekundoButton
+                        size="sm"
+                        variant="secondary"
+                        icon="calendar"
+                        label="Escalas"
+                        onPress={() =>
+                          router.push(`/schedule-hub?id=${encodeURIComponent(activeDriveEventId)}` as any)
+                        }
+                      />
+                    )}
+                    {(selectedModules.includes('territories') || selectedSpace === 'unit_operations') && (
+                      <>
+                        <SekundoButton
+                          size="sm"
+                          variant="secondary"
+                          icon="checklist"
+                          label="Territórios"
+                          onPress={() =>
+                            router.push(
+                              `/territory-checklist?id=${encodeURIComponent(activeDriveEventId)}` as any
+                            )
+                          }
+                        />
+                        <SekundoButton
+                          size="sm"
+                          variant="secondary"
+                          icon="map"
+                          label="Mapa"
+                          onPress={() =>
+                            router.push(`/territory-map?id=${encodeURIComponent(activeDriveEventId)}` as any)
+                          }
+                        />
+                      </>
+                    )}
+                    {(selectedModules.includes('privilege_matrix') || selectedSpace === 'admin_governance') && (
+                      <SekundoButton
+                        size="sm"
+                        variant="secondary"
+                        icon="shield"
+                        label="Privilégios"
+                        onPress={async () => {
+                          const loaded = await loadEventScopedParticipants(activeDriveEventId);
+                          onOpenPrivilegesForDrive?.(activeDriveEventId, loaded || participants);
+                        }}
+                      />
+                    )}
+                    <SekundoButton
+                      size="sm"
+                      variant="ghost"
+                      icon="layers"
+                      label="Árvore"
+                      onPress={() =>
+                        router.push(`/skeleton-editor?id=${encodeURIComponent(activeDriveEventId)}` as any)
+                      }
+                    />
+                  </View>
+                </View>
+              )}
             </View>
 
             {/* Private App Link Preview */}
