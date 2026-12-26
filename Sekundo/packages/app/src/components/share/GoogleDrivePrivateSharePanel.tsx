@@ -231,7 +231,7 @@ export function GoogleDrivePrivateSharePanel({
       tone: clean ? 'emerald' : 'amber',
       text: clean
         ? cleanPickerKey
-          ? 'Client ID e Chave do Google Picker salvos localmente. Clique em "Entrar com Google" para conectar.'
+          ? 'Client ID salvo localmente e Chave do Google Picker mantida em memória RAM nesta sessão. Clique em "Entrar com Google".'
           : 'Google Client ID salvo localmente. Clique em "Entrar com Google" para conectar.'
         : 'Client ID removido do navegador.',
     });
