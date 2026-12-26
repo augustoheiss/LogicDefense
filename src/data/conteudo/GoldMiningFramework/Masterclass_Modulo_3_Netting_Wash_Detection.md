@@ -11,10 +11,10 @@ Este documento serve como o Guia Didático e Manual de Especificação Técnica 
 No desenho de sistemas de registro de transações (*ledgers*), a integridade dos volumes agregados é constantemente ameaçada por **transações espelhadas** ou **Wash Transactions**. Trata-se de lançamentos de créditos e débitos de valores idênticos que ocorrem dentro do mesmo período operacional, anulando-se mutuamente no saldo de caixa final, mas inflando artificialmente os indicadores de fluxo de caixa bruto (inflows/outflows).
 
 No ecossistema de parcerias de transporte ou representação de frotas, um exemplo clássico é o reembolso de revisão mecânica:
-* O parceiro comercial credita $R\$ 2.485,67$ na conta do operador (lançado como `partner_in`).
-* O operador imediatamente efetua o pagamento de $R\$ 2.485,67$ referente à taxa de revisão administrativa da concessionária (lançado como `partner_out`).
+* O parceiro comercial credita $R\$ 1.500,00$ na conta do operador (lançado como `partner_in`).
+* O operador imediatamente efetua o pagamento de $R\$ 1.500,00$ referente à taxa de revisão administrativa da concessionária (lançado como `partner_out`).
 
-Sob o regime de caixa tradicional não-netado, a exibição de receita bruta acumularia o crédito, e a de despesa bruto acumularia o débito. Isso cria um **ruído informacional**: o relatório sugere que a operação possui maior velocidade de circulação de capital do que a realidade, distorcendo métricas de produtividade real. O saldo de caixa final não é alterado, mas o volume operacional bruto é inflado artificialmente em $R\$ 4.971,34$.
+Sob o regime de caixa tradicional não-netado, a exibição de receita bruta acumularia o crédito, e a de despesa bruto acumularia o débito. Isso cria um **ruído informacional**: o relatório sugere que a operação possui maior velocidade de circulação de capital do que a realidade, distorcendo métricas de produtividade real. O saldo de caixa final não é alterado, mas o volume operacional bruto é inflado artificialmente em $R\$ 3.000,00$.
 
 ---
 
@@ -30,7 +30,7 @@ Ao converter o déficit financeiro de parceria diretamente em semanas equivalent
 ## 💻 CAPÍTULO 2: Anatomia do Código Fonte (WhatsAppExporter.tsx)
 
 ### 2.1 Análise do Algoritmo de Varredura Cruzada (Wash Detection)
-O processo de detecção e netagem em [WhatsAppExporter.tsx](file:///c:/Users/Usuario/Desktop/AHeiss_GoogleDrive/02-Programacao/projetos-IA/LogicDefense/src/tools/CoinAssistant/components/WhatsAppExporter.tsx) inicia-se isolando as transações de parceria reais com valores positivos de entrada e saída:
+O processo de detecção e netagem em `src/tools/CoinAssistant/components/WhatsAppExporter.tsx` inicia-se isolando as transações de parceria reais com valores positivos de entrada e saída:
 
 ```typescript
   // Trecho de WhatsAppExporter.tsx (Método buildMessage)
@@ -178,7 +178,7 @@ Instruir desenvolvedores sênior sobre a concepção e implementação de algori
 * **Texto Informativo**:
   * Transações casadas bilaterais inflam o fluxo de caixa bruto artificialmente.
   * Reembolsos imediatos de serviços operacionais ocultam a real escala financeira do negócio.
-* **Componente Visual**: Diagrama de fluxo de caixa mostrando duas setas cruzadas de entrada e saída de $R\$ 2.485,67$ rotuladas como "Impacto Líquido Real = R$ 0,00".
+* **Componente Visual**: Diagrama de fluxo de caixa mostrando duas setas cruzadas de entrada e saída de $R\$ 1.500,00$ rotuladas como "Impacto Líquido Real = R$ 0,00".
 
 #### Slide 2: Pareamento Sem Dupla Contagem
 * **Título do Slide**: Estrutura de Busca com Indexadores Estritos (`Set`)
@@ -201,7 +201,7 @@ Instruir desenvolvedores sênior sobre a concepção e implementação de algori
 
 #### Cenário de Execução
 Escrever uma suíte de testes de regressão para verificar o algoritmo de netagem e a absorção de déficit de parceria. A base de teste deve simular:
-1. Uma transação casada (crédito de $R\$ 2.485,67$ e débito de $R\$ 2.485,67$) que deve ser netada com impacto nulo.
+1. Uma transação casada (crédito de $R\$ 1.500,00$ e débito de $R\$ 1.500,00$) que deve ser netada com impacto nulo.
 2. Um débito excedente sem compensação (multa de $R\$ 400,00$) que deve incrementar as obrigações acumuladas.
 
 #### Código de Teste (Vitest / Jest)
@@ -262,14 +262,14 @@ describe('Auditoria de Netting e Compensação de Parceria', () => {
       {
         id: 'p-in-1',
         date: '2026-06-10',
-        value: 2485.67,
+        value: 1500.00,
         entryType: 'partner_in',
         description: 'REEMBOLSO REVISAO'
       },
       {
         id: 'p-out-1',
         date: '2026-06-10',
-        value: 2485.67,
+        value: 1500.00,
         entryType: 'partner_out',
         description: 'PAGAMENTO REVISAO'
       },
@@ -297,7 +297,7 @@ describe('Auditoria de Netting e Compensação de Parceria', () => {
     expect(res.unmatchedPartnerOut[0].id).toBe('p-out-2'); // Apenas a taxa extra restou
 
     // 4. Validação da consolidação líquida de metas
-    // O delta líquido é de R$ 2.485,67 - (R$ 2.485,67 + R$ 400,00) = -R$ 400,00 (déficit)
+    // O delta líquido é de R$ 1.500,00 - (R$ 1.500,00 + R$ 400,00) = -R$ 400,00 (déficit)
     expect(res.netPartnershipDelta).toBe(-400.00);
     
     // As metas acumuladas devem absorver o déficit excedente de R$ 400,00

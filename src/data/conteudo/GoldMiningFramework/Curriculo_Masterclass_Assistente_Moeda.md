@@ -110,12 +110,12 @@ if (cat.isProrated) {
 ## 🤝 Module 3: Advanced Financial Engineering — Wash Detection & Netting Algorithms
 
 ### 1. Theoretical Concepts
-In corporate partnership models, **wash transactions** (mirror entries where a partner deposit/credit is instantly negated by a matching debit/charge) create artificial volume noise. For instance, receiving a partner reimbursement of R$ 2.485,67 and immediately paying a R$ 2.485,67 administrative review debit cancels out in cash position but inflates the reported gross inflows/outflows, making the business appear to have higher operational velocity than it actually does.
+In corporate partnership models, **wash transactions** (mirror entries where a partner deposit/credit is instantly negated by a matching debit/charge) create artificial volume noise. For instance, receiving a partner reimbursement of R$ 1.500,00 and immediately paying a R$ 1.500,00 administrative review debit cancels out in cash position but inflates the reported gross inflows/outflows, making the business appear to have higher operational velocity than it actually does.
 
 To present a clean, audit-ready operational balance, the system implements a **Wash Detection and Netting Algorithm**. It isolates these mirrored transactions, offsets them, and groups them into a neutralized zero-impact section, while any true net deficit (outstanding liability) is absorbed into the cumulative weekly goals framework.
 
 ### 2. Code Architecture & Algorithms (Analysis of WhatsAppExporter.tsx)
-The wash detection and netting process is implemented inside [WhatsAppExporter.tsx](file:///c:/Users/Usuario/Desktop/AHeiss_GoogleDrive/02-Programacao/projetos-IA/LogicDefense/src/tools/CoinAssistant/components/WhatsAppExporter.tsx).
+The wash detection and netting process is implemented inside `src/tools/CoinAssistant/components/WhatsAppExporter.tsx`.
 
 #### Step 1: Algorithmic Matching
 The engine walks through the credits (`partner_in`) and debits (`partner_out`), matching entries with identical absolute values, and logging them as compensated:
