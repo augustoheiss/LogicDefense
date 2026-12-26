@@ -68,10 +68,37 @@ function normalizeColor(val: unknown): string | null {
   return null;
 }
 
+function parseHexRgb(hex: string): [number, number, number] | null {
+  if (!hex.startsWith('#')) return null;
+  if (hex.length === 7) {
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) return [r, g, b];
+  }
+  return null;
+}
+
 function mapBgColor(raw: string, c: SekundoThemeTokens['colors']): string {
   if (CANVAS_HEXES.has(raw)) return c.canvas;
   if (SURFACE_HEXES.has(raw)) return c.surface;
   if (MUTED_SURFACE_HEXES.has(raw)) return c.surfaceMuted;
+
+  // Deterministic luminance + chroma catch-all for any legacy dark navy/slate surface hex
+  // (e.g. #1a1f2c, #12151c, #161a24, #121722, #141923) so dark slabs never leak into Light/Field modes.
+  const rgb = parseHexRgb(raw);
+  if (rgb) {
+    const [r, g, b] = rgb;
+    const maxCh = Math.max(r, g, b);
+    const minCh = Math.min(r, g, b);
+    const chroma = maxCh - minCh;
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (maxCh <= 80 && chroma <= 38) {
+      if (lum < 21) return c.canvas;
+      if (lum < 44) return c.surface;
+      return c.surfaceMuted;
+    }
+  }
 
   // Translucent dark surfaces (e.g. rgba(15, 23, 42, 0.9))
   if (raw.startsWith('rgba(15, 23, 42') || raw.startsWith('rgba(11, 17, 32') || raw.startsWith('rgba(10, 15, 26') || raw.startsWith('rgba(2, 6, 23')) {
@@ -120,6 +147,15 @@ function mapBgColor(raw: string, c: SekundoThemeTokens['colors']): string {
 function mapBorderColor(raw: string, c: SekundoThemeTokens['colors']): string {
   if (BORDER_HEXES.has(raw) || CANVAS_HEXES.has(raw) || SURFACE_HEXES.has(raw)) {
     return c.border;
+  }
+  const rgb = parseHexRgb(raw);
+  if (rgb) {
+    const [r, g, b] = rgb;
+    const maxCh = Math.max(r, g, b);
+    const chroma = maxCh - Math.min(r, g, b);
+    if (maxCh <= 98 && chroma <= 42) {
+      return c.border;
+    }
   }
   if (raw.startsWith('rgba(255, 255, 255') || raw.startsWith('rgba(148, 163, 184') || raw.startsWith('rgba(51, 65, 85')) {
     return c.border;
