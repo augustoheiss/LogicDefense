@@ -186,6 +186,23 @@ function mapTextColor(
   if (PRIMARY_INK_HEXES.has(raw)) return c.inkPrimary;
   if (SECONDARY_INK_HEXES.has(raw)) return c.inkSecondary;
   if (MUTED_INK_HEXES.has(raw)) return c.inkMuted;
+
+  // Deterministic luminance + chroma catch-all for light off-white/slate text hexes
+  // (e.g. #F0F4F8, #DCE4EE, #E2E8F0) so text is always WCAG AA legible in Claro & Campo modes.
+  const rgb = parseHexRgb(raw);
+  if (rgb) {
+    const [r, g, b] = rgb;
+    const maxCh = Math.max(r, g, b);
+    const minCh = Math.min(r, g, b);
+    const chroma = maxCh - minCh;
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (lum >= 210 && chroma <= 36) {
+      return hasSolidChromaticBg ? '#FFFFFF' : c.inkPrimary;
+    }
+    if (lum >= 165 && chroma <= 42) {
+      return hasSolidChromaticBg ? '#FFFFFF' : c.inkSecondary;
+    }
+  }
   if (raw === '#60a5fa' || raw === '#38bdf8' || raw === '#818cf8' || raw === '#93c5fd' || raw === '#3b82f6') {
     return c.accent;
   }
