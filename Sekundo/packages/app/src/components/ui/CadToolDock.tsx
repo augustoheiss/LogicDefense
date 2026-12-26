@@ -9,12 +9,15 @@ import {
 } from 'react-native';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useSekundoTheme } from '../../theme/ThemeContext';
+import { SekundoIcon, type SekundoIconName } from './SekundoIcons';
 
 export interface CadToolDefinition {
   /** Identificador único da ferramenta (usado também em testID="cad-tool-btn-{id}") */
   id: string;
-  /** Ícone puro autoexplicativo (emoji ou símbolo gráfico) exibido no botão 40x40 */
-  icon: string;
+  /** Ícone vetorial preferencial (`SekundoIconName`) */
+  iconName?: SekundoIconName;
+  /** Ícone textual/fallback exibido quando `iconName` não for especificado */
+  icon?: string;
   /** Nome completo da ferramenta (exibido apenas dentro do Popover no 1º clique) */
   label: string;
   /** Atalho de teclado opcional exibido como badge no Popover */
@@ -188,7 +191,17 @@ export function CadToolDock({
                   tool.disabled && styles.iconBtnDisabled,
                 ]}
               >
-                <Text style={styles.iconGlyph}>{tool.icon}</Text>
+                {tool.iconName ? (
+                  <SekundoIcon
+                    name={tool.iconName}
+                    size={18}
+                    color={
+                      tool.isActive || isPopoverOpen ? accent : theme.colors.inkPrimary
+                    }
+                  />
+                ) : (
+                  <Text style={styles.iconGlyph}>{tool.icon}</Text>
+                )}
                 {tool.isActive ? (
                   <View style={[styles.activeDot, { backgroundColor: accent }]} />
                 ) : null}
@@ -231,7 +244,15 @@ export function CadToolDock({
                     { borderColor: activeTool.accentColor || '#38BDF8' },
                   ]}
                 >
-                  <Text style={styles.popoverIconText}>{activeTool.icon}</Text>
+                  {activeTool.iconName ? (
+                    <SekundoIcon
+                      name={activeTool.iconName}
+                      size={18}
+                      color={activeTool.accentColor || theme.colors.accent}
+                    />
+                  ) : (
+                    <Text style={styles.popoverIconText}>{activeTool.icon}</Text>
+                  )}
                 </View>
                 <View style={styles.popoverTitleTextWrap}>
                   <Text style={styles.popoverTitle} numberOfLines={2}>

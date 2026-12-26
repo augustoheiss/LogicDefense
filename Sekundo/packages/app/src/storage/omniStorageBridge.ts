@@ -60,7 +60,8 @@ export const SCHEDULE_HUB_REGISTRY_STORAGE_KEY = 'sekundo:schedule_hub_registry_
 export const TERRITORY_HUB_REGISTRY_STORAGE_KEY = 'sekundo:territory_hub_registry_v1';
 export const TERRITORY_HUB_REGISTRY_BACKUP_KEY = 'sekundo:territory_hub_registry_backup_v1';
 export const LOADED_OMNI_BUNDLE_STORAGE_KEY = 'sekundo:loaded_schedule_bundle_v1';
-export const HOJE_MANIFEST_STORAGE_KEY = 'sekundo_app_manifest_v1';
+export const HOJE_MANIFEST_STORAGE_KEY = 'sekundo_app_manifest_yaml';
+const LEGACY_HOJE_MANIFEST_STORAGE_KEY = 'sekundo_app_manifest_v1';
 
 function readWebLocalStorage(key: string): string | null {
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
@@ -1187,6 +1188,14 @@ export async function commitOmniCsvBundleToStorage(
   if (hasAllOrSheet('cockpit_hoje') && bundle.hojeManifestYaml) {
     writeWebLocalStorage(HOJE_MANIFEST_STORAGE_KEY, bundle.hojeManifestYaml);
     await localStore.storage.setItem(HOJE_MANIFEST_STORAGE_KEY, bundle.hojeManifestYaml);
+    writeWebLocalStorage(LEGACY_HOJE_MANIFEST_STORAGE_KEY, bundle.hojeManifestYaml);
+  }
+  if (hasAllOrSheet('studio_document') && Array.isArray(bundle.studioDocuments) && bundle.studioDocuments.length > 0) {
+    for (const sdocItem of bundle.studioDocuments) {
+      if (sdocItem?.id && sdocItem?.sdocYaml) {
+        await localStore.saveSdocTemplate(sdocItem.id, sdocItem.sdocYaml).catch(() => undefined);
+      }
+    }
   }
 
   // 2. Derive all active engines present in this CSV (including all 12 Universal Engines)
@@ -1242,7 +1251,7 @@ export async function commitOmniCsvBundleToStorage(
         id: targetHubId,
         name: options?.customEventName?.trim() || existingState.config.name,
         engineId: activeEngines[0],
-        engines: activeEngines,
+        activeEngines,
         isHubPrimaryContainer: !options?.targetEventId,
       } as any;
       await localStore.saveEventState(targetHubId, {

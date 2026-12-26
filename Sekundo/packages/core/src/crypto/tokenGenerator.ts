@@ -9,7 +9,11 @@ import type { EventState, RolloverSnapshot } from '../events/types';
 import type { FlatRegistry } from '../skeleton/types';
 import type { ParticipantProfile } from '../roster/participantDirectory';
 import type { ActivityLogEntry } from '../audit/activityLogEngine';
-import { computePinVerifierHash } from '../auth/privilegeAccessGuard';
+import {
+  computePinVerifierHash,
+  computePinVerifierHashAsync,
+  isPbkdf2PinVerifier,
+} from '../auth/privilegeAccessGuard';
 import { encryptForURL, decryptFromURL } from './symmetric';
 
 // ---------------------------------------------------------------------------
@@ -28,23 +32,66 @@ export interface GenerateTokenOptions {
   verifyPub?: string;
   /** Initial immutable activity log trail */
   activityLog?: ActivityLogEntry[];
+  /** Access mode for the link: `'read'` strips all PIN verifiers from transport payloads */
+  mode?: 'read' | 'edit';
 }
 
 /**
- * Strips plaintext `accessPin` from every participant profile before transport/serialization
- * while preserving deterministic `pinVerifierHash` for zero-trust verification (C-03).
+ * Strips plaintext `accessPin` from every participant profile before transport/serialization.
+ * When `stripVerifiers: true` (read-only viewer links), strips `pinVerifierHash` as well so
+ * no offline PIN cracking material is exposed to read-only viewers.
  */
 export function sanitizePrivilegeRosterForTransport(
-  roster: ParticipantProfile[] | undefined
+  roster: ParticipantProfile[] | undefined,
+  opts?: { stripVerifiers?: boolean }
 ): ParticipantProfile[] | undefined {
   if (!roster) return undefined;
   return roster.map((p) => {
-    const { accessPin, ...rest } = p;
+    const { accessPin, pinVerifierHash, ...rest } = p;
+    if (opts?.stripVerifiers) {
+      return { ...rest };
+    }
     const hash =
-      rest.pinVerifierHash ||
+      pinVerifierHash ||
       (accessPin ? computePinVerifierHash(accessPin, rest.id) : undefined);
     return hash ? { ...rest, pinVerifierHash: hash } : { ...rest };
   });
+}
+
+/**
+ * Async Phase 2 transport sanitizer:
+ * - For `mode === 'read'`: strips BOTH `accessPin` AND `pinVerifierHash` completely.
+ * - For `mode === 'edit'` (or default interactive links): upgrades plaintext `accessPin`
+ *   to salted PBKDF2-HMAC-SHA256 (`pvh2$...`) so zero fast-hash verifiers leave the device.
+ */
+export async function sanitizePrivilegeRosterForTransportAsync(
+  roster: ParticipantProfile[] | undefined,
+  opts?: { mode?: 'read' | 'edit' }
+): Promise<ParticipantProfile[] | undefined> {
+  if (!roster) return undefined;
+  const isReadOnly = opts?.mode === 'read';
+  const out: ParticipantProfile[] = [];
+  for (const p of roster) {
+    const { accessPin, pinVerifierHash, ...rest } = p;
+    if (isReadOnly) {
+      out.push({ ...rest });
+      continue;
+    }
+    if (pinVerifierHash && isPbkdf2PinVerifier(pinVerifierHash)) {
+      out.push({ ...rest, pinVerifierHash });
+      continue;
+    }
+    if (accessPin && globalThis.crypto?.subtle) {
+      const strongHash = await computePinVerifierHashAsync(accessPin, rest.id);
+      out.push({ ...rest, pinVerifierHash: strongHash });
+      continue;
+    }
+    const fallback =
+      pinVerifierHash ||
+      (accessPin ? computePinVerifierHash(accessPin, rest.id) : undefined);
+    out.push(fallback ? { ...rest, pinVerifierHash: fallback } : { ...rest });
+  }
+  return out;
 }
 
 /**
@@ -99,8 +146,10 @@ export function buildHorizonPayload(
   // Take only the most recent N snapshots
   const recentHistory = state.archive.slice(-HORIZON_WEEKS);
 
-  // Redact plaintext accessPin into deterministic pinVerifierHash so viewers cannot inspect other users' PINs (C-03)
-  const sanitizedRoster = sanitizePrivilegeRosterForTransport(options?.privilegeRoster);
+  // Redact plaintext accessPin (and strip verifiers completely for read-only viewer links)
+  const sanitizedRoster = sanitizePrivilegeRosterForTransport(options?.privilegeRoster, {
+    stripVerifiers: options?.mode === 'read',
+  });
 
   return {
     eventId: state.config.id,
@@ -136,7 +185,15 @@ export async function generateToken(
   passphrase: string,
   options?: GenerateTokenOptions
 ): Promise<string> {
-  const payload = buildHorizonPayload(state, skeleton, options);
+  const sanitizedRoster = options?.privilegeRoster
+    ? await sanitizePrivilegeRosterForTransportAsync(options.privilegeRoster, {
+        mode: options.mode,
+      })
+    : undefined;
+  const payload = buildHorizonPayload(state, skeleton, {
+    ...options,
+    privilegeRoster: sanitizedRoster,
+  });
   return encryptForURL(payload, passphrase);
 }
 

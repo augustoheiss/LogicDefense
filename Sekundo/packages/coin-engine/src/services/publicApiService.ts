@@ -48,20 +48,53 @@ export function clearCoinByokGeminiKey(): void {
 }
 
 /**
- * Retorna os headers padronizados com a chave de API (X-Spreadsheet-Key)
- * e, opcionalmente, a chave BYOK do usuário em RAM (X-Gemini-API-Key).
+ * Validates outbound API baseUrl: allows HTTPS origins or local loopback dev servers only.
+ * Prevents cleartext secret transmission and blocks sending ambient BYOK keys to untrusted hosts (HIGH-07).
+ */
+export function assertSafePublicApiBaseUrl(baseUrl: string): URL {
+  const parsed = new URL((baseUrl || DEFAULT_PUBLIC_API_URL).trim());
+  const isLoopback =
+    parsed.hostname === 'localhost' ||
+    parsed.hostname === '127.0.0.1' ||
+    parsed.hostname === '[::1]';
+  if (parsed.protocol !== 'https:' && !isLoopback) {
+    throw new Error('URL insegura: somente HTTPS (ou localhost em desenvolvimento) é permitido.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('URL inválida: credenciais embutidas na URL são proibidas.');
+  }
+  return parsed;
+}
+
+/**
+ * Retorna os headers padronizados com a chave de API (X-Spreadsheet-Key).
+ * HIGH-07 Fix: `X-Gemini-API-Key` só é anexada quando `includeByok: true` (endpoint `/ai-analyst`)
+ * e somente para a origem confiável configurada (`DEFAULT_PUBLIC_API_URL`) ou chave explícita.
  */
 export function getPublicApiHeaders(
   apiKey: string = DEFAULT_PUBLIC_API_KEY,
-  byokGeminiKey?: string
+  byokGeminiKey?: string,
+  options?: { includeByok?: boolean; targetBaseUrl?: string }
 ): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     [PUBLIC_API_HEADER_NAME]: apiKey.trim(),
   };
-  const resolvedByok = (byokGeminiKey ?? _ephemeralCoinByokGeminiKey).trim();
-  if (resolvedByok) {
-    headers['X-Gemini-API-Key'] = resolvedByok;
+  const includeByok = options?.includeByok ?? Boolean(byokGeminiKey);
+  if (includeByok) {
+    let allowAmbientByok = true;
+    if (options?.targetBaseUrl) {
+      try {
+        allowAmbientByok =
+          new URL(options.targetBaseUrl).origin === new URL(DEFAULT_PUBLIC_API_URL).origin;
+      } catch {
+        allowAmbientByok = false;
+      }
+    }
+    const resolvedByok = (byokGeminiKey ?? (allowAmbientByok ? _ephemeralCoinByokGeminiKey : '')).trim();
+    if (resolvedByok) {
+      headers['X-Gemini-API-Key'] = resolvedByok;
+    }
   }
   return headers;
 }
@@ -249,11 +282,15 @@ export async function publicAiAnalyst(
 ): Promise<APIExecutionResult<PublicAIAnalystResponse>> {
   const startTime = Date.now();
   try {
-    const url = `${baseUrl.replace(/\/$/, '')}/api/v1/public/ai-analyst`;
+    const safeOrigin = assertSafePublicApiBaseUrl(baseUrl);
+    const url = `${safeOrigin.origin}/api/v1/public/ai-analyst`;
 
     const res = await fetch(url, {
       method: 'POST',
-      headers: getPublicApiHeaders(apiKey, byokGeminiKey),
+      headers: getPublicApiHeaders(apiKey, byokGeminiKey, {
+        includeByok: true,
+        targetBaseUrl: safeOrigin.origin,
+      }),
       body: JSON.stringify(payload),
     });
 

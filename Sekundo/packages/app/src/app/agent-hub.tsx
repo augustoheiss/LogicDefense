@@ -26,6 +26,7 @@ import {
   buildSignedSekundoAgentCard,
   verifyAgentCardSelfSignature,
   exportEncryptedPassportBackup,
+  importEncryptedPassportBackup,
   type SovereignPassportSecretBundle,
   type SekundoA2AAgentCard,
 } from '@sekundo/core';
@@ -43,6 +44,7 @@ import {
 import { resolveCoinApiBaseUrl } from '@coin/config/api';
 import { useSekundoTheme } from '../theme/ThemeContext';
 import { SekundoIcon } from '../components/ui/SekundoIcons';
+import { SekundoAppShell } from '../components/ui/kit';
 
 const PASSPORT_PUBLIC_STORAGE_KEY = 'sekundo:sovereign_passport_public_v1';
 
@@ -68,6 +70,11 @@ export default function AgentHubScreen() {
   const [sigVerified, setSigVerified] = useState<boolean>(false);
   const [displayName, setDisplayName] = useState('Operador Sekundo');
   const [jobTitle, setJobTitle] = useState('Workspace Soberano e Agentes');
+  const [backupPassphrase, setBackupPassphrase] = useState('');
+  const [showRestorePanel, setShowRestorePanel] = useState(false);
+  const [restoreBackupToken, setRestoreBackupToken] = useState('');
+  const [restorePassphrase, setRestorePassphrase] = useState('');
+  const [restoring, setRestoring] = useState(false);
   const [minting, setMinting] = useState(false);
 
   // Multi-connector (Sekundo + OpenRide)
@@ -174,9 +181,53 @@ export default function AgentHubScreen() {
 
   const handleExportEncryptedPassport = async () => {
     if (!bundle) return;
-    const backup = await exportEncryptedPassportBackup(bundle, bundle.passport.keyThumbprint.slice(0, 16));
+    // CRITICAL-03 Fix: Never encrypt private Ed25519 signSeed using the public keyThumbprint!
+    const cleanPass = backupPassphrase.trim();
+    if (cleanPass.length < 12) {
+      notify('Defina uma senha forte de backup (mínimo 12 caracteres) antes de cifrar sua chave Ed25519.');
+      return;
+    }
+    const backup = await exportEncryptedPassportBackup(bundle, cleanPass);
     await Clipboard.setStringAsync(backup);
-    notify('Backup cifrado SEKUNDO_PASSPORT_v1 copiado (use a mesma identidade no OpenRide/Mobile).');
+    setBackupPassphrase('');
+    notify('Backup cifrado SEKUNDO_PASSPORT_v1 copiado com sua senha dedicada (AES-256-GCM + PBKDF2).');
+  };
+
+  const handleRestoreEncryptedPassport = async () => {
+    const cleanToken = restoreBackupToken.trim();
+    const cleanPass = restorePassphrase.trim();
+    if (!cleanToken.startsWith('SEKUNDO_PASSPORT_v1:')) {
+      notify('Cole um backup válido começando com SEKUNDO_PASSPORT_v1:.');
+      return;
+    }
+    if (!cleanPass) {
+      notify('Digite a senha usada ao cifrar este backup do Passaporte.');
+      return;
+    }
+    setRestoring(true);
+    try {
+      const restored = await importEncryptedPassportBackup(cleanToken, cleanPass);
+      _ephemeralPassportBundle = restored;
+      hydrateCard(restored);
+      const publicProfile = JSON.stringify({
+        agentDid: restored.passport.agentDid,
+        displayName: restored.passport.displayName,
+        jobTitle: restored.passport.jobTitle,
+      });
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(PASSPORT_PUBLIC_STORAGE_KEY, publicProfile);
+      } else {
+        await AsyncStorage.setItem(PASSPORT_PUBLIC_STORAGE_KEY, publicProfile);
+      }
+      setRestoreBackupToken('');
+      setRestorePassphrase('');
+      setShowRestorePanel(false);
+      notify(`Passaporte ${restored.passport.agentDid.slice(0, 24)}... restaurado e verificado em RAM!`);
+    } catch (err: any) {
+      notify(err?.message || 'Não foi possível decifrar o backup (verifique a senha ou o token).');
+    } finally {
+      setRestoring(false);
+    }
   };
 
   const handleValidateConnector = async () => {
@@ -210,6 +261,11 @@ export default function AgentHubScreen() {
   };
 
   const handleTestLiveA2AHitl = async () => {
+    // CRITICAL-03 Fix: Require explicit user-provisioned A2A token (never derive Bearer from public keyThumbprint)
+    if (!_ephemeralA2ABearerToken) {
+      notify('Ative primeiro um Token A2A (skp_* ou orp_*) na seção Conectores de Rede acima.');
+      return;
+    }
     setTestingA2A(true);
     try {
       const apiBase = resolveCoinApiBaseUrl();
@@ -217,9 +273,7 @@ export default function AgentHubScreen() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: _ephemeralA2ABearerToken
-            ? `Bearer ${_ephemeralA2ABearerToken}`
-            : `Bearer skp_${bundle?.passport.keyThumbprint.slice(0, 16) || 'local_demo'}`,
+          Authorization: `Bearer ${_ephemeralA2ABearerToken}`,
         },
         body: JSON.stringify({
           jsonrpc: '2.0',
@@ -268,15 +322,17 @@ export default function AgentHubScreen() {
   };
 
   const handleApproveProposal = async (taskId: string) => {
+    if (!_ephemeralA2ABearerToken) {
+      notify('Ative um Token A2A autorizado para aprovar a proposta HITL.');
+      return;
+    }
     try {
       const apiBase = resolveCoinApiBaseUrl();
       const res = await fetch(`${apiBase}/a2a/jsonrpc`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: _ephemeralA2ABearerToken
-            ? `Bearer ${_ephemeralA2ABearerToken}`
-            : `Bearer skp_${bundle?.passport.keyThumbprint.slice(0, 16) || 'local_demo'}`,
+          Authorization: `Bearer ${_ephemeralA2ABearerToken}`,
         },
         body: JSON.stringify({
           jsonrpc: '2.0',
@@ -322,47 +378,11 @@ export default function AgentHubScreen() {
   );
 
   return (
-    <SafeAreaView style={[styles.page, { backgroundColor: colors.canvas }]}>
-      {/* Clean Office/Google-style Top Bar */}
-      <View style={[styles.topBar, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-        <View style={styles.topLeft}>
-          <Pressable
-            onPress={() => router.replace('/')}
-            style={[styles.iconBtn, { borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}
-          >
-            <SekundoIcon name="home" size={16} color={colors.inkPrimary} />
-          </Pressable>
-          <View>
-            <Text style={[styles.topTitle, { color: colors.inkPrimary }]}>Agent Hub & Passaporte Soberano</Text>
-            <Text style={[styles.topSub, { color: colors.inkMuted }]}>
-              A2A v1.0 · Passaporte did:key (OpenRide) · MCP · OpenAPI 3.1
-            </Text>
-          </View>
-        </View>
-        <View style={styles.topActions}>
-          <Pressable
-            onPress={openCommandPalette}
-            style={[styles.kbdBtn, { borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}
-          >
-            <SekundoIcon name="search" size={14} color={colors.inkMuted} />
-            <Text style={[styles.kbdBtnText, { color: colors.inkSecondary }]}>Buscar</Text>
-            <Text style={[styles.kbdCap, { backgroundColor: colors.kbdBg, borderColor: colors.kbdBorder, color: colors.inkMuted }]}>
-              ⌘K
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={cycleMode}
-            style={[styles.iconBtn, { borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}
-          >
-            <SekundoIcon
-              name={mode === 'light' ? 'sun' : mode === 'dark' ? 'moon' : 'contrast'}
-              size={16}
-              color={colors.inkPrimary}
-            />
-          </Pressable>
-        </View>
-      </View>
-
+    <SekundoAppShell
+      activeRoute="agent-hub"
+      title="Agent Hub & Passaporte Soberano"
+      subtitle="A2A v1.0 · Passaporte did:key (OpenRide) · MCP (18 Tools) · OpenAPI 3.1"
+    >
       {toast && (
         <View style={[styles.toastBar, { backgroundColor: colors.accent, borderBottomColor: colors.border }]}>
           <SekundoIcon name="check" size={15} color={colors.accentInk} />
@@ -440,6 +460,17 @@ export default function AgentHubScreen() {
                 >
                   <Text style={[styles.secondaryBtnText, { color: colors.inkPrimary }]}>Copiar AgentCard JSON</Text>
                 </Pressable>
+                <TextInput
+                  value={backupPassphrase}
+                  onChangeText={setBackupPassphrase}
+                  placeholder="Senha do backup (mín. 12 chars)"
+                  placeholderTextColor={colors.inkMuted}
+                  secureTextEntry
+                  style={[
+                    styles.input,
+                    { minWidth: 200, color: colors.inkPrimary, borderColor: colors.border, backgroundColor: colors.canvas },
+                  ]}
+                />
                 <Pressable
                   onPress={handleExportEncryptedPassport}
                   style={[styles.secondaryBtn, { borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}
@@ -448,7 +479,70 @@ export default function AgentHubScreen() {
                 </Pressable>
               </>
             )}
+
+            <Pressable
+              testID="agent-hub-toggle-restore-btn"
+              onPress={() => setShowRestorePanel((v) => !v)}
+              style={[styles.secondaryBtn, { borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}
+            >
+              <Text style={[styles.secondaryBtnText, { color: colors.inkPrimary }]}>
+                {showRestorePanel ? 'Fechar Restauração' : 'Restaurar Backup Cifrado'}
+              </Text>
+            </Pressable>
           </View>
+
+          {showRestorePanel && (
+            <View
+              testID="agent-hub-restore-panel"
+              style={[styles.monoBox, { backgroundColor: colors.surfaceMuted, borderColor: colors.border, gap: 10 }]}
+            >
+              <Text style={[styles.label, { color: colors.inkPrimary }]}>
+                Restaurar Passaporte Soberano (SEKUNDO_PASSPORT_v1 · AES-256-GCM)
+              </Text>
+              <TextInput
+                testID="agent-hub-restore-token-input"
+                value={restoreBackupToken}
+                onChangeText={setRestoreBackupToken}
+                placeholder="Cole aqui o token SEKUNDO_PASSPORT_v1:..."
+                placeholderTextColor={colors.inkMuted}
+                autoCapitalize="none"
+                multiline
+                style={[
+                  styles.input,
+                  { minHeight: 68, color: colors.inkPrimary, borderColor: colors.border, backgroundColor: colors.canvas },
+                ]}
+              />
+              <View style={styles.formRow}>
+                <TextInput
+                  testID="agent-hub-restore-passphrase-input"
+                  value={restorePassphrase}
+                  onChangeText={setRestorePassphrase}
+                  placeholder="Senha do backup cifrado"
+                  placeholderTextColor={colors.inkMuted}
+                  secureTextEntry
+                  style={[
+                    styles.input,
+                    { flex: 1, minWidth: 200, color: colors.inkPrimary, borderColor: colors.border, backgroundColor: colors.canvas },
+                  ]}
+                />
+                <Pressable
+                  testID="agent-hub-restore-passport-btn"
+                  onPress={handleRestoreEncryptedPassport}
+                  disabled={restoring}
+                  style={[styles.primaryBtn, { backgroundColor: colors.emerald }]}
+                >
+                  {restoring ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <SekundoIcon name="unlock" size={15} color="#FFFFFF" />
+                  )}
+                  <Text style={[styles.primaryBtnText, { color: '#FFFFFF' }]}>
+                    Restaurar em RAM
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
 
           {bundle && (
             <View style={[styles.monoBox, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}>
@@ -632,10 +726,10 @@ export default function AgentHubScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.cardTitle, { color: colors.inkPrimary }]}>
-                MCP Server Oficial (@heisslab/sekundo-mcp · 14 Tools)
+                MCP Server Oficial (@heisslab/sekundo-mcp · 18 Tools)
               </Text>
               <Text style={[styles.cardDesc, { color: colors.inkMuted }]}>
-                Cole no Claude Desktop, Cursor ou Antigravity para operar Finanças, A2A HITL, Documentos PDF e Diretório OpenRide nativamente.
+                Cole no Claude Desktop, Cursor ou Antigravity para operar Quadro de Designações em 1 folha A4 editável (sekundo_board_create/inspect/patch/render_pdf), Finanças, A2A HITL e OpenRide.
               </Text>
             </View>
             <Pressable
@@ -662,7 +756,7 @@ export default function AgentHubScreen() {
           </View>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 

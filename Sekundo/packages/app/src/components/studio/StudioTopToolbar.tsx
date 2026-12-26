@@ -10,7 +10,7 @@ import {
 export interface StudioTopToolbarProps {
   onBack: () => void;
   onSelectPreset: (
-    preset: 'fichas-4up' | 'territorios-multiciclo' | 'auto'
+    preset: 'quadro-designacoes' | 'fichas-4up' | 'territorios-multiciclo' | 'auto'
   ) => void;
   onPickPdf: (mode: 'overlay' | 'rebuild') => void;
   onWebFileSelected: (bytes: Uint8Array, fileName: string, mode: 'overlay' | 'rebuild') => void;
@@ -110,6 +110,13 @@ export function StudioTopToolbar({
             triggerIcon="folder"
             menuTitle="Modelos & Ingestão PDF"
             actions={[
+              {
+                id: 'preset-quadro',
+                label: 'Quadro de Designações (1 Folha A4)',
+                icon: 'calendar',
+                section: 'Modelos Nativos',
+                onPress: () => onSelectPreset('quadro-designacoes'),
+              },
               {
                 id: 'preset-4up',
                 label: 'Fichas de Designação 4-Up (A4)',

@@ -20,6 +20,43 @@ import {
 
 const API_BASE_URL = `${DEFAULT_PUBLIC_API_URL.replace(/\/$/, '')}/api/v1/public`;
 
+/**
+ * Exchanges a long-lived spreadsheet API key (sent strictly in HTTP headers, NEVER in URL query strings)
+ * for a short-lived opaque SSE ticket via `POST /sync/stream-ticket` (Phase 2 — MEDIUM-08).
+ * Returns `null` if the server does not support ticket issuance or rejects the key; callers MUST NOT
+ * fall back to putting `api_key` in the `EventSource` URL query string.
+ */
+export async function exchangeSseStreamTicket(
+  apiBaseUrl: string,
+  apiKey: string,
+  fetchFn: typeof fetch = fetch
+): Promise<{ ticket: string; streamUrl: string } | null> {
+  const cleanKey = (apiKey || '').trim();
+  const cleanBase = (apiBaseUrl || '').replace(/\/+$/, '');
+  if (!cleanKey || !cleanBase) return null;
+  try {
+    const res = await fetchFn(`${cleanBase}/sync/stream-ticket`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-API-Key': cleanKey,
+        'X-Spreadsheet-Key': cleanKey,
+      },
+      body: JSON.stringify({ scope: 'sse_stream' }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ticket?: unknown };
+    const ticket = typeof data?.ticket === 'string' ? data.ticket.trim() : '';
+    if (!ticket || ticket === cleanKey || ticket.length < 12) return null;
+    return {
+      ticket,
+      streamUrl: `${cleanBase}/sync/stream?ticket=${encodeURIComponent(ticket)}`,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export interface AuditLogItem {
   id: string;
   tableId: string;
@@ -332,57 +369,66 @@ export function useLocalSync() {
           eventSourceRef.current.close();
         }
 
-        const sseUrl = `${API_BASE_URL}/sync/stream?api_key=${encodeURIComponent(activeKey)}`;
-        es = new window.EventSource(sseUrl);
-        eventSourceRef.current = es;
+        // Phase 2 (MEDIUM-08): Exchange long-lived API key via POST header for a short-lived SSE ticket.
+        // Never leak `api_key=...` into EventSource URL query parameters, browser history, or proxy logs.
+        const ticketSession = await exchangeSseStreamTicket(API_BASE_URL, activeKey);
+        if (cancelled) return;
 
-        es.onopen = () => {
-          setStatus('connected');
-        };
+        if (ticketSession) {
+          es = new window.EventSource(ticketSession.streamUrl);
+          eventSourceRef.current = es;
 
-        es.onmessage = (e: any) => {
-          try {
-            const payload = JSON.parse(e.data);
-            if (payload.event === 'KEY_ROTATED') {
-              setStatus('key_rotated');
-              es.close();
-              return;
-            }
+          es.onopen = () => {
+            setStatus('connected');
+          };
 
-            if (payload.event === 'MUTATION' && payload.rows) {
-              db.importSpreadsheet({
-                rows: payload.rows,
-                mode: payload.mode || 'merge',
-              });
-
-              if (payload.seqNumber) {
-                saveLastSeqNumber(payload.seqNumber, tableId);
+          es.onmessage = (e: any) => {
+            try {
+              const payload = JSON.parse(e.data);
+              if (payload.event === 'KEY_ROTATED') {
+                setStatus('key_rotated');
+                es.close();
+                return;
               }
 
-              const totalValue = payload.rows.reduce((acc: number, r: TableRow) => {
-                const rawVal = Math.abs(Number(r.value) || 0);
-                const signed = r.entryType === 'expense' || r.entryType === 'partner_out' ? -rawVal : rawVal;
-                return acc + signed;
-              }, 0);
-              const formattedVal = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalValue);
+              if (payload.event === 'MUTATION' && payload.rows) {
+                db.importSpreadsheet({
+                  rows: payload.rows,
+                  mode: payload.mode || 'merge',
+                });
 
-              pushAuditLog({
-                origin: payload.rows[0]?.id?.includes('n8n') ? 'whatsapp' : 'python',
-                seqNumber: payload.seqNumber || lastSeqRef.current + 1,
-                description: `Adicionou ${payload.rows.length} lançamentos em tempo real`,
-                impactText: `${payload.rows.length} itens - Total ${formattedVal}`,
-                rowsCount: payload.rows.length,
-                rowIds: payload.rows.map((r: TableRow) => r.id),
-              }, tableId);
+                if (payload.seqNumber) {
+                  saveLastSeqNumber(payload.seqNumber, tableId);
+                }
+
+                const totalValue = payload.rows.reduce((acc: number, r: TableRow) => {
+                  const rawVal = Math.abs(Number(r.value) || 0);
+                  const signed = r.entryType === 'expense' || r.entryType === 'partner_out' ? -rawVal : rawVal;
+                  return acc + signed;
+                }, 0);
+                const formattedVal = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalValue);
+
+                pushAuditLog({
+                  origin: payload.rows[0]?.id?.includes('n8n') ? 'whatsapp' : 'python',
+                  seqNumber: payload.seqNumber || lastSeqRef.current + 1,
+                  description: `Adicionou ${payload.rows.length} lançamentos em tempo real`,
+                  impactText: `${payload.rows.length} itens - Total ${formattedVal}`,
+                  rowsCount: payload.rows.length,
+                  rowIds: payload.rows.map((r: TableRow) => r.id),
+                }, tableId);
+              }
+            } catch (err) {
+              console.warn('Error parsing SSE event:', err);
             }
-          } catch (err) {
-            console.warn('Error parsing SSE event:', err);
-          }
-        };
+          };
 
-        es.onerror = () => {
+          es.onerror = () => {
+            setStatus('disconnected');
+          };
+        } else {
+          // Graceful fallback: header-authenticated pull/push sync runs below without URL key exposure
           setStatus('disconnected');
-        };
+        }
       }
 
       // Initial queue drain on connection (Pull-Before-Push), followed by initial snapshot push
