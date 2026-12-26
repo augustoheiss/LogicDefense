@@ -18,6 +18,8 @@ import {
 import {
   getConfiguredGoogleClientId,
   saveLocalGoogleClientId,
+  getConfiguredGooglePickerApiKey,
+  extractGoogleCloudProjectNumberFromClientId,
   getActiveGoogleDriveSession,
   signInWithGoogleDrive,
   signOutGoogleDriveSession,
@@ -25,6 +27,7 @@ import {
 } from '../sync/googleDriveAuth';
 import {
   pullSpaceFromDrive,
+  openGoogleDriveSpreadsheetPicker,
   extractDriveFileIdFromInput,
   saveDriveSpaceBinding,
   type DrivePullResult,
@@ -111,6 +114,28 @@ export default function PrivateDriveViewerScreen() {
     }
   };
 
+  const handleOpenPickerForShared = async () => {
+    if (!session) return;
+    try {
+      setLoading(true);
+      setErrorMsg(null);
+      const picked = await openGoogleDriveSpreadsheetPicker({
+        accessToken: session.accessToken,
+        apiKey: getConfiguredGooglePickerApiKey(),
+        appId: extractGoogleCloudProjectNumberFromClientId(clientId),
+      });
+      if (picked?.fileId) {
+        setFileId(picked.fileId);
+        setFileIdInput(picked.fileId);
+        await loadRemoteFile(session.accessToken, picked.fileId);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Não foi possível abrir o Google Picker.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleLoadIntoWorkspace = async () => {
     if (!pullResult || !session) return;
     try {
@@ -127,6 +152,8 @@ export default function PrivateDriveViewerScreen() {
           decoded.modules.length > 0
             ? decoded.modules
             : ['schedules', 'territories', 'territory_cycles'],
+        role: pullResult.effectiveRole,
+        canShare: meta.canShare,
         lastRevisionId: meta.headRevisionId,
         lastSyncedAtIso: new Date().toISOString(),
         lastSyncedByEmail: session.email,
@@ -297,6 +324,14 @@ export default function PrivateDriveViewerScreen() {
                     else setErrorMsg('Link ou ID de planilha inválido.');
                   }}
                 />
+                <SekundoButton
+                  size="sm"
+                  variant="secondary"
+                  icon="folder"
+                  label="Picker"
+                  onPress={handleOpenPickerForShared}
+                  disabled={loading}
+                />
               </View>
             </SekundoCard>
           ) : null}
@@ -306,6 +341,14 @@ export default function PrivateDriveViewerScreen() {
               <Text style={{ color: c.danger, fontSize: 13, fontWeight: '700' }}>{errorMsg}</Text>
               {session && (
                 <View style={styles.inlineRow}>
+                  <SekundoButton
+                    size="sm"
+                    variant="primary"
+                    icon="folder"
+                    label="Escolher no Drive (Picker)"
+                    onPress={handleOpenPickerForShared}
+                    disabled={loading}
+                  />
                   <SekundoButton
                     size="sm"
                     variant="secondary"

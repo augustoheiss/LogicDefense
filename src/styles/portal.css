@@ -3952,6 +3952,52 @@
   margin-top: 28px;
 }
 
+.diario-figure {
+  display: block;
+  margin: 26px 0;
+  padding: 0;
+}
+
+.diario-figure img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  box-shadow: 0 14px 36px rgba(2, 6, 23, 0.28);
+}
+
+.diario-figure figcaption,
+.diario-figure__caption {
+  display: block;
+  margin-top: 8px;
+  font-size: 0.88rem;
+  color: var(--muted, #94a3b8);
+  text-align: center;
+}
+
+.diario-video-embed {
+  display: block;
+  margin: 24px 0;
+}
+
+.diario-video-embed iframe {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 14px;
+  background: #000;
+  display: block;
+  box-shadow: 0 14px 36px rgba(2, 6, 23, 0.3);
+}
+
+.diario-video-embed__caption {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
 .diario-home-teaser {
   text-align: center;
   margin: 22px 0 0;

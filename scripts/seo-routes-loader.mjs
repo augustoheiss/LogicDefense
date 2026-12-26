@@ -487,6 +487,32 @@ export const STATIC_ROUTES_META = [
     ],
   },
   {
+    path: '/diario/sekundo-arquitetura-agent-native-a2a',
+    title: 'Sekundo Sovereign v3 · Arquitetura Agent-Native, A2A v1.0, MCP e Google Drive Privado | Heiss-Lab',
+    description:
+      'Diário #005, 26 de dezembro de 2026. Como redesenhamos o Sekundo em uma plataforma Local-First preparada para Agentes de IA (A2A v1.0, did:key, MCP 23 Tools) e colaboração privada no Google Drive.',
+    keywords:
+      'Sekundo, arquitetura agent-native, protocolo A2A v1.0, MCP, Model Context Protocol, did:key, Ed25519, HITL, Local-First, Google Drive privado, Heiss-Lab, Augusto Heiss',
+    badge: 'DIÁRIO #005 · ARQUITETURA AGENT-NATIVE & A2A',
+    cardSubtitle:
+      'Local-First, Passaporte did:key, 23 Tools MCP, Protocolo A2A v1.0 e Google Drive Privado sob controle humano (HITL).',
+    emoji: '🤖',
+    accentColor: '#38bdf8',
+    secondaryColor: '#10b981',
+    iconPath: '/icons/icon-diario-005.png',
+    ogImagePath: '/og/diario-005.png',
+    ogType: 'article',
+    schemaType: 'Article',
+    sitemapPriority: 0.85,
+    changefreq: 'monthly',
+    includeInSitemap: true,
+    highlights: [
+      'Motores determinísticos Local-First + 23 Tools MCP + descoberta A2A v1.0',
+      'Google Drive privado por e-mail com papéis definidos pelo Host e Merge 3-Vias',
+      '3 vídeos tutoriais embutidos e Central de Guias interativa em /guia',
+    ],
+  },
+  {
     path: '/repositorio',
     title: 'Repositório Didático Aberto · Aulas de Matemática em LaTeX, PDFs e Vídeos | Heiss-Lab',
     description:

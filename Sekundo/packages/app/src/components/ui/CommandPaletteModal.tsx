@@ -159,6 +159,15 @@ export function CommandPaletteModal() {
         run: () => nav('/share'),
       },
       {
+        id: 'guia',
+        label: 'Central de Guias & Vídeos Passo a Passo',
+        subtitle: 'Google Drive Privado, Importar/Exportar Multi-Formato e Agentes IA (MCP/A2A)',
+        group: 'Workspace',
+        icon: 'info',
+        keywords: 'guia ajuda tutorial video youtube drive importar exportar agente mcp a2a',
+        run: () => nav('/guia'),
+      },
+      {
         id: 'p2p',
         label: 'Sincronização P2P (WebRTC)',
         subtitle: 'Pareamento direto entre dispositivos sem banco central',

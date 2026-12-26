@@ -227,6 +227,7 @@ export default function ScheduleHubConsole() {
   }, [events, rawEventId]);
   const eventId = rawEventId || activeEvent?.config.id || '';
   const isDriveBase = isDriveLinkedEvent(activeEvent);
+  const isReadOnlyDriveBase = isDriveBase && activeEvent?.config.driveSync?.role === 'reader';
 
   const { flatRegistry, updateNode, saveSkeleton } = useSkeleton(eventId);
 
@@ -1266,7 +1267,9 @@ export default function ScheduleHubConsole() {
       title="Programação & Escalas"
       subtitle={
         isDriveBase && activeEvent?.config.driveSync
-          ? `Google Drive (${getSpaceBadgeLabel(activeEvent.config.driveSync.spaceId)}) · ${activeEvent.config.name}`
+          ? `Google Drive (${getSpaceBadgeLabel(activeEvent.config.driveSync.spaceId)}${
+              isReadOnlyDriveBase ? ' · Somente Leitura' : ''
+            }) · ${activeEvent.config.name}`
           : `Local (Só PC) · ${activeEvent?.config.name || activeUnitName}`
       }
       eventId={eventId}
@@ -1398,14 +1401,16 @@ export default function ScheduleHubConsole() {
               },
             ]}
           />
-          <SekundoButton
-            testID="schedule-btn-auto-assign"
-            size="sm"
-            variant="primary"
-            icon="sparkles"
-            label="Auto-Escalar"
-            onPress={() => handleRunAutoAssign('current_week', true)}
-          />
+          {!isReadOnlyDriveBase && (
+            <SekundoButton
+              testID="schedule-btn-auto-assign"
+              size="sm"
+              variant="primary"
+              icon="sparkles"
+              label="Auto-Escalar"
+              onPress={() => handleRunAutoAssign('current_week', true)}
+            />
+          )}
         </>
       }
     >
@@ -1696,17 +1701,19 @@ export default function ScheduleHubConsole() {
                             </Text>
                           </View>
                           <SekundoBadge label={primaryGroup} tone="neutral" />
-                          <SekundoButton
-                            size="sm"
-                            variant="secondary"
-                            icon="swap"
-                            label="Trocar"
-                            onPress={() =>
-                              setShowReassignList((prev) =>
-                                prev === 'primary' ? null : 'primary'
-                              )
-                            }
-                          />
+                          {!isReadOnlyDriveBase && (
+                            <SekundoButton
+                              size="sm"
+                              variant="secondary"
+                              icon="swap"
+                              label="Trocar"
+                              onPress={() =>
+                                setShowReassignList((prev) =>
+                                  prev === 'primary' ? null : 'primary'
+                                )
+                              }
+                            />
+                          )}
                         </View>
                       </View>
 
@@ -1722,17 +1729,19 @@ export default function ScheduleHubConsole() {
                               </Text>
                             </View>
                             {assistantGroup && <SekundoBadge label={assistantGroup} tone="neutral" />}
-                            <SekundoButton
-                              size="sm"
-                              variant="secondary"
-                              icon="swap"
-                              label="Trocar"
-                              onPress={() =>
-                                setShowReassignList((prev) =>
-                                  prev === 'assistant' ? null : 'assistant'
-                                )
-                              }
-                            />
+                            {!isReadOnlyDriveBase && (
+                              <SekundoButton
+                                size="sm"
+                                variant="secondary"
+                                icon="swap"
+                                label="Trocar"
+                                onPress={() =>
+                                  setShowReassignList((prev) =>
+                                    prev === 'assistant' ? null : 'assistant'
+                                  )
+                                }
+                              />
+                            )}
                           </View>
                         </View>
                       )}

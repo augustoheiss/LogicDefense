@@ -381,7 +381,7 @@ export default function AgentHubScreen() {
     <SekundoAppShell
       activeRoute="agent-hub"
       title="Agent Hub & Passaporte Soberano"
-      subtitle="A2A v1.0 · Passaporte did:key (OpenRide) · MCP (18 Tools) · OpenAPI 3.1"
+      subtitle="A2A v1.0 · Passaporte did:key (OpenRide) · MCP (23 Tools) · OpenAPI 3.1"
     >
       {toast && (
         <View style={[styles.toastBar, { backgroundColor: colors.accent, borderBottomColor: colors.border }]}>
@@ -726,7 +726,7 @@ export default function AgentHubScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.cardTitle, { color: colors.inkPrimary }]}>
-                MCP Server Oficial (@heisslab/sekundo-mcp · 18 Tools)
+                MCP Server Oficial (@heisslab/sekundo-mcp · 23 Tools)
               </Text>
               <Text style={[styles.cardDesc, { color: colors.inkMuted }]}>
                 Cole no Claude Desktop, Cursor ou Antigravity para operar Quadro de Designações em 1 folha A4 editável (sekundo_board_create/inspect/patch/render_pdf), Finanças, A2A HITL e OpenRide.

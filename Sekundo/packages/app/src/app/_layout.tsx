@@ -70,6 +70,7 @@ function SekundoShellContent() {
         '/territory-map': { title: 'Mapa de Territórios CAD 2D & GIS · Sekundo', iconSlug: 'territory-map' },
         '/publisher': { title: 'Operação de Campo & GPS Offline · Sekundo', iconSlug: 'publisher' },
         '/share': { title: 'Sincronização Google Drive Privado · Sekundo', iconSlug: 'share' },
+        '/guia': { title: 'Central de Guias & Vídeos Passo a Passo · Sekundo', iconSlug: 'guia' },
         '/drive': { title: 'Espaço Privado Google Drive · Sekundo', iconSlug: 'drive' },
         '/view': { title: 'Visualizador Colaborativo E2EE · Sekundo', iconSlug: 'view' },
         '/studio': { title: 'Estúdio Documental YAML ⇄ PDF · Sekundo', iconSlug: 'studio' },

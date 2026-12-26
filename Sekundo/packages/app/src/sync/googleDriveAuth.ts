@@ -15,6 +15,7 @@ export const GOOGLE_DRIVE_MINIMAL_SCOPE =
   'https://www.googleapis.com/auth/drive.file openid email profile';
 
 const LOCAL_CLIENT_ID_STORAGE_KEY = 'sekundo:google_oauth_client_id_v1';
+const LOCAL_PICKER_API_KEY_STORAGE_KEY = 'sekundo:google_picker_api_key_v1';
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
 
 export interface GoogleDriveSession {
@@ -52,6 +53,47 @@ export function saveLocalGoogleClientId(clientId: string): void {
       // ignore storage quota
     }
   }
+}
+
+/**
+ * Optional public Google Picker API Key (restricted to HTTP referrer in Google Cloud).
+ * Enables 1-click Google Picker so invited guests can authorize shared spreadsheets under `drive.file`.
+ */
+export function getConfiguredGooglePickerApiKey(): string {
+  const envKey = String(process.env.EXPO_PUBLIC_GOOGLE_PICKER_API_KEY || '').trim();
+  if (envKey) return envKey;
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+    try {
+      return String(window.localStorage.getItem(LOCAL_PICKER_API_KEY_STORAGE_KEY) || '').trim();
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+export function saveLocalGooglePickerApiKey(apiKey: string): void {
+  const clean = String(apiKey || '').trim();
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+    try {
+      if (clean) window.localStorage.setItem(LOCAL_PICKER_API_KEY_STORAGE_KEY, clean);
+      else window.localStorage.removeItem(LOCAL_PICKER_API_KEY_STORAGE_KEY);
+    } catch {
+      // ignore storage quota
+    }
+  }
+}
+
+/**
+ * Extracts the numeric Google Cloud Project Number (`appId` required by Google Picker under `drive.file`)
+ * directly from the OAuth Web Client ID prefix (`<PROJECT_NUMBER>-<hash>.apps.googleusercontent.com`).
+ */
+export function extractGoogleCloudProjectNumberFromClientId(clientId: string): string {
+  const clean = String(clientId || '').trim();
+  const dashIdx = clean.indexOf('-');
+  if (dashIdx <= 0) return '';
+  const prefix = clean.slice(0, dashIdx);
+  return /^\d{6,20}$/.test(prefix) ? prefix : '';
 }
 
 export function getActiveGoogleDriveSession(): GoogleDriveSession | null {

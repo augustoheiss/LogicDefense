@@ -28,6 +28,9 @@ import {
 import {
   getConfiguredGoogleClientId,
   saveLocalGoogleClientId,
+  getConfiguredGooglePickerApiKey,
+  saveLocalGooglePickerApiKey,
+  extractGoogleCloudProjectNumberFromClientId,
   getActiveGoogleDriveSession,
   signInWithGoogleDrive,
   signOutGoogleDriveSession,
@@ -38,12 +41,14 @@ import {
   saveDriveSpaceBinding,
   clearDriveSpaceBinding,
   createPrivateSpaceSpreadsheet,
+  getDriveFileRemoteMeta,
   listPrivateDrivePermissions,
   grantPrivateUserPermission,
   updatePrivateUserPermission,
   revokeDrivePermission,
   pullSpaceFromDrive,
   pushSpaceToDriveWithMerge,
+  openGoogleDriveSpreadsheetPicker,
   extractDriveFileIdFromInput,
   buildSekundoPrivateDriveAppUrl,
   type DriveSpaceBinding,
@@ -108,16 +113,22 @@ export function GoogleDrivePrivateSharePanel({
   const [customTitle, setCustomTitle] = useState<string>('');
   const [connectUrlInput, setConnectUrlInput] = useState<string>('');
 
-  // OAuth & Client ID setup
+  // OAuth & Client ID + optional Google Picker API Key setup
   const [clientId, setClientId] = useState<string>(() => getConfiguredGoogleClientId());
   const [clientIdDraft, setClientIdDraft] = useState<string>(() => getConfiguredGoogleClientId());
+  const [pickerApiKey, setPickerApiKey] = useState<string>(() => getConfiguredGooglePickerApiKey());
+  const [pickerApiKeyDraft, setPickerApiKeyDraft] = useState<string>(() =>
+    getConfiguredGooglePickerApiKey()
+  );
   const [showSetupGuide, setShowSetupGuide] = useState<boolean>(() => !getConfiguredGoogleClientId());
   const [session, setSession] = useState<GoogleDriveSession | null>(() => getActiveGoogleDriveSession());
 
-  // Drive space bindings & permissions
+  // Drive space bindings & permissions (role & canShare enforced by Google Drive API, never user-chosen)
   const [bindings, setBindings] = useState<Partial<Record<SekundoSpaceId, DriveSpaceBinding>>>(() =>
     loadAllDriveSpaceBindings()
   );
+  const [liveRole, setLiveRole] = useState<'admin' | 'reader' | null>(null);
+  const [liveCanShare, setLiveCanShare] = useState<boolean>(false);
   const [permissions, setPermissions] = useState<DrivePermissionEntry[]>([]);
   const [publicLeakIds, setPublicLeakIds] = useState<string[]>([]);
   const [inviteEmail, setInviteEmail] = useState<string>('');
@@ -134,6 +145,13 @@ export function GoogleDrivePrivateSharePanel({
   const activeDriveEventId = activeBinding
     ? buildDriveEventId(selectedSpace, activeBinding.fileId)
     : null;
+  const effectiveBindingRole: 'admin' | 'reader' =
+    liveRole || activeBinding?.role || 'reader';
+  const isReaderOnly = Boolean(activeBinding) && effectiveBindingRole === 'reader';
+  const canManagePermissions =
+    Boolean(activeBinding) &&
+    effectiveBindingRole === 'admin' &&
+    (liveCanShare || activeBinding?.canShare !== false);
 
   useEffect(() => {
     hydrateMissingDriveEventsFromStoredSnapshots()
@@ -151,36 +169,70 @@ export function GoogleDrivePrivateSharePanel({
   }, [selectedSpace, bindings]);
 
   const refreshPermissions = useCallback(
-    async (tok: string, fileId: string) => {
+    async (tok: string, fileId: string, spaceKey?: SekundoSpaceId) => {
       try {
-        const res = await listPrivateDrivePermissions(tok, fileId);
-        setPermissions(res.permissions);
-        setPublicLeakIds(res.accidentalPublicPermissionIds);
+        const meta = await getDriveFileRemoteMeta(tok, fileId);
+        const roleFromGoogle: 'admin' | 'reader' = meta.canEdit ? 'admin' : 'reader';
+        setLiveRole(roleFromGoogle);
+        setLiveCanShare(meta.canShare);
+
+        if (spaceKey) {
+          const current = loadAllDriveSpaceBindings()[spaceKey];
+          if (
+            current &&
+            current.fileId === fileId &&
+            (current.role !== roleFromGoogle || current.canShare !== meta.canShare)
+          ) {
+            saveDriveSpaceBinding({
+              ...current,
+              role: roleFromGoogle,
+              canShare: meta.canShare,
+            });
+            setBindings(loadAllDriveSpaceBindings());
+          }
+        }
+
+        if (meta.canEdit && meta.canShare) {
+          const res = await listPrivateDrivePermissions(tok, fileId);
+          setPermissions(res.permissions);
+          setPublicLeakIds(res.accidentalPublicPermissionIds);
+        } else {
+          setPermissions([]);
+          setPublicLeakIds([]);
+        }
       } catch {
         setPermissions([]);
+        setPublicLeakIds([]);
       }
     },
     []
   );
 
   useEffect(() => {
+    setLiveRole(activeBinding?.role || null);
+    setLiveCanShare(Boolean(activeBinding?.canShare));
     if (session?.accessToken && activeBinding?.fileId) {
-      refreshPermissions(session.accessToken, activeBinding.fileId);
+      refreshPermissions(session.accessToken, activeBinding.fileId, selectedSpace);
     } else {
       setPermissions([]);
       setPublicLeakIds([]);
     }
-  }, [session?.accessToken, activeBinding?.fileId, refreshPermissions]);
+  }, [session?.accessToken, activeBinding?.fileId, selectedSpace, refreshPermissions]);
 
   const handleSaveClientId = () => {
     const clean = clientIdDraft.trim();
+    const cleanPickerKey = pickerApiKeyDraft.trim();
     saveLocalGoogleClientId(clean);
+    saveLocalGooglePickerApiKey(cleanPickerKey);
     setClientId(clean);
+    setPickerApiKey(cleanPickerKey);
     setShowSetupGuide(false);
     setFeedback({
       tone: clean ? 'emerald' : 'amber',
       text: clean
-        ? 'Google Client ID salvo localmente. Clique em "Entrar" para conectar sua conta Google.'
+        ? cleanPickerKey
+          ? 'Client ID e Chave do Google Picker salvos localmente. Clique em "Entrar com Google" para conectar.'
+          : 'Google Client ID salvo localmente. Clique em "Entrar com Google" para conectar.'
         : 'Client ID removido do navegador.',
     });
   };
@@ -274,14 +326,9 @@ export function GoogleDrivePrivateSharePanel({
     }
   };
 
-  const handleConnectExistingSheet = async () => {
+  const connectSpreadsheetById = async (parsedId: string) => {
     if (!session) {
       setFeedback({ tone: 'amber', text: 'Faça login com sua conta Google primeiro.' });
-      return;
-    }
-    const parsedId = extractDriveFileIdFromInput(connectUrlInput);
-    if (!parsedId) {
-      setFeedback({ tone: 'danger', text: 'Cole uma URL válida do Google Planilhas ou o ID do arquivo.' });
       return;
     }
     try {
@@ -298,6 +345,8 @@ export function GoogleDrivePrivateSharePanel({
         title: pulled.meta.name,
         webViewLink: pulled.meta.webViewLink,
         modules: pulled.decoded.modules.length > 0 ? pulled.decoded.modules : selectedModules,
+        role: pulled.effectiveRole,
+        canShare: pulled.meta.canShare,
         lastRevisionId: pulled.meta.headRevisionId,
         lastSyncedAtIso: new Date().toISOString(),
         lastSyncedByEmail: session.email,
@@ -313,10 +362,12 @@ export function GoogleDrivePrivateSharePanel({
       if (effectiveSpaceId !== selectedSpace) {
         setSelectedSpace(effectiveSpaceId);
       }
+      setLiveRole(pulled.effectiveRole);
+      setLiveCanShare(pulled.meta.canShare);
       setBindings(loadAllDriveSpaceBindings());
       setConnectUrlInput('');
       await onDriveEventsChanged?.();
-      await refreshPermissions(session.accessToken, binding.fileId);
+      await refreshPermissions(session.accessToken, binding.fileId, effectiveSpaceId);
       onWorkspaceHydratedFromDrive?.({
         eventId: imported.eventId,
         spaceId: effectiveSpaceId,
@@ -328,12 +379,51 @@ export function GoogleDrivePrivateSharePanel({
       });
       setFeedback({
         tone: 'emerald',
-        text: `Planilha "${binding.title}" conectada e importada como base dedicada (${pulled.effectiveRole === 'admin' ? 'Admin' : 'Leitor'} · ${imported.scheduleCount} programação · ${imported.territoryCount} territórios · ${imported.participantCount} privilégios). Abra direto nos botões abaixo!`,
+        text: `Planilha "${binding.title}" importada (${
+          pulled.effectiveRole === 'admin'
+            ? 'Definido pelo Host: Admin/Editor'
+            : 'Definido pelo Host: Leitor · Somente Consulta'
+        } · ${imported.scheduleCount} programação · ${imported.territoryCount} territórios · ${
+          imported.participantCount
+        } privilégios).`,
       });
     } catch (err: any) {
       setFeedback({ tone: 'danger', text: err?.message || 'Não foi possível conectar esta planilha.' });
     } finally {
       setBusyLabel(null);
+    }
+  };
+
+  const handleConnectExistingSheet = async () => {
+    const parsedId = extractDriveFileIdFromInput(connectUrlInput);
+    if (!parsedId) {
+      setFeedback({ tone: 'danger', text: 'Cole uma URL válida do Google Planilhas ou o ID do arquivo.' });
+      return;
+    }
+    await connectSpreadsheetById(parsedId);
+  };
+
+  const handleOpenGooglePicker = async () => {
+    if (!session) {
+      setFeedback({ tone: 'amber', text: 'Faça login com sua conta Google primeiro.' });
+      return;
+    }
+    const appId = extractGoogleCloudProjectNumberFromClientId(clientId);
+    try {
+      setBusyLabel('Abrindo Google Picker...');
+      setFeedback(null);
+      const picked = await openGoogleDriveSpreadsheetPicker({
+        accessToken: session.accessToken,
+        apiKey: pickerApiKey,
+        appId,
+      });
+      setBusyLabel(null);
+      if (picked?.fileId) {
+        await connectSpreadsheetById(picked.fileId);
+      }
+    } catch (err: any) {
+      setBusyLabel(null);
+      setFeedback({ tone: 'danger', text: err?.message || 'Não foi possível abrir o Google Picker.' });
     }
   };
 
@@ -418,11 +508,15 @@ export function GoogleDrivePrivateSharePanel({
         title: pulled.meta.name,
         webViewLink: pulled.meta.webViewLink,
         modules: pulled.decoded.modules.length > 0 ? pulled.decoded.modules : activeBinding.modules,
+        role: pulled.effectiveRole,
+        canShare: pulled.meta.canShare,
         lastRevisionId: pulled.meta.headRevisionId,
         lastSyncedAtIso: new Date().toISOString(),
         lastSyncedByEmail: session.email,
       };
       saveDriveSpaceBinding(updatedBinding);
+      setLiveRole(pulled.effectiveRole);
+      setLiveCanShare(pulled.meta.canShare);
       const imported = await upsertDriveLinkedEventFromDecoded({
         binding: updatedBinding,
         role: pulled.effectiveRole,
@@ -633,7 +727,7 @@ export function GoogleDrivePrivateSharePanel({
               Configuração rápida no Google Cloud Console (5 min · gratuito)
             </Text>
             <Text style={[styles.setupStep, { color: c.inkSecondary }]}>
-              1. Ative Google Drive API + Google Sheets API no seu projeto Google Cloud.{'\n'}
+              1. Ative Google Drive API + Google Sheets API (+ Google Picker API opcional para convidados).{'\n'}
               2. Em Tela de Permissão OAuth, adicione o escopo drive.file (evita auditoria paga).{'\n'}
               3. Em Credenciais → ID do Cliente OAuth (Web), adicione origens:{'\n'}
               {'   '}https://sekundo.heisslab.com.br · https://heisslab.com.br · http://localhost:8081{'\n'}
@@ -658,6 +752,22 @@ export function GoogleDrivePrivateSharePanel({
                 label="Console"
                 onPress={() => Linking.openURL('https://console.cloud.google.com/apis/credentials')}
               />
+            </View>
+            <Text style={[styles.metaText, { color: c.inkMuted, marginTop: 4 }]}>
+              Opcional (para convidados abrirem planilhas compartilhadas sob drive.file via Google Picker): Chave de API pública restrita ao domínio:
+            </Text>
+            <View style={styles.inlineInputRow}>
+              <TextInput
+                value={pickerApiKeyDraft}
+                onChangeText={setPickerApiKeyDraft}
+                placeholder="Chave de API do Google Picker (opcional)"
+                placeholderTextColor={c.inkMuted}
+                style={[
+                  styles.input,
+                  { flex: 1, backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+                ]}
+              />
+              <SekundoButton size="sm" variant="secondary" icon="check" label="Salvar" onPress={handleSaveClientId} />
             </View>
           </View>
         )}
@@ -737,7 +847,7 @@ export function GoogleDrivePrivateSharePanel({
 
             <View style={[styles.dividerRow, { borderTopColor: c.border }]}>
               <Text style={[styles.metaText, { color: c.inkMuted }]}>
-                Ou conecte uma planilha Sekundo já existente (cole a URL ou ID):
+                Ou conecte uma planilha Sekundo já existente (o papel Admin ou Leitor é sempre definido pelo Host no Google Drive):
               </Text>
               <View style={styles.inlineInputRow}>
                 <TextInput
@@ -758,13 +868,34 @@ export function GoogleDrivePrivateSharePanel({
                   onPress={handleConnectExistingSheet}
                   disabled={!session || !connectUrlInput.trim() || Boolean(busyLabel)}
                 />
+                <SekundoButton
+                  size="sm"
+                  variant="secondary"
+                  icon="folder"
+                  label="Picker"
+                  onPress={handleOpenGooglePicker}
+                  disabled={!session || Boolean(busyLabel)}
+                />
               </View>
             </View>
           </View>
         ) : (
           <View style={{ gap: 12 }}>
             <View style={[styles.boundBox, { backgroundColor: c.surfaceMuted, borderColor: c.accent }]}>
-              <Text style={[styles.boundTitle, { color: c.inkPrimary }]}>{activeBinding.title}</Text>
+              <View style={styles.rowBetween}>
+                <Text style={[styles.boundTitle, { color: c.inkPrimary, flex: 1 }]}>
+                  {activeBinding.title}
+                </Text>
+                <SekundoBadge
+                  label={
+                    isReaderOnly
+                      ? 'Definido pelo Host: Leitor'
+                      : 'Definido pelo Host: Admin'
+                  }
+                  tone={isReaderOnly ? 'emerald' : 'accent'}
+                  icon={isReaderOnly ? 'eye' : 'shield'}
+                />
+              </View>
               <Text style={[styles.metaText, { color: c.inkMuted }]}>
                 ID: {activeBinding.fileId}
                 {activeBinding.lastSyncedAtIso
@@ -772,17 +903,19 @@ export function GoogleDrivePrivateSharePanel({
                   : ''}
               </Text>
               <View style={styles.actionsWrap}>
+                {!isReaderOnly && (
+                  <SekundoButton
+                    size="sm"
+                    variant="primary"
+                    icon="sync"
+                    label={busyLabel || 'Sincronizar'}
+                    onPress={handlePushSync}
+                    disabled={!session || Boolean(busyLabel)}
+                  />
+                )}
                 <SekundoButton
                   size="sm"
-                  variant="primary"
-                  icon="sync"
-                  label={busyLabel || 'Sincronizar'}
-                  onPress={handlePushSync}
-                  disabled={!session || Boolean(busyLabel)}
-                />
-                <SekundoButton
-                  size="sm"
-                  variant="secondary"
+                  variant={isReaderOnly ? 'primary' : 'secondary'}
                   icon="download"
                   label="Puxar"
                   onPress={handlePullFromSheets}
@@ -910,96 +1043,107 @@ export function GoogleDrivePrivateSharePanel({
               </View>
             )}
 
-            {/* People with Access (Strict Email Permissions) */}
-            <View style={{ gap: 8 }}>
-              <SekundoSectionHeader
-                title="4. Pessoas com Acesso (Somente E-mails Google)"
-                meta="Admins editam no App e no Google Planilhas · Leitores apenas consultam"
-              />
-              <View style={styles.inlineInputRow}>
-                <TextInput
-                  value={inviteEmail}
-                  onChangeText={setInviteEmail}
-                  placeholder="pessoa.autorizada@example.com"
-                  placeholderTextColor={c.inkMuted}
-                  autoCapitalize="none"
-                  keyboardType="email-address"
-                  style={[
-                    styles.input,
-                    { flex: 1, backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
-                  ]}
+            {/* People with Access — Visible ONLY to Host / Admins with canShare from Google Drive */}
+            {canManagePermissions ? (
+              <View style={{ gap: 8 }}>
+                <SekundoSectionHeader
+                  title="4. Pessoas com Acesso (Você como Host define Leitor ou Admin)"
+                  meta="Somente e-mails Google autorizados · O convidado nunca escolhe o próprio papel"
                 />
-                <SekundoSegmentedTabs
-                  value={inviteRole}
-                  onChange={(r) => setInviteRole(r as PrivateDriveRole)}
-                  options={[
-                    { id: 'reader', label: 'Leitor' },
-                    { id: 'writer', label: 'Admin' },
-                  ]}
-                />
-                <SekundoButton
-                  size="sm"
-                  variant="primary"
-                  icon="plus"
-                  label="Adicionar"
-                  onPress={handleAddPerson}
-                  disabled={!session || !inviteEmail.trim() || Boolean(busyLabel)}
-                />
-              </View>
-
-              {permissions.length > 0 && (
-                <View style={{ gap: 6, marginTop: 4 }}>
-                  {permissions
-                    .filter((p) => p.type === 'user')
-                    .map((perm) => {
-                      const isOwner = perm.role === 'owner';
-                      const isWriter = perm.role === 'writer';
-                      return (
-                        <View
-                          key={perm.id}
-                          style={[
-                            styles.permRow,
-                            { backgroundColor: c.surfaceMuted, borderColor: c.border },
-                          ]}
-                        >
-                          <View style={{ flex: 1 }}>
-                            <Text style={[styles.permEmail, { color: c.inkPrimary }]} numberOfLines={1}>
-                              {perm.emailAddress || perm.displayName || 'Usuário Google'}
-                            </Text>
-                            <Text style={[styles.metaText, { color: c.inkMuted }]}>
-                              {isOwner
-                                ? 'Proprietário (Admin Total)'
-                                : isWriter
-                                  ? 'Admin (Pode editar)'
-                                  : 'Leitor (Somente consulta)'}
-                            </Text>
-                          </View>
-                          {!isOwner && (
-                            <View style={styles.actionsWrap}>
-                              <SekundoButton
-                                size="sm"
-                                variant="ghost"
-                                icon="swap"
-                                label={isWriter ? 'Leitor' : 'Admin'}
-                                onPress={() => handleTogglePersonRole(perm)}
-                                disabled={Boolean(busyLabel)}
-                              />
-                              <SekundoButton
-                                size="sm"
-                                variant="danger"
-                                icon="trash"
-                                label="Remover"
-                                onPress={() => handleRevokePerson(perm.id, perm.emailAddress)}
-                                disabled={Boolean(busyLabel)}
-                              />
-                            </View>
-                          )}
-                        </View>
-                      );
-                    })}
+                <View style={styles.inlineInputRow}>
+                  <TextInput
+                    value={inviteEmail}
+                    onChangeText={setInviteEmail}
+                    placeholder="pessoa.autorizada@example.com"
+                    placeholderTextColor={c.inkMuted}
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    style={[
+                      styles.input,
+                      { flex: 1, backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+                    ]}
+                  />
+                  <SekundoSegmentedTabs
+                    value={inviteRole}
+                    onChange={(r) => setInviteRole(r as PrivateDriveRole)}
+                    options={[
+                      { id: 'reader', label: 'Leitor' },
+                      { id: 'writer', label: 'Admin' },
+                    ]}
+                  />
+                  <SekundoButton
+                    size="sm"
+                    variant="primary"
+                    icon="plus"
+                    label="Adicionar"
+                    onPress={handleAddPerson}
+                    disabled={!session || !inviteEmail.trim() || Boolean(busyLabel)}
+                  />
                 </View>
-              )}
-            </View>
+
+                {permissions.length > 0 && (
+                  <View style={{ gap: 6, marginTop: 4 }}>
+                    {permissions
+                      .filter((p) => p.type === 'user')
+                      .map((perm) => {
+                        const isOwner = perm.role === 'owner';
+                        const isWriter = perm.role === 'writer';
+                        return (
+                          <View
+                            key={perm.id}
+                            style={[
+                              styles.permRow,
+                              { backgroundColor: c.surfaceMuted, borderColor: c.border },
+                            ]}
+                          >
+                            <View style={{ flex: 1 }}>
+                              <Text style={[styles.permEmail, { color: c.inkPrimary }]} numberOfLines={1}>
+                                {perm.emailAddress || perm.displayName || 'Usuário Google'}
+                              </Text>
+                              <Text style={[styles.metaText, { color: c.inkMuted }]}>
+                                {isOwner
+                                  ? 'Proprietário (Admin Total)'
+                                  : isWriter
+                                    ? 'Admin (Pode editar)'
+                                    : 'Leitor (Somente consulta)'}
+                              </Text>
+                            </View>
+                            {!isOwner && (
+                              <View style={styles.actionsWrap}>
+                                <SekundoButton
+                                  size="sm"
+                                  variant="ghost"
+                                  icon="swap"
+                                  label={isWriter ? 'Leitor' : 'Admin'}
+                                  onPress={() => handleTogglePersonRole(perm)}
+                                  disabled={Boolean(busyLabel)}
+                                />
+                                <SekundoButton
+                                  size="sm"
+                                  variant="danger"
+                                  icon="trash"
+                                  label="Remover"
+                                  onPress={() => handleRevokePerson(perm.id, perm.emailAddress)}
+                                  disabled={Boolean(busyLabel)}
+                                />
+                              </View>
+                            )}
+                          </View>
+                        );
+                      })}
+                  </View>
+                )}
+              </View>
+            ) : (
+              <View style={[styles.setupBox, { backgroundColor: c.surfaceMuted, borderColor: c.border }]}>
+                <Text style={[styles.setupTitle, { color: c.inkPrimary }]}>
+                  Modo Somente Consulta (Definido pelo Host)
+                </Text>
+                <Text style={[styles.metaText, { color: c.inkSecondary }]}>
+                  Seu papel nesta planilha é controlado diretamente pelo Proprietário/Host no Google Drive. Use o botão "Puxar" para atualizar a visualização no App Sekundo.
+                </Text>
+              </View>
+            )}
           </View>
         )}
       </SekundoCard>
