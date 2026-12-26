@@ -8,6 +8,7 @@
 
 import type { OutputWriter, WriterInput } from '../doc/types';
 import { compileSdocToPdf, S89_4UP_SDOC_YAML, S13S_MULTICYCLE_SDOC_YAML } from '../doc/templates/builtinTemplates';
+import { buildAssignmentBoardSdocYaml } from '../doc/templates/assignmentBoardTemplate';
 import { autoGenerateSdocFromRegistry } from '../doc/schema';
 import { exportGranularCSV, type GranularExportOptions } from '../csv/granularExport';
 import { registryToYaml, type DataYamlExportOptions } from '../yaml/dataYaml';
@@ -57,7 +58,11 @@ export const pdfOutputWriter: OutputWriter<Uint8Array> = {
     let sdocYaml = input.sdocYaml;
     if (!sdocYaml) {
       const tplName = String(input.options?.template || '').toLowerCase();
-      if (tplName.includes('territorio') || tplName.includes('multiciclo') || tplName.includes('ledger')) {
+      if (tplName.includes('quadro') || tplName.includes('board')) {
+        sdocYaml = buildAssignmentBoardSdocYaml(input.registry, {
+          title: input.eventName ? `QUADRO DE DESIGNACOES — ${input.eventName}` : undefined,
+        });
+      } else if (tplName.includes('territorio') || tplName.includes('multiciclo') || tplName.includes('ledger')) {
         sdocYaml = S13S_MULTICYCLE_SDOC_YAML;
       } else if (tplName.includes('4up') || tplName.includes('ficha') || tplName.includes('slips')) {
         sdocYaml = S89_4UP_SDOC_YAML;

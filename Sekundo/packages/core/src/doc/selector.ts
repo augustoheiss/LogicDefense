@@ -53,7 +53,7 @@ function entryToContext(entry: FlatSkeletonEntry, index: number): Record<string,
     // Convenient top-level aliases for 4-Up and common templates
     studentName: entry.value,
     assistantName: (meta.assistantTo as string) || (meta.ajudante as string) || '',
-    date: (meta.date as string) || (meta.data as string) || '',
+    date: (meta.date as string) || (meta.data as string) || (meta.sessionDate as string) || '',
     partTitle: entry.label,
     room: (meta.room as string) || (meta.sala as string) || 'Auditório Principal',
     remarks: (meta.remarks as string) || (meta.notes as string) || '',
@@ -229,11 +229,16 @@ export function evaluateRegistrySelector(
       .map(entryToContext);
   }
 
-  // Non-empty slots: `slots(where: value != '')`
+  // Non-empty slots: `slots(where: value != '')` — exclude section/session headers so chair headers aren't duplicated as individual cards
   if (/^slots\s*\(\s*where\s*:\s*value\s*!=\s*['"]{2}\s*\)$/i.test(expr)) {
-    return registry
-      .filter((e) => e.value && e.value.trim().length > 0)
-      .map(entryToContext);
+    const slotEntries = registry.filter(
+      (e) => e.type !== 'header' && e.value && e.value.trim().length > 0
+    );
+    const effective =
+      slotEntries.length > 0
+        ? slotEntries
+        : registry.filter((e) => e.value && e.value.trim().length > 0);
+    return effective.map(entryToContext);
   }
 
   if (expr === 'slots') {

@@ -83,7 +83,7 @@ layers:
         x: 130
         y: 3
         w: 55
-        text: "{{meta.date | date:'dd/MM/yyyy' | default:'—'}}"
+        text: "{{date | date:'dd/MM/yyyy' | default:'—'}}"
         size: 9
         weight: bold
         align: right

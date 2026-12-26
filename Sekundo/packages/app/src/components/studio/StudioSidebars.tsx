@@ -37,7 +37,7 @@ export function collectAllPrimitives(sdoc: SdocDocument | null): SdocPrimitive[]
         y: f.rect[1],
         w: f.rect[2],
         h: f.rect[3],
-        text: `{{${f.bind}}}`,
+        text: f.defaultValue !== undefined ? f.defaultValue : `{{${f.bind}}}`,
         size: f.size ?? 10,
         weight: f.weight ?? 'normal',
         align: f.align ?? 'left',
@@ -179,12 +179,19 @@ export function StudioInspectorPanel({
 
         {prim.type === 'text' && (
           <>
-            <Text style={styles.propLabel}>Texto / Bind Mustache</Text>
+            <Text style={styles.propLabel}>
+              {sdoc?.fields?.some((f) => f.id === prim.id)
+                ? 'Valor Padrão do Campo Editável'
+                : 'Texto / Bind Mustache'}
+            </Text>
             <TextInput
               testID="prop-input-text"
               style={styles.propInputFull}
               value={String(prim.text ?? '')}
-              onChangeText={(val) => onUpdatePrimitive(prim.id, { text: val })}
+              onChangeText={(val) => {
+                const isField = Boolean(sdoc?.fields?.some((f) => f.id === prim.id));
+                onUpdatePrimitive(prim.id, isField ? { defaultValue: val } : { text: val });
+              }}
               placeholder="{{value}}"
               placeholderTextColor="#64748B"
             />

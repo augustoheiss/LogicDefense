@@ -700,11 +700,15 @@ export function ensureParticipantPrivilegeMatrix(
             (!preserveExplicit && inferredTier === 'coordenador_senior')
         );
 
+  // CRITICAL-02 Fix: Never synthesize a predictable default PIN when the profile was
+  // transport-redacted and already carries a `pinVerifierHash` (prevents PIN bypass on shared links).
   const defaultPin = String(1001 + (index % 8999)).padStart(4, '0');
   const resolvedAccessPin =
     typeof profile.accessPin === 'string' && profile.accessPin.trim().length > 0
       ? profile.accessPin.trim()
-      : defaultPin;
+      : profile.pinVerifierHash
+        ? undefined
+        : defaultPin;
 
   return {
     ...profile,
@@ -718,7 +722,7 @@ export function ensureParticipantPrivilegeMatrix(
     active: profile.active ?? true,
     preserveExplicitCapabilities: preserveExplicit || profile.preserveExplicitCapabilities,
     hasAdminSeal: hasExplicitAdminSeal,
-    accessPin: resolvedAccessPin,
+    ...(resolvedAccessPin !== undefined ? { accessPin: resolvedAccessPin } : {}),
   };
 }
 

@@ -178,6 +178,8 @@ export {
   extractTokenFromURL,
   extractRoomFromURL,
   buildHorizonPayload,
+  sanitizePrivilegeRosterForTransport,
+  sanitizePrivilegeRosterForTransportAsync,
 } from './crypto/tokenGenerator';
 
 export type {
@@ -188,16 +190,23 @@ export type {
 // Roster-Backed Zero-Trust Admission Gate & RBAC (`👑 Selo Admin`)
 export {
   COLLAB_GOVERNANCE_POLICY,
+  PBKDF2_PIN_PREFIX,
+  PBKDF2_PIN_ITERATIONS,
+  isPbkdf2PinVerifier,
   computePinVerifierHash,
+  computePinVerifierHashAsync,
+  verifyPinVerifierAsync,
   getActivePrivilegeKeys,
   hasActivePrivileges,
   hasAdminSealPrivilege,
   buildPermissionsForRole,
   canPerformSpreadsheetAction,
   verifyParticipantAdmission,
+  verifyParticipantAdmissionAsync,
   revalidateSavedSessionPrincipal,
   lockSessionWithPin,
   unlockSessionWithPin,
+  unlockSessionWithPinAsync,
 } from './auth/privilegeAccessGuard';
 export type {
   SpreadsheetAccessRole,
@@ -213,14 +222,21 @@ export type {
 // Tamper-Evident Append-Only Activity & Governance Audit Log
 export {
   ACTIVITY_ACTION_LABELS,
+  AUDIT_SHA256_PREFIX,
   computeAuditHash,
+  computeAuditHashSha256,
+  serializeJcsCanonicalEntry,
   createActivityLogEntry,
+  createActivityLogEntryAsync,
   signActivityLogEntry,
   verifyActivityLogEntrySignature,
   appendActivityLogEntry,
+  appendActivityLogEntryAsync,
   compareActivityLogEntries,
   mergeActivityLogs,
+  mergeActivityLogsAsync,
   verifyActivityLogChain,
+  verifyActivityLogChainAsync,
   exportActivityLogToCsv,
 } from './audit/activityLogEngine';
 export type {
@@ -377,6 +393,7 @@ export {
   packHLC,
   unpackHLC,
   compareHLC,
+  MAX_HLC_FUTURE_DRIFT_MS,
 } from './sync/hlc';
 export type { HLC } from './sync/hlc';
 
@@ -607,6 +624,19 @@ export {
   compileSdocToPdf,
 } from './doc/templates/builtinTemplates';
 
+export {
+  extractAssignmentBoardItemsFromRegistry,
+  buildAssignmentBoardSdocYaml,
+  generateAssignmentBoardPdf,
+  renderSdocWithEditableAcroForm,
+} from './doc/templates/assignmentBoardTemplate';
+export type {
+  AssignmentBoardItem,
+  AssignmentBoardConfig,
+  ResolvedAssignmentBoardConfig,
+  AssignmentBoardPdfResult,
+} from './doc/templates/assignmentBoardTemplate';
+
 // PDF Ingestion Stages (Phase F4: Pure Functions)
 export {
   extractAcroFormStage,
@@ -801,7 +831,6 @@ export {
   createCapabilityLink,
   parseCapabilityUrl,
 } from './share/capabilityLink';
-export { sanitizePrivilegeRosterForTransport } from './crypto/tokenGenerator';
 export type {
   CapabilityBlobEnvelopeV3,
   CreateCapabilityLinkInput,

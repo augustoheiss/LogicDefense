@@ -68,17 +68,27 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Never intercept or cache API, A2A, signaling, capability blobs, short links, SW, or URLs with credentials
+  // MEDIUM-03 Fix: Strip BASE_PATH before prefix checks so subpath deployments never bypass exclusions
+  const relPath =
+    BASE_PATH && url.pathname.startsWith(BASE_PATH)
+      ? url.pathname.slice(BASE_PATH.length) || '/'
+      : url.pathname;
   if (
     url.origin === self.location.origin &&
-    (url.pathname.startsWith('/api/') ||
-      url.pathname.startsWith('/a2a/') ||
-      url.pathname.startsWith('/signal/') ||
-      url.pathname.startsWith('/share/') ||
-      url.pathname.startsWith('/s/') ||
-      url.pathname.startsWith('/webhooks/') ||
-      url.pathname.endsWith('/sw.js') ||
+    (relPath.startsWith('/api/') ||
+      relPath.startsWith('/a2a/') ||
+      relPath.startsWith('/signal/') ||
+      relPath.startsWith('/share/') ||
+      relPath.startsWith('/s/') ||
+      relPath === '/view' ||
+      relPath.startsWith('/view/') ||
+      relPath.startsWith('/webhooks/') ||
+      relPath.endsWith('/sw.js') ||
       url.searchParams.has('api_key') ||
-      url.searchParams.has('token'))
+      url.searchParams.has('token') ||
+      url.searchParams.has('data') ||
+      url.searchParams.has('r') ||
+      url.searchParams.has('w'))
   ) {
     return;
   }

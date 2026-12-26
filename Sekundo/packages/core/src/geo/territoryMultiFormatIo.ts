@@ -380,9 +380,24 @@ function writeUint32LE(buf: Uint8Array, offset: number, val: number): void {
   buf[offset + 3] = (val >>> 24) & 0xff;
 }
 
+const MAX_ZIP_ENTRIES = 128;
+const MAX_TOTAL_ZIP_UNCOMPRESSED_BYTES = 25 * 1024 * 1024;
+
 export function extractZipEntries(zipBytes: Uint8Array): Map<string, Uint8Array> {
   const entries = new Map<string, Uint8Array>();
   const decoder = new TextDecoder('utf-8');
+  let totalUncompressed = 0;
+
+  const storeEntry = (name: string, data: Uint8Array) => {
+    if (entries.size >= MAX_ZIP_ENTRIES) {
+      throw new Error(`ZIP security limit exceeded: more than ${MAX_ZIP_ENTRIES} entries.`);
+    }
+    totalUncompressed += data.byteLength;
+    if (totalUncompressed > MAX_TOTAL_ZIP_UNCOMPRESSED_BYTES) {
+      throw new Error(`ZIP security limit exceeded: aggregate uncompressed size > ${MAX_TOTAL_ZIP_UNCOMPRESSED_BYTES} bytes.`);
+    }
+    entries.set(name, data);
+  };
 
   // Prefer Central Directory at end of ZIP (supports data descriptors cleanly)
   let eocdOffset = -1;
@@ -400,6 +415,9 @@ export function extractZipEntries(zipBytes: Uint8Array): Map<string, Uint8Array>
 
   if (eocdOffset !== -1) {
     const totalEntries = readUint16LE(zipBytes, eocdOffset + 10);
+    if (totalEntries > MAX_ZIP_ENTRIES) {
+      throw new Error(`ZIP security limit exceeded: archive declares ${totalEntries} entries (max ${MAX_ZIP_ENTRIES}).`);
+    }
     const cdOffset = readUint32LE(zipBytes, eocdOffset + 16);
     let ptr = cdOffset;
     for (let idx = 0; idx < totalEntries && ptr + 46 <= zipBytes.length; idx++) {
@@ -419,9 +437,9 @@ export function extractZipEntries(zipBytes: Uint8Array): Map<string, Uint8Array>
         const dataStart = localHeaderOffset + 30 + lNameLen + lExtraLen;
         const rawSlice = zipBytes.subarray(dataStart, dataStart + compSize);
         if (method === 0) {
-          entries.set(name, rawSlice);
+          storeEntry(name, rawSlice);
         } else if (method === 8) {
-          entries.set(name, inflateRawSync(rawSlice));
+          storeEntry(name, inflateRawSync(rawSlice));
         }
       }
     }
@@ -441,9 +459,9 @@ export function extractZipEntries(zipBytes: Uint8Array): Map<string, Uint8Array>
     const dataStart = offset + 30 + nameLen + extraLen;
     const rawSlice = zipBytes.subarray(dataStart, dataStart + compSize);
     if (method === 0) {
-      entries.set(name, rawSlice);
+      storeEntry(name, rawSlice);
     } else if (method === 8) {
-      entries.set(name, inflateRawSync(rawSlice));
+      storeEntry(name, inflateRawSync(rawSlice));
     }
     offset = dataStart + compSize;
   }
@@ -526,14 +544,21 @@ function buildStoredZipArchive(files: Array<{ name: string; data: Uint8Array }>)
 }
 
 function unescapeXmlEntities(str: string): string {
+  // MEDIUM-07: Decode numeric entities safely (guard <= 0x10FFFF) and decode &amp; LAST to prevent double-unescaping
   return str
+    .replace(/&#x([0-9a-fA-F]{1,8});/g, (m, hex) => {
+      const cp = parseInt(hex, 16);
+      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    })
+    .replace(/&#(\d{1,8});/g, (m, dec) => {
+      const cp = parseInt(dec, 10);
+      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    })
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, '&')
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)));
+    .replace(/&amp;/g, '&');
 }
 
 function escapeXmlEntities(str: string): string {
@@ -696,8 +721,12 @@ export function buildXlsxBytesFromGrid(
       const rawVal = row[c] ?? '';
       if (rawVal === '') continue;
       const cellRef = `${zeroIndexToColLetters(c)}${rowNum}`;
-      // CWE-1236 formula injection protection
-      const safeVal = /^[=+\-@]/.test(rawVal) && isNaN(Number(rawVal)) ? `'${rawVal}` : rawVal;
+      // MEDIUM-06: CWE-1236 formula injection protection (catches leading whitespace, tabs, CR, and = + - @)
+      const trimmedStart = rawVal.trimStart();
+      const needsNeutralize =
+        (/^[\t\r]/.test(rawVal) || /^[=+\-@]/.test(trimmedStart)) &&
+        isNaN(Number(rawVal.trim()));
+      const safeVal = needsNeutralize ? `'${rawVal}` : rawVal;
       const sIdx = getSharedStringIdx(safeVal);
       cellParts.push(`<c r="${cellRef}" t="s"><v>${sIdx}</v></c>`);
     }

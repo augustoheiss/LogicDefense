@@ -1551,39 +1551,27 @@ function useCoinDBInternal(): CoinDBState {
     }
     setSelectedMonth('all');
 
-    // 2. Tratar Chave API & sincronia SOMENTE após persistência confirmada (evita efeitos colaterais em StorageQuotaError)
-    let activeApiKey = payload.apiKey || '';
+    // 2. HIGH-06 Security Fix: NEVER auto-adopt an arbitrary `api_key` from an imported CSV
+    // (prevents Trojan CSV silent financial exfiltration & cloud-sync hijack). Also never clear
+    // user revocation (`coin_api_revoked_*`) from untrusted import metadata.
+    let activeApiKey = '';
     let keyWasAutoRenewed = false;
-    const isRedactedPlaceholder =
-      activeApiKey === 'am_sheet_example_fictitious' ||
-      activeApiKey === 'am_sheet_live_local';
     const isRevoked = (await getApiStorageItem(`coin_api_revoked_${effectiveTableId}`)) === 'true';
+    const existingLocalKey = await getApiStorageItem(`coin_api_key_${effectiveTableId}`);
 
-    if (activeApiKey && !isRedactedPlaceholder) {
-      await removeApiStorageItem(`coin_api_revoked_${effectiveTableId}`);
-      const valCheck = await validateApiKey(activeApiKey);
-      if (!valCheck.valid) {
-        console.warn(`[CSV Import] Chave API no CSV (${activeApiKey.slice(0, 15)}...) está ${valCheck.expired ? 'EXPIRADA' : 'INVÁLIDA'}. Gerando nova chave API para a planilha ${effectiveTableId}...`);
-        const genRes = await generateNewApiKey(effectiveTableId);
-        if (genRes && genRes.apiKey) {
-          activeApiKey = genRes.apiKey;
-          keyWasAutoRenewed = true;
-        }
-      }
-    } else if (!isRevoked) {
-      const existingKey = await getApiStorageItem(`coin_api_key_${effectiveTableId}`);
-      if (existingKey) {
-        const valCheck = await validateApiKey(existingKey);
+    if (!isRevoked) {
+      if (existingLocalKey) {
+        const valCheck = await validateApiKey(existingLocalKey);
         if (!valCheck.valid) {
           const genRes = await generateNewApiKey(effectiveTableId);
           if (genRes && genRes.apiKey) {
             activeApiKey = genRes.apiKey;
             keyWasAutoRenewed = true;
           } else {
-            activeApiKey = existingKey;
+            activeApiKey = existingLocalKey;
           }
         } else {
-          activeApiKey = existingKey;
+          activeApiKey = existingLocalKey;
         }
       } else {
         const ensured = await ensureApiKeyForTable(effectiveTableId);
@@ -1593,6 +1581,10 @@ function useCoinDBInternal(): CoinDBState {
         }
       }
     }
+    const isRedactedPlaceholder =
+      !activeApiKey ||
+      activeApiKey === 'am_sheet_example_fictitious' ||
+      activeApiKey === 'am_sheet_live_local';
     if (activeApiKey && !isRedactedPlaceholder) {
       await setVolatileApiKey(`coin_api_key_${effectiveTableId}`, activeApiKey);
       await setVolatileApiKey('coin_active_api_key', activeApiKey);

@@ -410,6 +410,10 @@ export class SdocCstMutator {
    * Sets any path in-place on the YAML CST while preserving comments.
    */
   public static setInPlace(yamlSource: string, path: (string | number)[], value: unknown): string {
+    const FORBIDDEN_CST_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+    if (!Array.isArray(path) || path.some((seg) => FORBIDDEN_CST_KEYS.has(String(seg)))) {
+      return yamlSource;
+    }
     try {
       const doc = parseDocument(
         yamlSource.length <= 512_000 && (yamlSource.match(/(^|[\s,:[\]{}])\*[A-Za-z0-9_-]+/g) || []).length <= 100
@@ -492,7 +496,7 @@ export function autoGenerateSdocFromRegistry(
     '# Sekundo Document (.sdoc.yaml) — Gerado Automaticamente',
     '# Edite qualquer coordenada (em mm, origem topo-esquerdo) ou arraste no Canvas.',
     'sdoc: 1',
-    `name: "${title.replace(/"/g, '\\"')}"`,
+    `name: ${JSON.stringify(title)}`,
     'page:',
     '  format: a4',
     '  orientation: portrait',

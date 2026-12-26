@@ -40,6 +40,7 @@ export interface SSDTokenPayload {
   verifyPub?: string;
 }
 
+const MAX_SEEN_NONCES = 10_000;
 const _seenNonces = new Map<string, number>();
 
 function pruneSeenNonces(nowMs: number): void {
@@ -47,6 +48,11 @@ function pruneSeenNonces(nowMs: number): void {
     if (nowMs >= expMs) {
       _seenNonces.delete(nonce);
     }
+  }
+  while (_seenNonces.size >= MAX_SEEN_NONCES) {
+    const oldestKey = _seenNonces.keys().next().value;
+    if (oldestKey === undefined) break;
+    _seenNonces.delete(oldestKey);
   }
 }
 

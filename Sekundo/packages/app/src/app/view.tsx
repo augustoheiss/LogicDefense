@@ -104,16 +104,29 @@ export default function TokenViewer() {
   const [nodeEmail, setNodeEmail] = useState('');
   const [, setParentNodeKey] = useState<string | null>(null);
 
-  // Auto-resolve token on param load or browser hash/query
+  // Auto-resolve token on param load or browser hash/query & scrub URL fragment/query (MEDIUM-04)
   useEffect(() => {
+    const scrubSensitiveUrl = () => {
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && window.history?.replaceState) {
+        if (window.location.hash || window.location.search.includes('data=')) {
+          try {
+            window.history.replaceState(null, '', window.location.pathname);
+          } catch {
+            // ignore restricted history environments
+          }
+        }
+      }
+    };
     if (dataParam) {
       setTokenInput(dataParam);
+      scrubSensitiveUrl();
       return;
     }
     if (typeof window !== 'undefined' && window.location?.href) {
       const fromHref = extractTokenFromURL(window.location.href);
       if (fromHref) {
         setTokenInput(fromHref);
+        scrubSensitiveUrl();
       }
     }
   }, [dataParam]);
@@ -608,8 +621,8 @@ export default function TokenViewer() {
   const handleExportSpreadsheetCsv = async () => {
     if (!canExport || !principal || !payload) return;
 
-    const scheduleNodes = selectEnginePartitionNodes(payload.skeleton, 'schedule');
-    const territoryNodes = selectEnginePartitionNodes(payload.skeleton, 'territory');
+    const scheduleNodes = selectEnginePartitionNodes(payload.skeleton, 'roster_assignments');
+    const territoryNodes = selectEnginePartitionNodes(payload.skeleton, 'territory_logistics');
     const csvContent = exportOmniCsvBundle({
       unitName: payload.eventName,
       scheduleRegistry: scheduleNodes.length > 0 ? scheduleNodes : payload.skeleton,
@@ -648,11 +661,11 @@ export default function TokenViewer() {
   const visibleNodesForTab = useMemo(() => {
     if (!payload) return [];
     if (activeSheetTab === 'SCHEDULE') {
-      const sched = selectEnginePartitionNodes(payload.skeleton, 'schedule');
+      const sched = selectEnginePartitionNodes(payload.skeleton, 'roster_assignments');
       return sched.length > 0 ? sched : payload.skeleton;
     }
     if (activeSheetTab === 'TERRITORY') {
-      const terr = selectEnginePartitionNodes(payload.skeleton, 'territory');
+      const terr = selectEnginePartitionNodes(payload.skeleton, 'territory_logistics');
       return terr.length > 0 ? terr : payload.skeleton;
     }
     return payload.skeleton;

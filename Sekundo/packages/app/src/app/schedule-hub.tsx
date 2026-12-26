@@ -52,6 +52,7 @@ import {
   loadSavedPrivilegeParticipants,
   savePrivilegeParticipants,
   loadSavedScheduleRegistry,
+  saveScheduleRegistry,
   loadSavedTerritoryRegistry,
   saveTerritoryRegistry,
   persistTerritoryRegistryMutation,
@@ -81,6 +82,8 @@ import {
   generateCommitmentICS,
   generateTerritoryS13AndCardsPDF,
   compileSdocToPdf,
+  generateAssignmentBoardPdf,
+  extractAssignmentBoardItemsFromRegistry,
   sanitizeLegacySensitiveText,
   exportScheduleHubToCsv,
   importScheduleHubFromCsv,
@@ -109,6 +112,7 @@ import { SekundoImportModal } from '../components/csv/SekundoImportModal';
 import { SearchableVerticalFilter } from '../components/ui/SearchableVerticalFilter';
 import { useSekundoTheme } from '../theme/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
+import { deliverFile } from '../utils/deliverFile';
 import { SekundoIcon } from '../components/ui/SekundoIcons';
 import {
   SekundoAppShell,
@@ -197,7 +201,7 @@ export default function ScheduleHubConsole() {
     setIsHydrated(true);
   }, []);
   const isDesktop = isHydrated && width >= 900;
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, openPrivileges } = useLocalSearchParams<{ id?: string; openPrivileges?: string }>();
   const eventId = id || '';
 
   const { flatRegistry, updateNode, saveSkeleton } = useSkeleton(eventId);
@@ -349,7 +353,14 @@ export default function ScheduleHubConsole() {
   const [showParticipantPicker, setShowParticipantPicker] = useState(false);
   const [participantSearch, setParticipantSearch] = useState('');
   const [activeTab, setActiveTab] = useState<'schedule' | 'territories'>('schedule');
-  const [showPrivilegeMatrixModal, setShowPrivilegeMatrixModal] = useState(false);
+  const [showPrivilegeMatrixModal, setShowPrivilegeMatrixModal] = useState(
+    () => openPrivileges === '1' || openPrivileges === 'true'
+  );
+  useEffect(() => {
+    if (openPrivileges === '1' || openPrivileges === 'true') {
+      setShowPrivilegeMatrixModal(true);
+    }
+  }, [openPrivileges]);
   const [showActivityLogModal, setShowActivityLogModal] = useState(false);
   const [activityLogEntries, setActivityLogEntries] = useState<ActivityLogEntry[]>([]);
   const [lastAutoAssignSummaryText, setLastAutoAssignSummaryText] = useState<string | null>(null);
@@ -826,36 +837,31 @@ export default function ScheduleHubConsole() {
       filename = `sekundo_omni_geral_salvo_${dateStamp}.csv`;
     }
 
-    if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
-    }
+    await deliverFile('\uFEFF' + csvContent, filename, 'text/csv;charset=utf-8');
     setStatusBanner(`📤 Arquivo "${filename}" exportado!`);
   };
 
-  // Print Full Event Sheet to PDF (The only place where full vertical roll-down happens!)
+  // Print Single-Sheet Notice Board PDF ("Quadro de Designações" — Guaranteed 1 Page A4, zero overflow)
   const handlePrintFullEventPdf = async () => {
     if (!currentSession) return;
     try {
       setGeneratingPdf(true);
-      const sdocYaml = buildFullEventSheetSdocYaml(currentSession, activeUnitName);
-      const { pdfBytes } = await compileSdocToPdf(sdocYaml, activeScheduleRegistry);
-      if (Platform.OS === 'web' && typeof document !== 'undefined') {
-        const blob = new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `Folha_Evento_Completa_${currentSession.key}.pdf`;
-        a.click();
-        URL.revokeObjectURL(url);
-      }
+      const boardItems = extractAssignmentBoardItemsFromRegistry(activeScheduleRegistry, {
+        sessionKey: currentSession.key,
+      });
+      const res = await generateAssignmentBoardPdf(boardItems, {
+        title: 'QUADRO DE DESIGNACOES',
+        subtitle: `${activeUnitName} — ${currentSession.label}`,
+        periodLabel: currentSession.sessionDate || undefined,
+        editableAcroForm: false,
+      });
+      await deliverFile(
+        res.pdfBytes,
+        `Quadro_Designacoes_${currentSession.key}.pdf`,
+        'application/pdf'
+      );
       setStatusBanner(
-        `🖨️ Folha PDF Completa gerada para "${currentSession.label}" (listagem integral na folha A4)!`
+        `🖨️ Quadro PDF gerado em ${res.pageCount} única folha A4 para "${currentSession.label}" (${res.renderedItemCount} designações)!`
       );
     } catch (e: any) {
       setStatusBanner(`❌ Erro ao gerar PDF do evento: ${e.message}`);
@@ -872,15 +878,11 @@ export default function ScheduleHubConsole() {
         serviceYear: s13ServiceYear,
         includeQuadraCards: false,
       });
-      if (Platform.OS === 'web' && typeof document !== 'undefined') {
-        const blob = new Blob([res.pdfBytes as unknown as BlobPart], { type: 'application/pdf' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `Registro_Territorios_${s13ServiceYear}.pdf`;
-        a.click();
-        URL.revokeObjectURL(url);
-      }
+      await deliverFile(
+        res.pdfBytes,
+        `Registro_Territorios_${s13ServiceYear}.pdf`,
+        'application/pdf'
+      );
       setStatusBanner(`🖨️ PDF Multi-Ciclo de Territórios gerado (${res.territoryCount} setores)!`);
     } catch (e: any) {
       setStatusBanner(`❌ Erro ao gerar PDF de Territórios: ${e.message}`);
@@ -932,9 +934,13 @@ export default function ScheduleHubConsole() {
     if (eventId && flatRegistry.length > 0) {
       await updateNode(slot.key, { meta: nextMeta });
     } else {
-      setLocalScheduleRegistry((prev) =>
-        prev.map((entry) => (entry.key === slot.key ? { ...entry, meta: nextMeta } : entry))
-      );
+      setLocalScheduleRegistry((prev) => {
+        const next = prev.map((entry) =>
+          entry.key === slot.key ? { ...entry, meta: nextMeta } : entry
+        );
+        saveScheduleRegistry(next).catch(() => undefined);
+        return next;
+      });
     }
   };
 
@@ -958,11 +964,13 @@ export default function ScheduleHubConsole() {
     if (eventId && flatRegistry.length > 0) {
       await updateNode(slot.key, { value: newValue, meta });
     } else {
-      setLocalScheduleRegistry((prev) =>
-        prev.map((entry) =>
+      setLocalScheduleRegistry((prev) => {
+        const next = prev.map((entry) =>
           entry.key === slot.key ? { ...entry, value: newValue, meta } : entry
-        )
-      );
+        );
+        saveScheduleRegistry(next).catch(() => undefined);
+        return next;
+      });
     }
     setShowReassignList(null);
     setStatusBanner(`✅ Designação "${slot.label}" atualizada para ${person.name}!`);

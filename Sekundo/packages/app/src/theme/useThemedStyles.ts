@@ -100,11 +100,19 @@ function mapBgColor(raw: string, c: SekundoThemeTokens['colors']): string {
     }
   }
 
-  // Translucent dark surfaces (e.g. rgba(15, 23, 42, 0.9))
-  if (raw.startsWith('rgba(15, 23, 42') || raw.startsWith('rgba(11, 17, 32') || raw.startsWith('rgba(10, 15, 26') || raw.startsWith('rgba(2, 6, 23')) {
-    if (raw.includes('0.7') || raw.includes('0.6') || raw.includes('0.5') || raw.includes('0.45')) {
-      return c.overlay;
+  // Translucent dark surfaces: preserve real backdrop translucency (e.g. 0.25, 0.55, 0.8, 0.85, 0.88)
+  // instead of turning modal/CAD popover overlays into 100% opaque solid surfaces!
+  const darkRgbaMatch = raw.match(
+    /^rgba\(\s*(15\s*,\s*23\s*,\s*42|11\s*,\s*17\s*,\s*32|10\s*,\s*15\s*,\s*26|2\s*,\s*6\s*,\s*23|0\s*,\s*0\s*,\s*0)\s*,\s*([0-9.]+)\s*\)$/
+  );
+  if (darkRgbaMatch) {
+    const alpha = parseFloat(darkRgbaMatch[2]);
+    if (!Number.isNaN(alpha) && alpha < 0.92) {
+      return alpha <= 0.32 ? 'rgba(15, 23, 42, 0.22)' : c.overlay;
     }
+    return c.surface;
+  }
+  if (raw.startsWith('rgba(18, 21, 28') || raw.startsWith('rgba(18,21,28')) {
     return c.surface;
   }
   if (raw.startsWith('rgba(30, 41, 59') || raw.startsWith('rgba(17, 24, 39')) {

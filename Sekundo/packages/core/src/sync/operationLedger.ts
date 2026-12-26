@@ -134,13 +134,31 @@ export function applyOperationToRegistry(
 
   if (op.field === '__node_upsert__' && op.newValue && typeof op.newValue === 'object') {
     const incomingNode = op.newValue as FlatSkeletonEntry;
+    // HIGH-08: Pin key to op.nodeKey, allowlist safe FlatSkeletonEntry fields, and strip prototype/credential keys from meta
+    const safeMeta: Record<string, unknown> = {};
+    if (incomingNode.meta && typeof incomingNode.meta === 'object' && !Array.isArray(incomingNode.meta)) {
+      for (const [k, v] of Object.entries(incomingNode.meta)) {
+        if (FORBIDDEN_PROTO_KEYS.has(k) || k === 'accessPin' || k === 'pinVerifierHash' || k === 'hasAdminSeal') {
+          continue;
+        }
+        safeMeta[k] = v;
+      }
+    }
+    const sanitizedNode: FlatSkeletonEntry = {
+      key: op.nodeKey,
+      type: incomingNode.type || 'slot',
+      label: typeof incomingNode.label === 'string' ? incomingNode.label : '',
+      value: typeof incomingNode.value === 'string' ? incomingNode.value : '',
+      email: typeof incomingNode.email === 'string' ? incomingNode.email : '',
+      meta: safeMeta,
+    };
     const exists = registry.some((entry) => entry.key === op.nodeKey);
     if (!exists) {
-      return [...registry, { ...incomingNode, meta: { ...(incomingNode.meta || {}) } }];
+      return [...registry, sanitizedNode];
     }
     return registry.map((entry) =>
       entry.key === op.nodeKey
-        ? { ...entry, ...incomingNode, meta: { ...(entry.meta || {}), ...(incomingNode.meta || {}) } }
+        ? { ...entry, ...sanitizedNode, meta: { ...(entry.meta || {}), ...safeMeta } }
         : entry
     );
   }

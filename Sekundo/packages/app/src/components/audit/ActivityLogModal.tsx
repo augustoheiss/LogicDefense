@@ -8,7 +8,7 @@
  * - Allows exporting the audit trail to CSV ONLY if the current user holds the `👑 Selo Admin`.
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Modal,
   View,
@@ -22,7 +22,7 @@ import {
   type CollabPeerPresence,
   type AuthenticatedSessionPrincipal,
   ACTIVITY_ACTION_LABELS,
-  verifyActivityLogChain,
+  verifyActivityLogChainAsync,
   exportActivityLogToCsv,
   canPerformSpreadsheetAction,
 } from '@sekundo/core';
@@ -56,7 +56,25 @@ export function ActivityLogModal({
   const styles = useThemedStyles(rawStyles);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('ALL');
 
-  const chainCheck = useMemo(() => verifyActivityLogChain(entries), [entries]);
+  const [chainCheck, setChainCheck] = useState<{
+    valid: boolean;
+    brokenAtIndex?: number;
+    totalEntries: number;
+  }>({ valid: true, totalEntries: entries.length });
+
+  useEffect(() => {
+    let cancelled = false;
+    verifyActivityLogChainAsync(entries)
+      .then((res) => {
+        if (!cancelled) setChainCheck(res);
+      })
+      .catch(() => {
+        if (!cancelled) setChainCheck({ valid: false, totalEntries: entries.length });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [entries]);
 
   const canExportAudit = useMemo(
     () =>

@@ -6,6 +6,7 @@ import {
   createSetFieldValueOp, reconcileDocFieldOps, createHLC, tickHLC,
   computeTemplateFingerprintSha256, sdocProvenanceBus, SdocTransactionOrigin,
   S89_4UP_SDOC_YAML, S13S_MULTICYCLE_SDOC_YAML, autoGenerateSdocFromRegistry, writeUnifiedOutput,
+  buildAssignmentBoardSdocYaml, renderSdocWithEditableAcroForm,
 } from '@sekundo/core';
 import {
   saveSdocTemplate, loadSdocTemplate, loadBlob, saveFormYaml, loadFormYaml,
@@ -19,17 +20,29 @@ export interface UseSdocDocumentOptions {
   eventId?: string;
   eventName?: string;
   registry?: FlatRegistry;
-  initialPreset?: 'fichas-4up' | 'territorios-multiciclo' | 'auto' | string;
+  initialPreset?: 'quadro-designacoes' | 'saved-board' | 'fichas-4up' | 'territorios-multiciclo' | 'auto' | string;
+  explicitPreset?: boolean;
 }
 
 export function useSdocDocument({
   eventId = 'global',
   eventName = 'Sekundo',
   registry = [],
-  initialPreset = 'fichas-4up',
+  initialPreset = 'quadro-designacoes',
+  explicitPreset = false,
 }: UseSdocDocumentOptions) {
   const templateStorageId = `studio_${eventId}`;
-  const [yamlText, setYamlTextState] = useState<string>(S89_4UP_SDOC_YAML);
+  const [yamlText, setYamlTextState] = useState<string>(() =>
+    initialPreset === 'fichas-4up'
+      ? S89_4UP_SDOC_YAML
+      : initialPreset === 'territorios-multiciclo'
+      ? S13S_MULTICYCLE_SDOC_YAML
+      : buildAssignmentBoardSdocYaml(registry, {
+          title: 'QUADRO DE DESIGNACOES',
+          subtitle: `${eventName} — Folha Unica para Quadro de Avisos`,
+          includeEditableFields: true,
+        })
+  );
   const [undoStack, setUndoStack] = useState<string[]>([]);
   const [redoStack, setRedoStack] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -44,50 +57,92 @@ export function useSdocDocument({
   const [formValues, setFormValues] = useState<Record<string, FormFieldValue>>({});
   const [hlcOps, setHlcOps] = useState<DocFieldOperation[]>([]);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const hlcClockRef = useRef(createHLC('node-studio'));
   const initializedRef = useRef(false);
+  const prevFieldDefaultsRef = useRef<Record<string, FormFieldValue>>({});
 
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
-    loadSdocTemplate(templateStorageId).then((saved) => {
-      const isLegacyImitatedTemplate =
-        saved &&
-        (saved.includes('REGISTRO DE DESIGNACAO') ||
-          saved.includes('Registro de Designação') ||
-          saved.includes('Terr. n.o') ||
-          saved.includes('Ao iniciar uma nova folha') ||
-          saved.includes('REG-TERR-4C') ||
-          saved.includes('territorios-multiciclo.sdoc.yaml') ||
-          saved.includes('fichas-4up.sdoc.yaml'));
+    Promise.all([loadSdocTemplate(templateStorageId), loadFormYaml(templateStorageId)]).then(
+      ([saved, savedForm]) => {
+        const isLegacyImitatedTemplate =
+          saved &&
+          (saved.includes('REGISTRO DE DESIGNACAO') ||
+            saved.includes('Registro de Designação') ||
+            saved.includes('Terr. n.o') ||
+            saved.includes('Ao iniciar uma nova folha') ||
+            saved.includes('REG-TERR-4C') ||
+            saved.includes('territorios-multiciclo.sdoc.yaml') ||
+            saved.includes('fichas-4up.sdoc.yaml'));
 
-      if (saved && saved.trim().length > 0 && !isLegacyImitatedTemplate) {
-        setYamlTextState(saved);
-      } else if (initialPreset === 'auto' && registry.length > 0) {
-        const next = autoGenerateSdocFromRegistry(registry, eventName);
-        setYamlTextState(next);
-        saveSdocTemplate(templateStorageId, next).catch(() => {});
-      } else if (
-        initialPreset === 'territorios-multiciclo' ||
-        (isLegacyImitatedTemplate && saved?.includes('Terr. n.o'))
-      ) {
-        setYamlTextState(S13S_MULTICYCLE_SDOC_YAML);
-        saveSdocTemplate(templateStorageId, S13S_MULTICYCLE_SDOC_YAML).catch(() => {});
-      } else if (isLegacyImitatedTemplate) {
-        setYamlTextState(S89_4UP_SDOC_YAML);
-        saveSdocTemplate(templateStorageId, S89_4UP_SDOC_YAML).catch(() => {});
+        let resolvedYaml: string;
+        if (explicitPreset && initialPreset !== 'saved-board') {
+          resolvedYaml =
+            initialPreset === 'territorios-multiciclo'
+              ? S13S_MULTICYCLE_SDOC_YAML
+              : initialPreset === 'fichas-4up'
+              ? S89_4UP_SDOC_YAML
+              : initialPreset === 'auto' && registry.length > 0
+              ? autoGenerateSdocFromRegistry(registry, eventName)
+              : buildAssignmentBoardSdocYaml(registry, {
+                  title: 'QUADRO DE DESIGNACOES',
+                  subtitle: `${eventName} — Folha Unica para Quadro de Avisos`,
+                  includeEditableFields: true,
+                });
+          saveSdocTemplate(templateStorageId, resolvedYaml).catch(() => {});
+        } else if (saved && saved.trim().length > 0 && !isLegacyImitatedTemplate) {
+          resolvedYaml = saved;
+        } else if (initialPreset === 'auto' && registry.length > 0) {
+          resolvedYaml = autoGenerateSdocFromRegistry(registry, eventName);
+          saveSdocTemplate(templateStorageId, resolvedYaml).catch(() => {});
+        } else if (
+          initialPreset === 'territorios-multiciclo' ||
+          (isLegacyImitatedTemplate && saved?.includes('Terr. n.o'))
+        ) {
+          resolvedYaml = S13S_MULTICYCLE_SDOC_YAML;
+          saveSdocTemplate(templateStorageId, resolvedYaml).catch(() => {});
+        } else if (initialPreset === 'fichas-4up') {
+          resolvedYaml = S89_4UP_SDOC_YAML;
+          saveSdocTemplate(templateStorageId, resolvedYaml).catch(() => {});
+        } else {
+          resolvedYaml = buildAssignmentBoardSdocYaml(registry, {
+            title: 'QUADRO DE DESIGNACOES',
+            subtitle: `${eventName} — Folha Unica para Quadro de Avisos`,
+            includeEditableFields: true,
+          });
+          saveSdocTemplate(templateStorageId, resolvedYaml).catch(() => {});
+        }
+
+        setYamlTextState(resolvedYaml);
+
+        const parsedDoc = parseSdocYaml(resolvedYaml).doc;
+        const yamlDefaults: Record<string, FormFieldValue> = {};
+        for (const f of parsedDoc?.fields || []) {
+          const key = f.name || f.bind.replace(/^input\./, '') || f.id;
+          if (f.defaultValue !== undefined) {
+            yamlDefaults[key] = f.defaultValue;
+          }
+        }
+        prevFieldDefaultsRef.current = yamlDefaults;
+
+        let mergedValues: Record<string, FormFieldValue> = { ...yamlDefaults };
+        if (!explicitPreset && savedForm && savedForm.trim().length > 0) {
+          try {
+            const firstVals = parseFormRecordYaml(savedForm).records[0]?.values;
+            if (firstVals) {
+              mergedValues = { ...yamlDefaults, ...firstVals };
+            }
+          } catch {
+            // ignore malformed saved form
+          }
+        }
+        setFormValues(mergedValues);
+        setIsHydrated(true);
       }
-    });
-    loadFormYaml(templateStorageId).then((savedForm) => {
-      if (!savedForm) return;
-      try {
-        const firstVals = parseFormRecordYaml(savedForm).records[0]?.values;
-        if (firstVals) setFormValues(firstVals);
-      } catch {
-        // ignore malformed saved form
-      }
-    });
-  }, [templateStorageId, initialPreset, registry, eventName]);
+    );
+  }, [templateStorageId, initialPreset, explicitPreset, registry, eventName]);
 
   const commitYamlChange = useCallback(
     (nextYaml: string, origin: SdocTransactionOrigin = 'editor') => {
@@ -142,20 +197,30 @@ export function useSdocDocument({
   }, [yamlText]);
 
   useEffect(() => {
-    if (!sdoc?.fields || sdoc.fields.length === 0) return;
+    if (!isHydrated || !sdoc?.fields || sdoc.fields.length === 0) return;
+    const prevDefaults = prevFieldDefaultsRef.current;
+    const nextDefaults: Record<string, FormFieldValue> = {};
+    for (const f of sdoc.fields) {
+      const key = f.name || f.bind.replace(/^input\./, '') || f.id;
+      if (f.defaultValue !== undefined) {
+        nextDefaults[key] = f.defaultValue;
+      }
+    }
     setFormValues((prev) => {
       const next = { ...prev };
       let changed = false;
-      for (const f of sdoc.fields || []) {
-        const key = f.name || f.bind.replace(/^input\./, '') || f.id;
-        if (next[key] === undefined && f.defaultValue !== undefined) {
-          next[key] = f.defaultValue;
-          changed = true;
+      for (const [key, defVal] of Object.entries(nextDefaults)) {
+        if (next[key] === undefined || prevDefaults[key] !== defVal) {
+          if (next[key] !== defVal) {
+            next[key] = defVal;
+            changed = true;
+          }
         }
       }
       return changed ? next : prev;
     });
-  }, [sdoc?.fields]);
+    prevFieldDefaultsRef.current = nextDefaults;
+  }, [isHydrated, sdoc?.fields]);
 
   useEffect(() => {
     const ref = sdoc?.underlay?.source;
@@ -165,7 +230,8 @@ export function useSdocDocument({
       return;
     }
     loadBlob(ref).then((bytes) => {
-      if (bytes) setUnderlayBytes(bytes);
+      setUnderlayBytes(bytes ?? undefined);
+      if (!bytes) setUnderlayDataUrl(null);
     });
   }, [sdoc?.underlay?.source]);
 
@@ -267,12 +333,22 @@ export function useSdocDocument({
   );
 
   const loadBuiltinPreset = useCallback(
-    (preset: 'fichas-4up' | 'territorios-multiciclo' | 'auto' | string) => {
+    (preset: 'quadro-designacoes' | 'fichas-4up' | 'territorios-multiciclo' | 'auto' | string) => {
       setCurrentPageIndex(0);
       setSelectedId(null);
       setHlcOps([]);
+      prevFieldDefaultsRef.current = {};
       setFormValues({});
-      if (preset === 'fichas-4up' || preset.endsWith('-4up')) {
+      saveFormYaml(templateStorageId, '').catch(() => {});
+      if (preset === 'quadro-designacoes' || preset === 'assignment_board') {
+        const next = buildAssignmentBoardSdocYaml(registry, {
+          title: 'QUADRO DE DESIGNACOES',
+          subtitle: `${eventName} — Folha Unica para Quadro de Avisos`,
+          includeEditableFields: true,
+        });
+        commitYamlChange(next, 'editor');
+        setStatusMessage('Quadro de Designações (Folha Única A4 Editável) carregado.');
+      } else if (preset === 'fichas-4up' || preset.endsWith('-4up')) {
         commitYamlChange(S89_4UP_SDOC_YAML, 'editor');
         setStatusMessage('Template Fichas 4-Up (4 por folha A4) carregado.');
       } else if (preset === 'territorios-multiciclo' || preset !== 'auto') {
@@ -283,7 +359,7 @@ export function useSdocDocument({
         setStatusMessage('Auto-Template gerado a partir do evento.');
       }
     },
-    [registry, eventName, commitYamlChange]
+    [registry, eventName, commitYamlChange, templateStorageId]
   );
 
   const ingestPdfBytes = useCallback(
@@ -333,6 +409,16 @@ export function useSdocDocument({
           setStatusMessage(`PDF exportado: ${slug}${suffix}`);
           return;
         }
+        if (sdoc?.fields && sdoc.fields.length > 0) {
+          const { pdfBytes, fieldCount } = await renderSdocWithEditableAcroForm(
+            yamlText,
+            registry,
+            formValues
+          );
+          await deliverFile(pdfBytes, `${slug}-editavel.pdf`, 'application/pdf');
+          setStatusMessage(`PDF editável (AcroForm com ${fieldCount} campos) exportado: ${slug}-editavel.pdf`);
+          return;
+        }
         if (displayList) {
           const pdfBytes = await renderDisplayListToPdf(displayList);
           await deliverFile(pdfBytes, `${slug}.pdf`, 'application/pdf');
@@ -342,7 +428,7 @@ export function useSdocDocument({
         setStatusMessage(`Erro ao exportar PDF editável: ${err?.message ?? err}`);
       }
     },
-    [sdoc?.name, eventName, underlayBytes, formValues, displayList]
+    [sdoc?.name, sdoc?.fields, yamlText, registry, eventName, underlayBytes, formValues, displayList]
   );
 
   const exportDocument = useCallback(

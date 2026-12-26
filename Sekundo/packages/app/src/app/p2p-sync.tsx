@@ -34,15 +34,28 @@ export default function P2PSyncPage() {
   const c = theme.colors;
   const { id, role } = useLocalSearchParams();
   const eventId = typeof id === 'string' ? id : '';
-  const isWebAdmin = role === 'admin';
+  const initialRole: 'admin' | 'viewer' = role === 'viewer' ? 'viewer' : 'admin';
 
   const { events, updateEventState } = useLocalEvent();
   const event = events.find((e) => e.config.id === eventId);
   const { flatRegistry } = useSkeleton(eventId);
 
-  const [currentUser, setCurrentUser] = useState(isWebAdmin ? 'Admin' : 'Convidado');
+  const [activeRole, setActiveRole] = useState<'admin' | 'viewer'>(initialRole);
+  const isWebAdmin = activeRole === 'admin';
+  const [currentUser, setCurrentUser] = useState(initialRole === 'admin' ? 'Admin' : 'Convidado');
   const [joinRoomId, setJoinRoomId] = useState('');
   const [copied, setCopied] = useState(false);
+
+  const handleSelectRole = (nextRole: 'admin' | 'viewer') => {
+    setActiveRole(nextRole);
+    setCurrentUser((prev) =>
+      prev === 'Admin' || prev === 'Convidado'
+        ? nextRole === 'admin'
+          ? 'Admin'
+          : 'Convidado'
+        : prev
+    );
+  };
 
   const handleHistorySync = async (historyData: any[]) => {
     if (!event) return;
@@ -108,14 +121,85 @@ export default function P2PSyncPage() {
       >
         <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
           <View style={{ width: '100%', maxWidth: 820, alignSelf: 'center', gap: 16 }}>
+            {/* Direct Guest Join Card — works even on a fresh device with 0 local events */}
+            <SekundoCard style={{ gap: 12 }}>
+              <SekundoSectionHeader
+                title="Entrar em sala existente como Convidado (Guest)"
+                meta="Receba dados e converse diretamente com o Host via WebRTC sem precisar criar um evento antes"
+              />
+              {error ? (
+                <View style={styles.errorBanner}>
+                  <Text style={styles.errorBannerText}>{error}</Text>
+                  <SekundoButton
+                    size="sm"
+                    variant="danger"
+                    label="Fechar"
+                    onPress={() => {
+                      setError(null);
+                      closeConnection();
+                    }}
+                  />
+                </View>
+              ) : null}
+              {connectionState === 'disconnected' ? (
+                <View style={{ gap: 10 }}>
+                  <TextInput
+                    testID="p2p-guest-room-input"
+                    style={[
+                      styles.input,
+                      { backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+                    ]}
+                    value={joinRoomId}
+                    onChangeText={setJoinRoomId}
+                    placeholder="Cole o código da sala (Room ID) fornecido pelo Host"
+                    placeholderTextColor={c.inkMuted}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    maxLength={64}
+                  />
+                  <SekundoButton
+                    testID="p2p-join-guest-btn"
+                    size="md"
+                    variant="primary"
+                    icon="link"
+                    label="Entrar na Sala como Convidado"
+                    disabled={!joinRoomId.trim()}
+                    onPress={() => {
+                      handleSelectRole('viewer');
+                      handleJoin();
+                    }}
+                  />
+                </View>
+              ) : connectionState === 'connecting' ? (
+                <View style={{ alignItems: 'center', gap: 10, paddingVertical: 14 }}>
+                  <ActivityIndicator size="small" color={c.accent} />
+                  <Text style={{ color: c.inkSecondary, fontSize: 13 }}>
+                    Conectando à sala {joinRoomId}...
+                  </Text>
+                  <SekundoButton size="sm" variant="ghost" label="Cancelar" onPress={closeConnection} />
+                </View>
+              ) : (
+                <View style={{ gap: 10 }}>
+                  <SekundoBadge label="Conectado como Convidado (WebRTC)" tone="emerald" icon="check" />
+                  <View style={styles.chatWrapper}>
+                    <ChatRoom
+                      messages={messages}
+                      onSendMessage={(text) => sendMessage(text, currentUser)}
+                      currentUser={currentUser}
+                    />
+                  </View>
+                </View>
+              )}
+            </SekundoCard>
+
             {events.length > 0 ? (
               <SekundoCard style={{ gap: 12 }}>
                 <SekundoSectionHeader
-                  title="Selecione um evento local para abrir sala P2P"
+                  title="Ou selecione um evento local para iniciar como Host"
                   meta={
                     eventId
                       ? `O evento "${eventId}" não foi encontrado neste dispositivo.`
-                      : 'Escolha um workspace local para iniciar uma ponte efêmera Zero-Knowledge'
+                      : 'Escolha um workspace local para abrir uma ponte efêmera Zero-Knowledge como Host'
                   }
                 />
                 <View style={{ gap: 8 }}>
@@ -126,12 +210,21 @@ export default function P2PSyncPage() {
                       title={ev.config.name}
                       subtitle={`Frequência: ${ev.config.frequency} · ID ${ev.config.id}`}
                       primaryAction={{
-                        label: 'Abrir P2P Host',
-                        icon: 'play',
+                        label: 'Criar Sala Host',
+                        icon: 'radio',
                         variant: 'primary',
                         onPress: () =>
                           router.replace(`/p2p-sync?id=${encodeURIComponent(ev.config.id)}&role=admin`),
                       }}
+                      overflowActions={[
+                        {
+                          id: 'join-guest',
+                          label: 'Entrar como Convidado (Guest)',
+                          icon: 'link',
+                          onPress: () =>
+                            router.replace(`/p2p-sync?id=${encodeURIComponent(ev.config.id)}&role=viewer`),
+                        },
+                      ]}
                     />
                   ))}
                 </View>
@@ -139,8 +232,8 @@ export default function P2PSyncPage() {
             ) : (
               <SekundoEmptyState
                 icon="radio"
-                title="Nenhum evento salvo neste dispositivo"
-                description="Crie ou importe um evento primeiro para estabelecer sincronização descentralizada via WebRTC."
+                title="Quer iniciar uma sala como Host?"
+                description="Crie ou importe um evento local primeiro para transmitir histórico como Host via WebRTC."
                 primaryAction={{
                   label: 'Criar Novo Evento',
                   icon: 'plus',
@@ -203,12 +296,32 @@ export default function P2PSyncPage() {
                 title="Estabelecer conexão P2P descentralizada"
                 meta="Transmissão direta via WebRTC DataChannel sem armazenar dados em nuvem"
               />
+              {/* Interactive Host vs Guest (Convidado) Mode Switcher */}
+              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                <SekundoButton
+                  testID="p2p-mode-host-btn"
+                  size="sm"
+                  variant={isWebAdmin ? 'primary' : 'secondary'}
+                  icon="radio"
+                  label="Criar Sala (Host)"
+                  onPress={() => handleSelectRole('admin')}
+                />
+                <SekundoButton
+                  testID="p2p-mode-guest-btn"
+                  size="sm"
+                  variant={!isWebAdmin ? 'primary' : 'secondary'}
+                  icon="link"
+                  label="Entrar como Convidado"
+                  onPress={() => handleSelectRole('viewer')}
+                />
+              </View>
               {isWebAdmin ? (
                 <View style={{ gap: 12 }}>
                   <Text style={{ color: c.inkSecondary, fontSize: 13.5, lineHeight: 20 }}>
-                    Iniciar como Host cria uma sala efêmera de sinalização. Compartilhe o código de 8 dígitos com seu convidado para abrir o túnel P2P direto no navegador.
+                    Iniciar como Host cria uma sala efêmera de sinalização (ID criptográfico de alta entropia). Compartilhe o código da sala com o convidado para abrir o túnel P2P direto no navegador.
                   </Text>
                   <SekundoButton
+                    testID="p2p-start-host-btn"
                     size="md"
                     variant="primary"
                     icon="radio"
@@ -219,24 +332,28 @@ export default function P2PSyncPage() {
               ) : (
                 <View style={{ gap: 12 }}>
                   <Text style={{ color: c.inkSecondary, fontSize: 13.5, lineHeight: 20 }}>
-                    Insira o código de 8 dígitos da sala fornecido pelo Host para conectar a ponte de sinalização.
+                    Cole o código da sala (Room ID) fornecido pelo Host para entrar como Convidado e sincronizar o histórico diretamente via WebRTC.
                   </Text>
                   <TextInput
+                    testID="p2p-guest-room-input"
                     style={[
                       styles.input,
                       { backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
                     ]}
                     value={joinRoomId}
                     onChangeText={setJoinRoomId}
-                    placeholder="Código da Sala (ex: e4a5c6d7)"
+                    placeholder="Código da Sala (Room ID do Host)"
                     placeholderTextColor={c.inkMuted}
-                    maxLength={8}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    maxLength={64}
                   />
                   <SekundoButton
+                    testID="p2p-join-guest-btn"
                     size="md"
                     variant="primary"
                     icon="link"
-                    label="Entrar na Sala Peer"
+                    label="Entrar na Sala como Convidado"
                     disabled={!joinRoomId.trim()}
                     onPress={handleJoin}
                   />

@@ -1,7 +1,8 @@
 /**
  * Page: pdf-forms
  *
- * 1-Click Document Printing & Official AcroForm Form-Filler Console.
+ * 1-Click Document Printing, Single-Sheet Notice Board PDF ("Quadro de Designações"),
+ * Official AcroForm Form-Filler Console & MCP-Editable SDOC Exporter.
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
@@ -14,11 +15,9 @@ import {
   Platform,
   Alert,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useSkeleton } from '../hooks/useSkeleton';
 import {
-  fillS89Assignments4Up,
   fillAcroForm,
   fillAcroFormMailMerge,
   stampCoordinateMapOnPDF,
@@ -28,22 +27,33 @@ import {
   generateTerritoryS13AndCardsPDF,
   computeTerritoryRecencyList,
   buildTerritoriosS13HistoricalRegistry,
+  buildProgramacaoReuniaoRegistry,
+  extractStructuredSessions,
+  extractAssignmentBoardItemsFromRegistry,
+  buildAssignmentBoardSdocYaml,
+  generateAssignmentBoardPdf,
+  compileSdocToPdf,
+  S89_4UP_SDOC_YAML,
   isSampleTerritorySeedRegistry,
   selectEnginePartitionNodes,
   normalizePdfTemplateId,
   PROGRAMACAO_UNIT_NAME,
   type FlatSkeletonEntry,
   type S89Assignment,
+  type AssignmentBoardItem,
+  type PageOrientation,
   type FieldMappingCandidate,
   type TemplateRecognitionResult,
 } from '@sekundo/core';
 import { deliverFile } from '../utils/deliverFile';
-import { loadPDFMap } from '../storage/localStorage';
+import { loadPDFMap, saveSdocTemplate, saveFormYaml } from '../storage/localStorage';
 import {
+  loadSavedScheduleRegistry,
   loadSavedTerritoryRegistry,
   collectFullSiteOmniBundleFromStorage,
 } from '../storage/omniStorageBridge';
 import {
+  AssignmentBoardSection,
   CustomPdfSection,
   TerritoryS13Section,
   S89AssignmentsSection,
@@ -68,9 +78,9 @@ export default function PDFFormsConsole() {
 
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [selectedTemplate, setSelectedTemplate] = useState<'slips_4up' | 'territory_ledger' | 'custom'>(
-    () => (template ? normalizePdfTemplateId(template) : 'custom')
-  );
+  const [selectedTemplate, setSelectedTemplate] = useState<
+    'assignment_board' | 'slips_4up' | 'territory_ledger' | 'custom'
+  >(() => (template ? normalizePdfTemplateId(template) : 'assignment_board'));
   const [s13ServiceYear, setS13ServiceYear] = useState<'all' | '2027' | '2026'>('all');
   const [mailMergeAllRecords, setMailMergeAllRecords] = useState<boolean>(false);
 
@@ -80,26 +90,52 @@ export default function PDFFormsConsole() {
     null
   );
   const [fieldMappings, setFieldMappings] = useState<FieldMappingCandidate[]>([]);
+  const [savedScheduleRegistry, setSavedScheduleRegistry] = useState<FlatSkeletonEntry[] | null>(
+    null
+  );
   const [savedTerritoryRegistry, setSavedTerritoryRegistry] = useState<FlatSkeletonEntry[] | null>(
     null
   );
+
+  // Notice Board Editable State (1-Page A4)
+  const [selectedSessionKey, setSelectedSessionKey] = useState<string>('ALL');
+  const [boardOrientation, setBoardOrientation] = useState<PageOrientation>('portrait');
+  const [boardColumns, setBoardColumns] = useState<'auto' | 1 | 2>('auto');
+  const [boardTitle, setBoardTitle] = useState<string>('QUADRO DE DESIGNACOES');
+  const [boardSubtitle, setBoardSubtitle] = useState<string>(
+    `${PROGRAMACAO_UNIT_NAME} — Folha Unica para Quadro de Avisos`
+  );
+  const [boardPeriod, setBoardPeriod] = useState<string>('');
+  const [boardFooter, setBoardFooter] = useState<string>(
+    'Quadro Geral — Editavel via Sekundo App & MCP'
+  );
+  const [customBoardItems, setCustomBoardItems] = useState<AssignmentBoardItem[] | null>(null);
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const saved = await loadSavedTerritoryRegistry();
+        const [sched, savedTerr] = await Promise.all([
+          loadSavedScheduleRegistry(),
+          loadSavedTerritoryRegistry(),
+        ]);
         if (!active) return;
-        if (saved && saved.length > 0 && !isSampleTerritorySeedRegistry(saved)) {
-          setSavedTerritoryRegistry(saved);
+        if (sched && sched.length > 0) {
+          setSavedScheduleRegistry(sched);
+        }
+        if (savedTerr && savedTerr.length > 0 && !isSampleTerritorySeedRegistry(savedTerr)) {
+          setSavedTerritoryRegistry(savedTerr);
           return;
         }
         const fullSite = await collectFullSiteOmniBundleFromStorage();
         if (!active) return;
+        if (!sched?.length && fullSite.scheduleRegistry && fullSite.scheduleRegistry.length > 0) {
+          setSavedScheduleRegistry(fullSite.scheduleRegistry);
+        }
         if (fullSite.territoryRegistry && fullSite.territoryRegistry.length > 0) {
           setSavedTerritoryRegistry(fullSite.territoryRegistry);
-        } else if (saved && saved.length > 0) {
-          setSavedTerritoryRegistry(saved);
+        } else if (savedTerr && savedTerr.length > 0) {
+          setSavedTerritoryRegistry(savedTerr);
         }
       } catch {
         // ignore
@@ -110,22 +146,57 @@ export default function PDFFormsConsole() {
     };
   }, []);
 
-  const extractedAssignments: S89Assignment[] = flatRegistry
-    .filter((entry) => entry.value && entry.value.trim().length > 0)
-    .slice(0, 4)
-    .map((entry, idx) => ({
-      studentName: entry.value,
-      assistantName:
-        (entry.meta?.assistantTo as string) || (entry.meta?.ajudante as string) || undefined,
-      date:
-        (entry.meta?.date as string) ||
-        (entry.meta?.data as string) ||
-        new Date().toLocaleDateString('pt-BR'),
-      partTitle: entry.label || `Designação ${idx + 1}`,
-      roomOrHall:
-        (entry.meta?.room as string) || (entry.meta?.sala as string) || 'Auditório Principal',
-      remarks: (entry.meta?.remarks as string) || undefined,
-    }));
+  const effectiveScheduleRegistry = useMemo(() => {
+    const partitioned = selectEnginePartitionNodes(flatRegistry, 'roster_assignments');
+    if (partitioned.length > 0) return partitioned;
+    if (savedScheduleRegistry && savedScheduleRegistry.length > 0) return savedScheduleRegistry;
+    return buildProgramacaoReuniaoRegistry();
+  }, [flatRegistry, savedScheduleRegistry]);
+
+  const scheduleSessions = useMemo(
+    () => extractStructuredSessions(effectiveScheduleRegistry),
+    [effectiveScheduleRegistry]
+  );
+
+  const sessionOptions = useMemo(() => {
+    const opts = [{ id: 'ALL', label: `📋 Todas as Semanas em 1 Folha (${scheduleSessions.length} sessões)` }];
+    for (const s of scheduleSessions) {
+      opts.push({ id: s.key, label: `📅 ${s.label}` });
+    }
+    return opts;
+  }, [scheduleSessions]);
+
+  const baseBoardItems = useMemo(
+    () =>
+      extractAssignmentBoardItemsFromRegistry(effectiveScheduleRegistry, {
+        sessionKey: selectedSessionKey === 'ALL' ? undefined : selectedSessionKey,
+      }),
+    [effectiveScheduleRegistry, selectedSessionKey]
+  );
+
+  const activeBoardItems = customBoardItems ?? baseBoardItems;
+
+  useEffect(() => {
+    if (!boardPeriod && baseBoardItems.length > 0) {
+      const dates = Array.from(
+        new Set(baseBoardItems.map((it) => it.sessionDate || it.date || '').filter(Boolean))
+      );
+      if (dates.length === 1) setBoardPeriod(dates[0]);
+      else if (dates.length > 1) setBoardPeriod(`${dates[0]} a ${dates[dates.length - 1]}`);
+    }
+  }, [baseBoardItems, boardPeriod]);
+
+  const extractedAssignments: S89Assignment[] = useMemo(
+    () =>
+      baseBoardItems.map((it) => ({
+        studentName: it.assignee,
+        assistantName: it.assistant,
+        date: it.date || new Date().toLocaleDateString('pt-BR'),
+        partTitle: it.partTitle,
+        roomOrHall: it.room || 'Auditório Principal',
+      })),
+    [baseBoardItems]
+  );
 
   const effectiveTerritoryRegistry = useMemo(() => {
     const partitioned = selectEnginePartitionNodes(flatRegistry, 'territory_logistics');
@@ -148,6 +219,106 @@ export default function PDFFormsConsole() {
     effectiveTerritoryRegistry,
     'hierarchical'
   );
+
+  const currentBoardConfig = useMemo(
+    () => ({
+      title: boardTitle,
+      subtitle: boardSubtitle,
+      periodLabel: boardPeriod || undefined,
+      footerNote: boardFooter,
+      orientation: boardOrientation,
+      columns: boardColumns,
+      includeEditableFields: true,
+    }),
+    [boardTitle, boardSubtitle, boardPeriod, boardFooter, boardOrientation, boardColumns]
+  );
+
+  const handleUpdateBoardItem = (itemId: string, patch: Partial<AssignmentBoardItem>) => {
+    setCustomBoardItems((prev) => {
+      const list = prev ? [...prev] : [...baseBoardItems];
+      return list.map((it) => (it.id === itemId ? { ...it, ...patch } : it));
+    });
+  };
+
+  const handleAddBoardItem = () => {
+    setCustomBoardItems((prev) => {
+      const list = prev ? [...prev] : [...baseBoardItems];
+      const nextNum = list.length + 1;
+      return [
+        ...list,
+        {
+          id: `custom_${Date.now()}_${nextNum}`,
+          partTitle: `Nova Designação #${nextNum}`,
+          assignee: 'Responsável',
+          date: new Date().toLocaleDateString('pt-BR'),
+          room: 'Auditório Principal',
+        },
+      ];
+    });
+  };
+
+  const handleRemoveBoardItem = (itemId: string) => {
+    setCustomBoardItems((prev) => {
+      const list = prev ? [...prev] : [...baseBoardItems];
+      return list.filter((it) => it.id !== itemId);
+    });
+  };
+
+  const handleSelectSessionScope = (key: string) => {
+    setSelectedSessionKey(key);
+    setCustomBoardItems(null);
+    setBoardPeriod('');
+  };
+
+  const handleGenerateAssignmentBoard = async (editableAcroForm: boolean) => {
+    try {
+      setLoading(true);
+      setStatusMessage(
+        editableAcroForm
+          ? 'Gerando Quadro de Designações em Folha Única A4 (PDF Editável AcroForm)...'
+          : 'Gerando Quadro de Designações em Folha Única A4 (Pronto para o Quadro)...'
+      );
+      const res = await generateAssignmentBoardPdf(activeBoardItems, {
+        ...currentBoardConfig,
+        editableAcroForm,
+      });
+      const suffix = editableAcroForm ? 'Editavel_AcroForm' : 'Folha_Unica_A4';
+      const filename = `Quadro_Designacoes_${suffix}_${new Date().toISOString().slice(0, 10)}.pdf`;
+      await deliverFile(res.pdfBytes, filename, 'application/pdf');
+      setStatusMessage(
+        `✅ Quadro gerado em ${res.pageCount} única folha A4 (${res.columnCount} col.) com ${res.renderedItemCount}/${res.itemCount} designações${editableAcroForm ? ` e ${res.editableFieldCount} campos editáveis!` : '!'}`
+      );
+    } catch (err: any) {
+      setStatusMessage(`❌ Erro ao gerar Quadro de Designações: ${err?.message ?? err}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleOpenBoardInStudio = async () => {
+    try {
+      const targetEventId = eventId || 'seed-programacao';
+      const sdocYaml = buildAssignmentBoardSdocYaml(activeBoardItems, currentBoardConfig);
+      await saveSdocTemplate(`studio_${targetEventId}`, sdocYaml);
+      await saveFormYaml(`studio_${targetEventId}`, '');
+      router.push(`/studio?id=${encodeURIComponent(targetEventId)}&preset=saved-board` as any);
+    } catch (err: any) {
+      setStatusMessage(`❌ Erro ao abrir Quadro no Estúdio: ${err?.message ?? err}`);
+    }
+  };
+
+  const handleDownloadBoardYaml = async () => {
+    try {
+      const sdocYaml = buildAssignmentBoardSdocYaml(activeBoardItems, currentBoardConfig);
+      const filename = `quadro_designacoes_${new Date().toISOString().slice(0, 10)}.sdoc.yaml`;
+      await deliverFile(sdocYaml, filename, 'text/yaml;charset=utf-8');
+      setStatusMessage(
+        '💾 Template .sdoc.yaml exportado! Pode ser editado no Estúdio PDF ou via MCP (sekundo_board_patch / sekundo_board_render_pdf).'
+      );
+    } catch (err: any) {
+      setStatusMessage(`❌ Erro ao exportar YAML: ${err?.message ?? err}`);
+    }
+  };
 
   const handleGenerateS13AndCards = async () => {
     try {
@@ -178,7 +349,7 @@ export default function PDFFormsConsole() {
     setCustomPdfBytes(bytes);
     const fields = await inspectPDFForm(bytes);
     const sha256Hash = await computeTemplateFingerprintSha256(bytes);
-    const recognition = autoRecognizePDFFields(fields, bytes, flatRegistry);
+    const recognition = autoRecognizePDFFields(fields, bytes, effectiveScheduleRegistry);
     recognition.templateHash = sha256Hash;
     setRecognitionResult(recognition);
     setFieldMappings(recognition.mappings);
@@ -240,12 +411,16 @@ export default function PDFFormsConsole() {
       setStatusMessage('Injetando dados do evento no PDF...');
       const sha256Hash = await computeTemplateFingerprintSha256(customPdfBytes);
       const savedCoordMap = await loadPDFMap(sha256Hash);
-      const nonEmptyEntries = flatRegistry.filter((e) => e.value && e.value.trim().length > 0);
+      const sourceEntries =
+        flatRegistry.length > 0 ? flatRegistry : effectiveScheduleRegistry;
+      const nonEmptyEntries = sourceEntries.filter(
+        (e) => e.type !== 'header' && e.value && e.value.trim().length > 0
+      );
       const targetEntries = mailMergeAllRecords
         ? nonEmptyEntries.length > 0
           ? nonEmptyEntries
-          : flatRegistry.slice(0, 1)
-        : [nonEmptyEntries[0] || flatRegistry[0]].filter(Boolean);
+          : sourceEntries.slice(0, 1)
+        : [nonEmptyEntries[0] || sourceEntries[0]].filter(Boolean);
 
       let outputPdfBytes: Uint8Array;
       let filledCount = 0;
@@ -272,11 +447,14 @@ export default function PDFFormsConsole() {
         outputPdfBytes = result.pdfBytes;
         filledCount = result.filledFieldCount;
       } else if (savedCoordMap) {
-        const stamped = await stampCoordinateMapOnPDF(customPdfBytes, savedCoordMap, flatRegistry);
+        const stamped = await stampCoordinateMapOnPDF(customPdfBytes, savedCoordMap, sourceEntries);
         outputPdfBytes = stamped.pdfBytes;
         filledCount = stamped.stampedCount;
       } else {
-        outputPdfBytes = customPdfBytes;
+        setStatusMessage(
+          '⚠️ Este PDF não possui campos AcroForm nem mapa de coordenadas salvo. Use o "Mapeador mm" ou "Estúdio PDF" para mapear campos.'
+        );
+        return;
       }
 
       const cleanName = uploadedFileName ? uploadedFileName.replace(/\.pdf$/i, '') : 'Formulario';
@@ -298,37 +476,21 @@ export default function PDFFormsConsole() {
   const handleGenerateS89 = async () => {
     try {
       setLoading(true);
-      setStatusMessage('Gerando documento com imposição 4-Up...');
-      const { PDFDocument } = await import('pdf-lib');
-      const doc = await PDFDocument.create();
-      const page = doc.addPage([595.28, 841.89]);
-      const form = doc.getForm();
-      for (let q = 1; q <= 4; q++) {
-        const yBase = 800 - q * 185;
-        form
-          .createTextField(`900_${q}_Text_SanSerif`)
-          .addToPage(page, { x: 60, y: yBase, width: 220, height: 22 });
-        form
-          .createTextField(`900_${q}_Text_SanSerif_Date`)
-          .addToPage(page, { x: 300, y: yBase, width: 90, height: 22 });
-        form
-          .createTextField(`900_${q}_Text_SanSerif_Part`)
-          .addToPage(page, { x: 410, y: yBase, width: 140, height: 22 });
-      }
-      const templateBytes = await doc.save();
-      const filledResult = await fillS89Assignments4Up(templateBytes, extractedAssignments, {
-        flatten: true,
-      });
+      setStatusMessage('Gerando cartões individuais 4-Up com layout completo...');
+      const { pdfBytes, displayList } = await compileSdocToPdf(
+        S89_4UP_SDOC_YAML,
+        effectiveScheduleRegistry
+      );
       await deliverFile(
-        filledResult.pdfBytes,
+        pdfBytes,
         `Fichas_Designacao_4Up_${new Date().toISOString().slice(0, 10)}.pdf`,
         'application/pdf'
       );
       setStatusMessage(
-        `✅ Sucesso! Preenchidos ${filledResult.filledFieldCount} campos nos 4 quadrantes.`
+        `✅ PDF 4-Up compilado com sucesso (${displayList.pages.length} página(s), ${extractedAssignments.length} designações).`
       );
     } catch (err: any) {
-      setStatusMessage(`❌ Erro ao compilar PDF: ${err.message}`);
+      setStatusMessage(`❌ Erro ao compilar PDF 4-Up: ${err.message}`);
     } finally {
       setLoading(false);
     }
@@ -337,8 +499,8 @@ export default function PDFFormsConsole() {
   return (
     <SekundoAppShell
       activeRoute="pdf-forms"
-      title="Formulários Oficiais PDF"
-      subtitle="Preenchimento automático AcroForm, Mala Direta e imposição 4-Up 100% offline"
+      title="Formulários & Quadro PDF"
+      subtitle="Quadro único A4 editável (App & MCP), AcroForm, Mala Direta e Territórios 100% offline"
       eventId={eventId}
       toastMessage={statusMessage}
       headerRight={
@@ -363,17 +525,23 @@ export default function PDFFormsConsole() {
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.section}>
           <SekundoSectionHeader
-            title="Selecione o modelo de formulário"
+            title="Selecione o modelo de documento PDF"
             meta="Compilação vetorial local sem envio de arquivos a servidores"
           />
           <View style={styles.templateRow}>
             {(
               [
                 [
+                  'assignment_board',
+                  'calendar' as SekundoIconName,
+                  'Quadro de Designações (1 Folha A4)',
+                  'Todas as designações em uma única folha A4 para fixar no quadro. Editável no App, em AcroForm PDF e via MCP.',
+                ],
+                [
                   'slips_4up',
                   'printer' as SekundoIconName,
-                  'Fichas de Designação 4-Up',
-                  'Imposição 4-Up em folha A4 com corte em guilhotina (Designado, Data, Sala, Atividade).',
+                  'Fichas Individuais 4-Up',
+                  'Cartões individuais (4 por folha A4) para entrega pessoal com corte em guilhotina.',
                 ],
                 [
                   'territory_ledger',
@@ -393,6 +561,7 @@ export default function PDFFormsConsole() {
               return (
                 <Pressable
                   key={key}
+                  testID={`pdf-template-card-${key}`}
                   onPress={() => setSelectedTemplate(key)}
                   style={[
                     styles.templateCard,
@@ -424,7 +593,39 @@ export default function PDFFormsConsole() {
           </View>
         </View>
 
-        {selectedTemplate === 'custom' ? (
+        {selectedTemplate === 'assignment_board' ? (
+          <AssignmentBoardSection
+            boardTitle={boardTitle}
+            boardSubtitle={boardSubtitle}
+            boardPeriod={boardPeriod}
+            boardFooter={boardFooter}
+            orientation={boardOrientation}
+            columns={boardColumns}
+            selectedSessionKey={selectedSessionKey}
+            sessionOptions={sessionOptions}
+            items={activeBoardItems}
+            loading={loading}
+            onChangeHeader={(patch) => {
+              if (patch.title !== undefined) setBoardTitle(patch.title);
+              if (patch.subtitle !== undefined) setBoardSubtitle(patch.subtitle);
+              if (patch.period !== undefined) setBoardPeriod(patch.period);
+              if (patch.footer !== undefined) setBoardFooter(patch.footer);
+            }}
+            onChangeOrientation={setBoardOrientation}
+            onChangeColumns={setBoardColumns}
+            onSelectSessionKey={handleSelectSessionScope}
+            onUpdateItem={handleUpdateBoardItem}
+            onAddItem={handleAddBoardItem}
+            onRemoveItem={handleRemoveBoardItem}
+            onResetFromSchedule={() => {
+              setCustomBoardItems(null);
+              setStatusMessage('↻ Quadro recarregado a partir da escala ativa.');
+            }}
+            onGenerateBoardPdf={handleGenerateAssignmentBoard}
+            onOpenInStudio={handleOpenBoardInStudio}
+            onDownloadBoardYaml={handleDownloadBoardYaml}
+          />
+        ) : selectedTemplate === 'custom' ? (
           <CustomPdfSection
             uploadedFileName={uploadedFileName}
             recognitionResult={recognitionResult}
@@ -449,35 +650,16 @@ export default function PDFFormsConsole() {
             onGenerateS89={handleGenerateS89}
           />
         )}
-
-        {statusMessage && (
-          <View style={styles.statusBox}>
-            <Text style={styles.statusText}>{statusMessage}</Text>
-          </View>
-        )}
       </ScrollView>
     </SekundoAppShell>
   );
 }
 
 const rawStyles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0A0D14' },
-  scrollContent: { padding: 24, maxWidth: 900, alignSelf: 'center', width: '100%' },
-  navRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 },
-  backButton: { paddingVertical: 8 },
-  backButtonText: { color: '#8A99AD', fontSize: 14, fontWeight: '600' },
-  studioBtn: { backgroundColor: 'rgba(139, 92, 246, 0.18)', borderWidth: 1, borderColor: '#8B5CF6', paddingVertical: 8, paddingHorizontal: 14, borderRadius: 8 },
-  studioBtnText: { color: '#C4B5FD', fontSize: 13, fontWeight: '700' },
-  header: { marginBottom: 24 },
-  title: { fontSize: 26, fontWeight: '800', color: '#F0F4F8', letterSpacing: -0.5 },
-  subtitle: { fontSize: 14, color: '#8A99AD', marginTop: 6, lineHeight: 20 },
+  scrollContent: { padding: 24, maxWidth: 1020, alignSelf: 'center', width: '100%' },
   section: { marginBottom: 24 },
-  sectionTitle: { fontSize: 12, fontWeight: '700', color: '#6B7A90', letterSpacing: 1, marginBottom: 12 },
   templateRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  templateCard: { flex: 1, minWidth: 260, backgroundColor: '#121722', borderWidth: 1, borderColor: '#1E2638', borderRadius: 12, padding: 16 },
-  templateCardActive: { borderColor: '#FFB800', backgroundColor: '#1A1E29' },
-  templateCardTitle: { fontSize: 15, fontWeight: '700', color: '#F0F4F8', marginBottom: 6 },
-  templateCardDesc: { fontSize: 12, color: '#8A99AD', lineHeight: 18 },
-  statusBox: { marginTop: 16, padding: 12, backgroundColor: '#161D2B', borderRadius: 8, borderWidth: 1, borderColor: '#242F45', width: '100%' },
-  statusText: { color: '#DCE4EE', fontSize: 13, textAlign: 'center' },
+  templateCard: { flex: 1, minWidth: 220, backgroundColor: '#121722', borderWidth: 1, borderColor: '#1E2638', borderRadius: 12, padding: 14 },
+  templateCardTitle: { fontSize: 14, fontWeight: '700', color: '#F0F4F8', marginBottom: 6 },
+  templateCardDesc: { fontSize: 12, color: '#8A99AD', lineHeight: 17 },
 });

@@ -559,10 +559,18 @@ export function sanitizeLegacySensitiveText(input: string): { text: string; chan
  */
 export function normalizePdfTemplateId(
   rawId: string | null | undefined
-): 'slips_4up' | 'territory_ledger' | 'custom' {
+): 'assignment_board' | 'slips_4up' | 'territory_ledger' | 'custom' {
   const clean = String(rawId || '').trim().toLowerCase();
-  if (!clean) return 'slips_4up';
+  if (!clean) return 'assignment_board';
   if (clean === 'custom') return 'custom';
+  if (
+    clean === 'assignment_board' ||
+    clean === 'quadro-designacoes' ||
+    clean.includes('quadro') ||
+    clean.includes('board')
+  ) {
+    return 'assignment_board';
+  }
   if (clean === 'territory_ledger' || clean.includes('ledger') || clean.includes('territor')) {
     return 'territory_ledger';
   }
@@ -573,7 +581,7 @@ export function normalizePdfTemplateId(
   if (/^[a-z]\d{2,3}[a-z]?$/.test(clean)) {
     return clean.endsWith('9') ? 'slips_4up' : 'territory_ledger';
   }
-  return 'slips_4up';
+  return 'assignment_board';
 }
 
 /**

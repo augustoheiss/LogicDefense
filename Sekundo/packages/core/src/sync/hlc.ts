@@ -73,24 +73,31 @@ export function tickHLC(prev: HLC | null, nodeId: string, nowMs: number = Date.n
   };
 }
 
+export const MAX_HLC_FUTURE_DRIFT_MS = 5 * 60 * 1000;
+
 /**
  * Merges a remote HLC with the local clock upon receiving peer operations.
+ * Clamps remote physical clock drift to `nowMs + MAX_HLC_FUTURE_DRIFT_MS` (HIGH-08)
+ * so a malicious far-future remote timestamp cannot permanently poison local LWW ordering.
  */
 export function receiveHLC(local: HLC | null, remote: HLC, nodeId: string, nowMs: number = Date.now()): HLC {
   const wall = Math.floor(nowMs);
+  const maxAllowedPhysical = wall + MAX_HLC_FUTURE_DRIFT_MS;
+  const clampedRemotePhys = Math.min(Math.floor(remote.physical), maxAllowedPhysical);
+  const clampedRemoteLog = clampedRemotePhys === Math.floor(remote.physical) ? remote.logical : 0;
   const localPhys = local ? local.physical : 0;
   const localLog = local ? local.logical : 0;
 
-  if (wall > localPhys && wall > remote.physical) {
+  if (wall > localPhys && wall > clampedRemotePhys) {
     return { physical: wall, logical: 0, nodeId };
   }
-  if (localPhys === remote.physical) {
-    return { physical: localPhys, logical: Math.max(localLog, remote.logical) + 1, nodeId };
+  if (localPhys === clampedRemotePhys) {
+    return { physical: localPhys, logical: Math.max(localLog, clampedRemoteLog) + 1, nodeId };
   }
-  if (localPhys > remote.physical) {
+  if (localPhys > clampedRemotePhys) {
     return { physical: localPhys, logical: localLog + 1, nodeId };
   }
-  return { physical: remote.physical, logical: remote.logical + 1, nodeId };
+  return { physical: clampedRemotePhys, logical: clampedRemoteLog + 1, nodeId };
 }
 
 /**

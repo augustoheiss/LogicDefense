@@ -143,6 +143,8 @@ export const storage = {
         lastQuotaWarning = quotaErr.message;
         throw quotaErr;
       }
+      // Clear stale localStorage entry so subsequent getItem() reads the fresher IndexedDB record
+      AsyncStorage.removeItem(key).catch(() => undefined);
       lastQuotaWarning =
         'Limite do localStorage (5MB) atingido; dados salvos com segurança no IndexedDB local do navegador.';
       console.warn('[Sekundo Storage]', lastQuotaWarning, err);

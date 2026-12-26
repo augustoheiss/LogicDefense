@@ -188,11 +188,10 @@ export function applyIncomingCollabPacket(
   let updatedLedger = currentState.ledger;
   let updatedActivityLog = currentState.activityLog;
 
-  // C-03: Reject cross-event or cross-room packet injection
+  // C-03 & HIGH-03: Fail-closed cross-event & cross-room isolation (reject missing/empty IDs too)
   if (
     currentState.eventId &&
-    packet.eventId &&
-    packet.eventId !== currentState.eventId
+    (!packet.eventId || packet.eventId !== currentState.eventId)
   ) {
     return {
       accepted: false,
@@ -205,8 +204,7 @@ export function applyIncomingCollabPacket(
   }
   if (
     currentState.roomId &&
-    packet.roomId &&
-    packet.roomId !== currentState.roomId
+    (!packet.roomId || packet.roomId !== currentState.roomId)
   ) {
     return {
       accepted: false,

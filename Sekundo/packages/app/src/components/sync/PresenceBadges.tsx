@@ -8,6 +8,7 @@ import {
   Platform,
 } from 'react-native';
 import { useThemedStyles } from '../../theme/useThemedStyles';
+import { useSekundoTheme } from '../../theme/ThemeContext';
 
 export interface PresenceBadgesProps {
   nodeId: string;
@@ -23,6 +24,8 @@ export function PresenceBadges({
   onImportDelta,
 }: PresenceBadgesProps) {
   const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
   const [expanded, setExpanded] = useState(false);
   const [deltaText, setDeltaText] = useState('');
   const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
@@ -53,10 +56,10 @@ export function PresenceBadges({
         </View>
         <TouchableOpacity
           testID="studio-hlc-sync-toggle-btn"
-          style={styles.syncBtn}
+          style={[styles.syncBtn, { backgroundColor: c.violetSoft, borderColor: c.violet }]}
           onPress={() => setExpanded(!expanded)}
         >
-          <Text style={styles.syncBtnText}>
+          <Text style={[styles.syncBtnText, { color: c.violet }]}>
             🔄 Sync HLC ({opsCount} ops)
           </Text>
         </TouchableOpacity>
@@ -70,17 +73,17 @@ export function PresenceBadges({
           <View style={styles.drawerActions}>
             <TouchableOpacity
               testID="studio-hlc-export-btn"
-              style={styles.actionBtn}
+              style={[styles.actionBtn, { backgroundColor: c.accent }]}
               onPress={handleGenerateDelta}
             >
-              <Text style={styles.actionBtnText}>📤 Gerar / Copiar Delta</Text>
+              <Text style={[styles.actionBtnText, { color: c.accentInk }]}>📤 Gerar / Copiar Delta</Text>
             </TouchableOpacity>
             <TouchableOpacity
               testID="studio-hlc-import-btn"
-              style={[styles.actionBtn, styles.applyBtn]}
+              style={[styles.actionBtn, { backgroundColor: c.emerald }]}
               onPress={handleApplyDelta}
             >
-              <Text style={styles.actionBtnText}>📥 Mesclar Delta HLC</Text>
+              <Text style={[styles.actionBtnText, { color: '#FFFFFF' }]}>📥 Mesclar Delta HLC</Text>
             </TouchableOpacity>
           </View>
           {copiedMsg && <Text style={styles.feedbackText}>{copiedMsg}</Text>}
