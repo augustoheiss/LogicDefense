@@ -2859,10 +2859,19 @@ const GoalsAccordion = React.memo(function GoalsAccordion({
   const handleSaveGlobal = () => {
     const val = parseFloat(globalWeekly.replace(',', '.'));
     if (isNaN(val) || val <= 0) {
-      // Clear global goal
+      // Clear global goal (including legacy 'global' keys so it does not revive)
+      const nextDaily = { ...(goals.dailyGoals ?? {}) } as Record<number | string, number>;
+      const nextWeekly = { ...(goals.weeklyGoals ?? {}) } as Record<number | string, number>;
+      const nextAnnual = { ...(goals.annualCosts ?? {}) } as Record<number | string, number>;
+      delete nextDaily['global'];
+      delete nextWeekly['global'];
+      delete nextAnnual['global'];
       onUpdate({
         ...goals,
         globalGoals: undefined,
+        dailyGoals: nextDaily as Record<number, number>,
+        weeklyGoals: nextWeekly,
+        annualCosts: nextAnnual as Record<number, number>,
       });
       setGlobalWeekly('');
       Alert.alert('Sucesso', 'Meta global removida. O sistema usará as metas anuais ou os padrões legados.');
@@ -2875,9 +2884,16 @@ const GoalsAccordion = React.memo(function GoalsAccordion({
       annualCost: val * 52,
     };
 
+    const nextDaily = { ...(goals.dailyGoals ?? {}), global: updatedGlobal.dailyGoal } as Record<number | string, number>;
+    const nextWeekly = { ...(goals.weeklyGoals ?? {}), global: updatedGlobal.weeklyGoal } as Record<number | string, number>;
+    const nextAnnual = { ...(goals.annualCosts ?? {}), global: updatedGlobal.annualCost } as Record<number | string, number>;
+
     onUpdate({
       ...goals,
       globalGoals: updatedGlobal,
+      dailyGoals: nextDaily as Record<number, number>,
+      weeklyGoals: nextWeekly,
+      annualCosts: nextAnnual as Record<number, number>,
     });
     Alert.alert('Sucesso', 'Meta global atualizada!');
   };

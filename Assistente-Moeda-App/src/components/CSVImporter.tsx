@@ -105,7 +105,7 @@ export function CSVImporter({
         lastEventSeq: metadata?.lastEventSeq,
         name: metadata?.name,
         description: metadata?.description,
-        goals: metadata?.goals || metadata?.tableGoals,
+        goals: metadata?.tableGoals,
         mode: importMode,
         schema: metadata?.schema,
         investorProfile: metadata?.investorProfile,

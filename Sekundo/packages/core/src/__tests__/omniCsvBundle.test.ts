@@ -571,5 +571,50 @@ describe('Sekundo Multi-Planilha Master CSV ("CSV Geral") & Single-Engine Planil
     expect(granular19.quarantinedRows).toHaveLength(0);
     expect(granular19.updatedRegistry.some((n) => n.label.includes('Rua Beta'))).toBe(true);
   });
+
+  it('SIT-07: preserves global, yearly, monthly, and ISO-week goals when importing an Assistente Moeda Backup v3 CSV through Sekundo Omni-CSV', () => {
+    const moedaBackupV3 = [
+      '## COIN ASSISTANT BACKUP v3 ##',
+      'table_id,tbl-driver-goals',
+      'api_key,am_sheet_live_local',
+      'last_event_seq,0',
+      'name,Motorista-Executivo',
+      'description,Planilha com metas semanais',
+      'goal_global_daily,85.71',
+      'goal_global_weekly,600',
+      'goal_global_annual,31200',
+      'goal_monthly_daily_2026-08,102.86',
+      'goal_monthly_weekly_2026-08,720',
+      'goal_monthly_annual_2026-08,37440',
+      'goal_weekly_2026-W38,650',
+      '## INVESTOR_PROFILE ##',
+      'profile_type,safety',
+      'emergency_fund_goal_months,12',
+      'fire_annual_multiplier,25',
+      '## ROWS ##',
+      'id,date,value,description,entryType,monthlyValue,monthCount,period_start,period_end,category,tags,metadata_json',
+      'r1,2026-08-09,720,"RECEITA AGOSTO",revenue,,,,,"Geral","PIX","{}"',
+      'r2,2026-12-20,600,"RECEITA DEZEMBRO",revenue,,,,,"Geral","PIX","{}"',
+    ].join('\n');
+
+    const importedBundle = importOmniCsvBundle(moedaBackupV3);
+    const partitions = groupCoinLedgerRowsByTable(importedBundle.coinLedgerRows);
+    expect(partitions).toHaveLength(1);
+    expect(partitions[0].tableId).toBe('tbl-driver-goals');
+    expect(partitions[0].tableEnvelope?.goals?.globalGoals?.weeklyGoal).toBe(600);
+    expect(partitions[0].tableEnvelope?.goals?.monthlyGoals?.['2026-08']?.weeklyGoal).toBe(720);
+    expect(partitions[0].tableEnvelope?.goals?.weeklyGoals?.['2026-W38']).toBe(650);
+
+    // Roundtrip back through Omni-CSV export -> import
+    const reExportedOmni = exportOmniCsvBundle(
+      { coinLedgerRows: importedBundle.coinLedgerRows },
+      { onlySheets: ['coin_ledger_row'] }
+    );
+    const reImportedBundle = importOmniCsvBundle(reExportedOmni);
+    const rePartitions = groupCoinLedgerRowsByTable(reImportedBundle.coinLedgerRows);
+    expect(rePartitions[0].tableEnvelope?.goals?.globalGoals?.weeklyGoal).toBe(600);
+    expect(rePartitions[0].tableEnvelope?.goals?.monthlyGoals?.['2026-08']?.weeklyGoal).toBe(720);
+    expect(rePartitions[0].tableEnvelope?.goals?.weeklyGoals?.['2026-W38']).toBe(650);
+  });
 });
 

@@ -77,7 +77,12 @@ export function serializeDynamicCSV(
     }
 
     // 1. Global goals (with fallback to legacy 'global' keys)
-    if (goals?.globalGoals) {
+    if (
+      goals?.globalGoals &&
+      ((goals.globalGoals.dailyGoal ?? 0) > 0 ||
+        (goals.globalGoals.weeklyGoal ?? 0) > 0 ||
+        (goals.globalGoals.annualCost ?? 0) > 0)
+    ) {
       meta.push(`goal_global_daily,${goals.globalGoals.dailyGoal}`);
       meta.push(`goal_global_weekly,${goals.globalGoals.weeklyGoal}`);
       meta.push(`goal_global_annual,${goals.globalGoals.annualCost}`);
@@ -85,9 +90,9 @@ export function serializeDynamicCSV(
       const gDaily = (goals.dailyGoals as any)?.['global'];
       const gWeekly = (goals.weeklyGoals as any)?.['global'];
       const gAnnual = (goals.annualCosts as any)?.['global'];
-      if (gDaily !== undefined) meta.push(`goal_global_daily,${gDaily}`);
-      if (gWeekly !== undefined) meta.push(`goal_global_weekly,${gWeekly}`);
-      if (gAnnual !== undefined) meta.push(`goal_global_annual,${gAnnual}`);
+      if (gDaily !== undefined && gDaily > 0) meta.push(`goal_global_daily,${gDaily}`);
+      if (gWeekly !== undefined && gWeekly > 0) meta.push(`goal_global_weekly,${gWeekly}`);
+      if (gAnnual !== undefined && gAnnual > 0) meta.push(`goal_global_annual,${gAnnual}`);
     }
 
     // 2. Yearly goals (combine explicit yearlyGoals + legacy year-keyed maps)
@@ -118,22 +123,25 @@ export function serializeDynamicCSV(
       });
     }
 
-    // 3. Monthly goals
+    // 3. Monthly goals (sorted chronologically for deterministic exports)
     if (goals?.monthlyGoals) {
-      Object.entries(goals.monthlyGoals).forEach(([month, g]) => {
-        meta.push(`goal_monthly_daily_${month},${g.dailyGoal}`);
-        meta.push(`goal_monthly_weekly_${month},${g.weeklyGoal}`);
-        meta.push(`goal_monthly_annual_${month},${g.annualCost}`);
-      });
+      Object.entries(goals.monthlyGoals)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .forEach(([month, g]) => {
+          meta.push(`goal_monthly_daily_${month},${g.dailyGoal}`);
+          meta.push(`goal_monthly_weekly_${month},${g.weeklyGoal}`);
+          meta.push(`goal_monthly_annual_${month},${g.annualCost}`);
+        });
     }
 
-    // 4. Weekly overrides (manual sprints)
+    // 4. Weekly overrides (manual sprints, sorted chronologically)
     if (goals?.weeklyGoals) {
-      Object.entries(goals.weeklyGoals).forEach(([key, val]) => {
-        if (typeof key === 'string' && key.includes('-W')) {
+      Object.entries(goals.weeklyGoals)
+        .filter(([key]) => typeof key === 'string' && key.includes('-W'))
+        .sort(([a], [b]) => a.localeCompare(b))
+        .forEach(([key, val]) => {
           meta.push(`goal_weekly_${key},${val}`);
-        }
-      });
+        });
     }
 
     // 5. Dynamic Table Schema Block

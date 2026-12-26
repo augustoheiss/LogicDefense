@@ -552,7 +552,7 @@ export default function TransactionsScreen() {
         tableId: mode === 'new' ? undefined : dataToUse.metadata?.tableId,
         name: dataToUse.metadata?.name,
         description: dataToUse.metadata?.description,
-        goals: dataToUse.metadata?.goals || dataToUse.metadata?.tableGoals,
+        goals: dataToUse.metadata?.tableGoals,
         mode,
         schema: dataToUse.metadata?.schema,
         investorProfile: dataToUse.metadata?.investorProfile,
