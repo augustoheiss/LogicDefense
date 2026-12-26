@@ -103,18 +103,21 @@ export function reconcileDocFieldOps(
     recordsMap.set('rec_1', {});
   }
 
-  const hlcMap: Record<string, string> = { ...initialHlcMap };
+  const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+  const hlcMap: Record<string, string> = Object.assign(Object.create(null), initialHlcMap);
   const conflicts: DocFieldConflict[] = [];
 
   const sortedOps = [...ops].sort((a, b) => comparePackedHlc(a.hlc, b.hlc));
 
   for (const op of sortedOps) {
     if (op.kind !== 'setFieldValue') continue;
+    if (!op.fieldKey || FORBIDDEN_KEYS.has(op.fieldKey)) continue;
     const recId = op.recordId || 'rec_1';
     let recVals = recordsMap.get(recId);
     if (!recVals) {
-      recVals = {};
-      recordsMap.set(recId, recVals);
+      const fresh: Record<string, FormFieldValue> = Object.create(null);
+      recordsMap.set(recId, fresh);
+      recVals = fresh;
     }
 
     const slotKey = `${recId}::${op.fieldKey}`;

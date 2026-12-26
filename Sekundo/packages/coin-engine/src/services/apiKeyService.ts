@@ -276,7 +276,7 @@ export async function generateNewApiKey(
     }
     return null;
   } catch (err: any) {
-    console.error('[apiKeyService] Falha ao comunicar com endpoint de geração de chave:', err);
+    console.warn('[apiKeyService] Gateway opcional indisponível ao gerar chave offline:', err?.message || err);
     return null;
   }
 }

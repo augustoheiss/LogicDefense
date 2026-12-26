@@ -426,11 +426,15 @@ export function buildRowsFromDataLines(
   const rows: TableRow[] = [];
   const todayStr = new Date().toISOString().slice(0, 10);
 
-  // Map header lower names to index if rawHeaders is present
-  const headerMap: Record<string, number> = {};
+  // Map header lower names to index if rawHeaders is present (null-prototype prevents __proto__/constructor collisions)
+  const FORBIDDEN_PROTO = new Set(['__proto__', 'constructor', 'prototype']);
+  const headerMap: Record<string, number> = Object.create(null);
   if (rawHeaders) {
     rawHeaders.forEach((h, idx) => {
-      headerMap[cleanCell(h).toLowerCase()] = idx;
+      const k = cleanCell(h).toLowerCase();
+      if (k && !FORBIDDEN_PROTO.has(k)) {
+        headerMap[k] = idx;
+      }
     });
   }
   const hasNamedHeaders = rawHeaders && rawHeaders.length > 0;
@@ -460,7 +464,7 @@ export function buildRowsFromDataLines(
       let rowMonthCount: number | undefined = undefined;
       let rowGeneratedBy: string | undefined = undefined;
       let rowClonedFrom: string | undefined = undefined;
-      const customValues: Record<string, string | number | boolean> = {};
+      const customValues: Record<string, string | number | boolean> = Object.create(null);
 
       const roleHeaderAliases: Record<string, string[]> = {
         primary_date: ['date', 'data', 'data_movimento', 'created_at'],

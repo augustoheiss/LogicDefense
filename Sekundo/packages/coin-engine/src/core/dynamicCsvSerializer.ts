@@ -210,6 +210,11 @@ export function serializeDynamicCSV(
         }
       }
 
+      const quoteCsvCell = (raw: string | undefined | null): string => {
+        const safe = neutralizeCsvFormula(String(raw ?? '')).replace(/"/g, '""');
+        return /[,"\r\n]/.test(safe) ? `"${safe}"` : safe;
+      };
+
       const safeDesc = neutralizeCsvFormula(r.description || '').replace(/"/g, '""');
       const safeCat = r.category && r.category.trim()
         ? `"${neutralizeCsvFormula(r.category).replace(/"/g, '""')}"`
@@ -218,15 +223,15 @@ export function serializeDynamicCSV(
       const safeMeta = neutralizeCsvFormula(mergedMetaStr).replace(/"/g, '""');
 
       const cols = [
-        neutralizeCsvFormula(r.id || ''),
-        r.date,
+        quoteCsvCell(r.id || ''),
+        quoteCsvCell(r.date || ''),
         r.value,
         `"${safeDesc}"`,
-        r.entryType || 'revenue',
+        quoteCsvCell(r.entryType || 'revenue'),
         r.monthlyValue !== undefined ? r.monthlyValue : '',
         r.monthCount !== undefined ? r.monthCount : '',
-        r.periodStart || '',
-        r.periodEnd || '',
+        quoteCsvCell(r.periodStart || ''),
+        quoteCsvCell(r.periodEnd || ''),
         safeCat,
         safeTags,
         `"${safeMeta}"`,

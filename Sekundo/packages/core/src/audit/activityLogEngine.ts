@@ -192,8 +192,11 @@ export const ACTIVITY_ACTION_LABELS: Record<
   },
 };
 
+export const AUDIT_SHA256_PREFIX = 'sha256:';
+
 /**
- * Deterministic 64-bit hex digest for tamper-evident audit log chaining.
+ * Deterministic 64-bit legacy hex digest for sync tamper-evident audit log chaining.
+ * New async paths should prefer `computeAuditHashSha256` + `canonicalizeJcs`.
  */
 export function computeAuditHash(payload: string): string {
   let h1 = 0x811c9dc5;
@@ -206,6 +209,64 @@ export function computeAuditHash(payload: string): string {
     h2 = Math.imul(h2, 0x100000001b3 & 0xffffffff);
   }
   return `alh_${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/**
+ * Deterministic RFC 8785 (JCS)-compatible canonical JSON serializer:
+ * sorts object keys lexicographically (UTF-16 code units), omits `undefined` keys,
+ * and avoids delimiter-injection ambiguity present in pipe-joined strings.
+ */
+export function canonicalizeJcs(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => (item === undefined ? 'null' : canonicalizeJcs(item))).join(',')}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj)
+    .filter((k) => obj[k] !== undefined)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const pairs = keys.map((k) => `${JSON.stringify(k)}:${canonicalizeJcs(obj[k])}`);
+  return `{${pairs.join(',')}}`;
+}
+
+/**
+ * Computes a collision-resistant SHA-256 hex digest (`sha256:<64-hex>`) over UTF-8 input.
+ */
+export async function computeAuditHashSha256(payload: string): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    throw new Error('WebCrypto SubtleCrypto unavailable: cannot compute SHA-256 audit hash.');
+  }
+  const digest = await subtle.digest('SHA-256', new TextEncoder().encode(payload));
+  const bytes = new Uint8Array(digest);
+  let hex = '';
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return `${AUDIT_SHA256_PREFIX}${hex}`;
+}
+
+export function serializeJcsCanonicalEntry(
+  entry: Omit<ActivityLogEntry, 'entryHash'>,
+  prevHash: string
+): string {
+  return canonicalizeJcs({
+    prevHash,
+    logId: entry.logId,
+    eventId: entry.eventId,
+    timestamp: entry.timestamp,
+    actorId: entry.actorId,
+    actorName: entry.actorName,
+    actorRole: entry.actorRole,
+    actionType: entry.actionType,
+    targetSheet: entry.targetSheet || '',
+    targetNodeKey: entry.targetNodeKey || '',
+    summary: entry.summary,
+    beforeValue: entry.beforeValue ?? '',
+    afterValue: entry.afterValue ?? '',
+  });
 }
 
 function serializeCanonicalEntryFields(
@@ -418,7 +479,8 @@ export function mergeActivityLogs(
 }
 
 /**
- * Verifies the cryptographic integrity of an Activity Log hash chain.
+ * Verifies the cryptographic integrity of an Activity Log hash chain (sync legacy `alh_` verifier).
+ * Note: For chains containing SHA-256 (`sha256:...`) entries, use `verifyActivityLogChainAsync`.
  */
 export function verifyActivityLogChain(log: ActivityLogEntry[]): {
   valid: boolean;
@@ -431,6 +493,9 @@ export function verifyActivityLogChain(log: ActivityLogEntry[]): {
     if (item.prevHash !== expectedPrevHash) {
       return { valid: false, brokenAtIndex: i, totalEntries: log.length };
     }
+    if (item.entryHash.startsWith(AUDIT_SHA256_PREFIX)) {
+      return { valid: false, brokenAtIndex: i, totalEntries: log.length };
+    }
     const recomputed = computeAuditHash(serializeCanonicalEntryFields(item, expectedPrevHash));
     if (item.entryHash !== recomputed) {
       return { valid: false, brokenAtIndex: i, totalEntries: log.length };
@@ -438,6 +503,158 @@ export function verifyActivityLogChain(log: ActivityLogEntry[]): {
     expectedPrevHash = item.entryHash;
   }
   return { valid: true, totalEntries: log.length };
+}
+
+/**
+ * Creates a new immutable `ActivityLogEntry` sealed with JCS canonicalization + SHA-256 (`sha256:...`).
+ */
+export async function createActivityLogEntryAsync(
+  input: CreateActivityLogInput,
+  prevHash: string = 'GENESIS_00000000'
+): Promise<ActivityLogEntry> {
+  const ts = input.timestamp || new Date().toISOString();
+  const nowMs = Number.isFinite(Date.parse(ts)) ? Date.parse(ts) : Date.now();
+  const randomSuffix =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
+  const logId = input.logId || `act_${nowMs}_${randomSuffix}`;
+  const hlc =
+    input.hlc ||
+    packHLC({
+      ...createHLC(input.actorId || 'anon', nowMs),
+      logical: 0,
+    });
+
+  const baseEntry: Omit<ActivityLogEntry, 'entryHash'> = {
+    logId,
+    eventId: input.eventId || 'global',
+    timestamp: ts,
+    hlc,
+    actorId: input.actorId || 'unknown',
+    actorName: input.actorName || 'Desconhecido',
+    actorGroup: input.actorGroup || '',
+    actorRole: input.actorRole,
+    actionType: input.actionType,
+    targetSheet: input.targetSheet,
+    targetNodeKey: input.targetNodeKey,
+    summary: input.summary,
+    beforeValue:
+      input.beforeValue !== undefined && input.beforeValue !== null
+        ? String(input.beforeValue)
+        : undefined,
+    afterValue:
+      input.afterValue !== undefined && input.afterValue !== null
+        ? String(input.afterValue)
+        : undefined,
+    prevHash,
+  };
+
+  const entryHash = await computeAuditHashSha256(serializeJcsCanonicalEntry(baseEntry, prevHash));
+  const created: ActivityLogEntry = {
+    ...baseEntry,
+    entryHash,
+  };
+  if (input.signSeed) {
+    return signActivityLogEntry(created, input.signSeed);
+  }
+  return created;
+}
+
+/**
+ * Appends a new JCS + SHA-256 entry to an existing Activity Log array (seamlessly chains
+ * onto both legacy `alh_` and modern `sha256:` tails).
+ */
+export async function appendActivityLogEntryAsync(
+  existingLog: ActivityLogEntry[],
+  input: CreateActivityLogInput
+): Promise<{ updatedLog: ActivityLogEntry[]; entry: ActivityLogEntry }> {
+  const lastEntry = existingLog.length > 0 ? existingLog[existingLog.length - 1] : null;
+  const prevHash = lastEntry ? lastEntry.entryHash : 'GENESIS_00000000';
+  const entry = await createActivityLogEntryAsync(input, prevHash);
+  return {
+    updatedLog: [...existingLog, entry],
+    entry,
+  };
+}
+
+/**
+ * Merges two distributed Activity Logs deterministically and re-seals the chain using JCS + SHA-256.
+ */
+export async function mergeActivityLogsAsync(
+  localLog: ActivityLogEntry[],
+  incomingLog: ActivityLogEntry[],
+  maxEntries: number = 5000
+): Promise<ActivityLogEntry[]> {
+  const byId = new Map<string, ActivityLogEntry>();
+  for (const item of localLog || []) {
+    if (item && item.logId) byId.set(item.logId, item);
+  }
+  for (const item of incomingLog || []) {
+    if (item && item.logId && !byId.has(item.logId)) {
+      byId.set(item.logId, item);
+    }
+  }
+
+  const sorted = Array.from(byId.values()).sort(compareActivityLogEntries);
+  const trimmed = sorted.length > maxEntries ? sorted.slice(-maxEntries) : sorted;
+
+  let prevHash = 'GENESIS_00000000';
+  const sealed: ActivityLogEntry[] = [];
+  for (const item of trimmed) {
+    const updatedBase: Omit<ActivityLogEntry, 'entryHash'> = {
+      ...item,
+      prevHash,
+    };
+    const entryHash = await computeAuditHashSha256(serializeJcsCanonicalEntry(updatedBase, prevHash));
+    prevHash = entryHash;
+    sealed.push({
+      ...updatedBase,
+      entryHash,
+    });
+  }
+  return sealed;
+}
+
+/**
+ * Async tamper-evident chain verifier supporting pure SHA-256 (`sha256:...`), pure legacy (`alh_...`),
+ * and mixed transition chains seamlessly.
+ */
+export async function verifyActivityLogChainAsync(log: ActivityLogEntry[]): Promise<{
+  valid: boolean;
+  brokenAtIndex?: number;
+  totalEntries: number;
+  sha256Count: number;
+  legacyCount: number;
+}> {
+  let expectedPrevHash = 'GENESIS_00000000';
+  let sha256Count = 0;
+  let legacyCount = 0;
+  for (let i = 0; i < log.length; i++) {
+    const item = log[i];
+    if (item.prevHash !== expectedPrevHash) {
+      return { valid: false, brokenAtIndex: i, totalEntries: log.length, sha256Count, legacyCount };
+    }
+    if (item.entryHash.startsWith(AUDIT_SHA256_PREFIX)) {
+      const recomputed = await computeAuditHashSha256(
+        serializeJcsCanonicalEntry(item, expectedPrevHash)
+      );
+      if (item.entryHash !== recomputed) {
+        return { valid: false, brokenAtIndex: i, totalEntries: log.length, sha256Count, legacyCount };
+      }
+      sha256Count++;
+    } else if (item.entryHash.startsWith('alh_')) {
+      const recomputed = computeAuditHash(serializeCanonicalEntryFields(item, expectedPrevHash));
+      if (item.entryHash !== recomputed) {
+        return { valid: false, brokenAtIndex: i, totalEntries: log.length, sha256Count, legacyCount };
+      }
+      legacyCount++;
+    } else {
+      return { valid: false, brokenAtIndex: i, totalEntries: log.length, sha256Count, legacyCount };
+    }
+    expectedPrevHash = item.entryHash;
+  }
+  return { valid: true, totalEntries: log.length, sha256Count, legacyCount };
 }
 
 /**

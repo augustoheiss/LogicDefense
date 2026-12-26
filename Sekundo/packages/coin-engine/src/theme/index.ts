@@ -5,7 +5,15 @@
  *   import { colors, spacing, radius, typography, shadows } from '@coin/theme';
  */
 
-export { colors } from './colors';
+export {
+  colors,
+  COIN_PALETTES,
+  getCoinPalette,
+  applyCoinThemeToDocument,
+  CoinThemeProvider,
+  useCoinTheme,
+} from './colors';
+export type { CoinThemeMode, CoinPalette, CoinThemeContextValue } from './colors';
 export { spacing, radius } from './spacing';
 export { typography, fontFamily, monoFamily } from './typography';
 export { shadows } from './shadows';

@@ -254,6 +254,13 @@ function resolvePrimitiveToOps(
   }
 
   if (prim.type === 'table') {
+    const estimatedOps = prim.rows.length * prim.cols.length * 2;
+    if (estimatedOps > MAX_SDOC_PRIMITIVES) {
+      throw new SdocLimitError(
+        'LIMIT_PRIMITIVES',
+        `Limite de segurança excedido: tabela (${prim.rows.length}x${prim.cols.length}) geraria até ${estimatedOps} primitivas (máximo ${MAX_SDOC_PRIMITIVES}).`
+      );
+    }
     const ops: ResolvedOp[] = [];
     const baseX = prim.x + offsetX;
     const baseY = prim.y + offsetY;
