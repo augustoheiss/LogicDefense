@@ -375,7 +375,7 @@ export function SekundoAppShell({
               )}
             </Pressable>
             <Pressable
-              onPress={() => router.push('/share' as any)}
+              onPress={() => router.push(`/share${query}` as any)}
               accessibilityRole="button"
               accessibilityLabel="Google Drive (Compartilhar Privado)"
               {...(Platform.OS === 'web'

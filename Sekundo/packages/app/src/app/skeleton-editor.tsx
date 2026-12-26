@@ -34,8 +34,15 @@ import {
   pathKey,
   skeletonTree,
   buildProgramacaoReuniaoRegistry,
+  buildCombinedMultiEngineSkeleton,
+  selectEnginePartitionNodes,
 } from '@sekundo/core';
 import type { NodeType, SkeletonNode, FlatSkeletonEntry, EventState } from '@sekundo/core';
+import { SekundoDriveTopBarActions } from '../components/share/SekundoDriveTopBarActions';
+import {
+  isDriveLinkedEvent,
+  getSpaceBadgeLabel,
+} from '../sync/driveWorkspaceStore';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import {
   SekundoAppShell,
@@ -51,7 +58,7 @@ export default function SkeletonEditor() {
   const { id } = useLocalSearchParams();
   const rawEventId = typeof id === 'string' ? id : '';
 
-  const { events, updateEventState } = useLocalEvent();
+  const { events, updateEventState, refreshEvents } = useLocalEvent();
   const fallbackEvent = useMemo<EventState>(() => {
     const matched = rawEventId
       ? events.find((e) => e.config.id === rawEventId) || events[0]
@@ -85,6 +92,7 @@ export default function SkeletonEditor() {
     addNode,
     updateNode,
     deleteNode,
+    saveSkeleton,
   } = useSkeleton(eventId);
 
   const flatRegistry = useMemo(() => {
@@ -358,11 +366,38 @@ export default function SkeletonEditor() {
     <SekundoAppShell
       activeRoute="skeleton-editor"
       title={event.config.name}
-      subtitle={`Editor Estrutural · ${engine.name}`}
+      subtitle={
+        isDriveLinkedEvent(event) && event.config.driveSync
+          ? `Google Drive (${getSpaceBadgeLabel(event.config.driveSync.spaceId)}) · ${engine.name}`
+          : `Local (Só PC) · Editor Estrutural · ${engine.name}`
+      }
       eventId={eventId}
       toastMessage={exportToast}
       headerRight={
         <>
+          <SekundoDriveTopBarActions
+            activeEvent={event}
+            onStatusMessage={(msg) => {
+              setExportToast(msg);
+              setTimeout(() => setExportToast(null), 4000);
+            }}
+            onSynced={async (res) => {
+              if (res.scheduleRegistry.length > 0 || res.territoryRegistry.length > 0) {
+                const combined = buildCombinedMultiEngineSkeleton({
+                  scheduleRegistry:
+                    res.scheduleRegistry.length > 0
+                      ? res.scheduleRegistry
+                      : selectEnginePartitionNodes(rawFlatRegistry || [], 'roster_assignments'),
+                  territoryRegistry:
+                    res.territoryRegistry.length > 0
+                      ? res.territoryRegistry
+                      : selectEnginePartitionNodes(rawFlatRegistry || [], 'territory_logistics'),
+                });
+                await saveSkeleton(combined);
+              }
+              await refreshEvents();
+            }}
+          />
           <SekundoOverflowMenu
             triggerLabel="Ferramentas"
             triggerIcon="sliders"

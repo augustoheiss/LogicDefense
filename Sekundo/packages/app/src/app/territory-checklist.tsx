@@ -34,6 +34,7 @@ import {
   buildTerritoriosS13HistoricalRegistry,
   isSampleTerritorySeedRegistry,
   getActiveEngines,
+  buildCombinedMultiEngineSkeleton,
   selectEnginePartitionNodes,
   extractQuadrasFromRegistry,
   parseLatLng,
@@ -90,6 +91,12 @@ import {
   SekundoSegmentedTabs,
   SekundoStatStrip,
 } from '../components/ui/kit';
+import { SekundoDriveTopBarActions } from '../components/share/SekundoDriveTopBarActions';
+import {
+  hydrateMissingDriveEventsFromStoredSnapshots,
+  isDriveLinkedEvent,
+  getSpaceBadgeLabel,
+} from '../sync/driveWorkspaceStore';
 
 interface ChecklistGroup {
   groupKey: string;
@@ -113,11 +120,20 @@ export default function TerritoryChecklistScreen() {
   const rawEventId = typeof id === 'string' ? id : '';
   const focusTerritory = typeof territory === 'string' ? territory : '';
 
-  const { events } = useLocalEvent();
+  const { events, refreshEvents } = useLocalEvent();
+  useEffect(() => {
+    hydrateMissingDriveEventsFromStoredSnapshots()
+      .then((n) => {
+        if (n > 0) void refreshEvents();
+      })
+      .catch(() => undefined);
+  }, [refreshEvents]);
   const event = useMemo(() => {
     if (rawEventId) {
       return events.find((e) => e.config.id === rawEventId) || events[0];
     }
+    const driveUnit = events.find((e) => e.config.driveSync?.spaceId === 'unit_operations');
+    if (driveUnit) return driveUnit;
     const territoryEvents = events.filter((e) =>
       getActiveEngines(e.config).includes('territory_logistics')
     );
@@ -131,9 +147,11 @@ export default function TerritoryChecklistScreen() {
     );
   }, [events, rawEventId]);
   const eventId = event?.config.id || rawEventId;
+  const isDriveBase = isDriveLinkedEvent(event);
   const { flatRegistry: rawFlatRegistry, saveSkeleton, loading } = useSkeleton(eventId);
   const [savedTerritoryRegistry, setSavedTerritoryRegistry] = useState<FlatSkeletonEntry[]>([]);
   useEffect(() => {
+    if (isDriveBase) return;
     let mounted = true;
     (async () => {
       try {
@@ -162,16 +180,19 @@ export default function TerritoryChecklistScreen() {
     return () => {
       mounted = false;
     };
-  }, [rawFlatRegistry, events]);
+  }, [rawFlatRegistry, events, isDriveBase]);
 
   const fallbackRegistry = useMemo(() => buildTerritoriosS13HistoricalRegistry(), []);
   const flatRegistry = useMemo(() => {
-    const savedPartitioned = selectEnginePartitionNodes(
-      savedTerritoryRegistry,
-      'territory_logistics'
-    );
     const partitioned = selectEnginePartitionNodes(
       rawFlatRegistry || [],
+      'territory_logistics'
+    );
+    if ((isDriveBase || Boolean(rawEventId)) && partitioned.length > 0) {
+      return partitioned;
+    }
+    const savedPartitioned = selectEnginePartitionNodes(
+      savedTerritoryRegistry,
       'territory_logistics'
     );
     if (savedPartitioned.length > 0 && !isSampleTerritorySeedRegistry(savedPartitioned)) {
@@ -183,7 +204,7 @@ export default function TerritoryChecklistScreen() {
     if (savedPartitioned.length > 0) return savedPartitioned;
     if (partitioned.length > 0) return partitioned;
     return fallbackRegistry;
-  }, [rawFlatRegistry, savedTerritoryRegistry, fallbackRegistry]);
+  }, [rawFlatRegistry, savedTerritoryRegistry, fallbackRegistry, isDriveBase, rawEventId]);
 
   // Accordion state: everything collapsed by default. Keys: `T:<territory>` / `G:<groupKey>`.
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
@@ -226,12 +247,15 @@ export default function TerritoryChecklistScreen() {
     nextCleanNodes: FlatSkeletonEntry[],
     metaInfo?: { activeTerritoryNumber?: string; message?: string }
   ) => {
-    setSavedTerritoryRegistry(nextCleanNodes);
+    if (!isDriveBase) {
+      setSavedTerritoryRegistry(nextCleanNodes);
+    }
     await persistTerritoryRegistryMutation({
       eventId,
       cleanTerritoryNodes: nextCleanNodes,
       rawRegistry: rawFlatRegistry,
       saveSkeletonFn: saveSkeleton,
+      skipGlobalHubMirror: isDriveBase,
     });
     if (metaInfo?.activeTerritoryNumber) {
       setExpandedKeys((prev) => {
@@ -781,11 +805,37 @@ export default function TerritoryChecklistScreen() {
     <SekundoAppShell
       activeRoute="territory-checklist"
       title="Prancheta de Territórios"
-      subtitle="Cobertura por quadra, registro de campo e mapa sincronizado"
+      subtitle={
+        isDriveBase && event?.config.driveSync
+          ? `Google Drive (${getSpaceBadgeLabel(event.config.driveSync.spaceId)}) · ${event.config.name}`
+          : `Local (Só PC) · Cobertura por quadra e registro de campo`
+      }
       eventId={eventId}
       toastMessage={actionToast}
       headerRight={
         <>
+          <SekundoDriveTopBarActions
+            activeEvent={event}
+            onStatusMessage={(msg) => {
+              setActionToast(msg);
+              setTimeout(() => setActionToast(null), 4000);
+            }}
+            onSynced={async (res) => {
+              if (res.territoryRegistry.length > 0) {
+                const preservedSchedules = selectEnginePartitionNodes(
+                  rawFlatRegistry || [],
+                  'roster_assignments'
+                );
+                const merged = buildCombinedMultiEngineSkeleton({
+                  scheduleRegistry:
+                    res.scheduleRegistry.length > 0 ? res.scheduleRegistry : preservedSchedules,
+                  territoryRegistry: res.territoryRegistry,
+                });
+                await saveSkeleton(merged);
+              }
+              await refreshEvents();
+            }}
+          />
           <SekundoOverflowMenu
             triggerLabel="Importar / Exportar"
             triggerIcon="download"

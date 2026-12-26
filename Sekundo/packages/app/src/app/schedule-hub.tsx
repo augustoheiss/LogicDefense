@@ -39,6 +39,14 @@ import * as storage from '../storage/localStorage';
 import { PrivilegeMatrixModal } from '../components/PrivilegeMatrixModal';
 import { ActivityLogModal } from '../components/audit/ActivityLogModal';
 import { MultiEngineSwitcherBar } from '../components/ui/MultiEngineSwitcherBar';
+import { SekundoDriveTopBarActions } from '../components/share/SekundoDriveTopBarActions';
+import {
+  hydrateMissingDriveEventsFromStoredSnapshots,
+  isDriveLinkedEvent,
+  getSpaceBadgeLabel,
+  resolveParticipantsForEvent,
+  saveParticipantsForEvent,
+} from '../sync/driveWorkspaceStore';
 import {
   loadPersistedActivityLog,
   recordPersistedActivityEvent,
@@ -201,10 +209,26 @@ export default function ScheduleHubConsole() {
   }, []);
   const isDesktop = isHydrated && width >= 900;
   const { id, openPrivileges } = useLocalSearchParams<{ id?: string; openPrivileges?: string }>();
-  const eventId = id || '';
+  const rawEventId = id || '';
+
+  const { events, addEvent, refreshEvents } = useLocalEvent();
+  const activeEvent = useMemo(() => {
+    if (rawEventId) {
+      const explicit = events.find((e) => e.config.id === rawEventId);
+      if (explicit) return explicit;
+    }
+    const driveUnit = events.find((e) => e.config.driveSync?.spaceId === 'unit_operations');
+    if (driveUnit) return driveUnit;
+    return (
+      events.find((e) => e.config.driveSync?.spaceId !== 'admin_governance') ||
+      events[0] ||
+      null
+    );
+  }, [events, rawEventId]);
+  const eventId = rawEventId || activeEvent?.config.id || '';
+  const isDriveBase = isDriveLinkedEvent(activeEvent);
 
   const { flatRegistry, updateNode, saveSkeleton } = useSkeleton(eventId);
-  const { events, addEvent } = useLocalEvent();
 
   const [activeUnitName, setActiveUnitName] = useState<string>(PROGRAMACAO_UNIT_NAME);
   const [activeDirectory, setActiveDirectory] = useState<ParticipantProfile[]>(() =>
@@ -428,37 +452,51 @@ export default function ScheduleHubConsole() {
     return found || currentSessionSlotsFlat[0];
   }, [currentSessionSlotsFlat, selectedSlotKey]);
 
-  // Restore persisted state from storage & localStorage
+  // Restore persisted state strictly isolated between Google Drive bases and Local-Only PC bases
   useEffect(() => {
     let mounted = true;
     (async () => {
       try {
-        const [savedPrivs, savedSched, savedTerr, savedAudit] = await Promise.all([
-          loadSavedPrivilegeParticipants(),
-          loadSavedScheduleRegistry(),
-          loadSavedTerritoryRegistry(),
+        const hydrated = await hydrateMissingDriveEventsFromStoredSnapshots();
+        if (hydrated > 0 && mounted) {
+          await refreshEvents();
+        }
+        const [scopedPrivs, savedAudit] = await Promise.all([
+          resolveParticipantsForEvent(eventId || undefined, events),
           loadPersistedActivityLog(eventId || 'global'),
         ]);
         if (!mounted) return;
-        if (savedPrivs && savedPrivs.length > 0) {
-          setActiveDirectory(savedPrivs);
-        }
-        if (savedSched && savedSched.length > 0) {
-          setLocalScheduleRegistry(savedSched);
-        }
-        if (savedTerr && savedTerr.length > 0 && !isSampleTerritorySeedRegistry(savedTerr)) {
-          setTerritoryRegistry(savedTerr);
-        } else {
-          const fullSite = await collectFullSiteOmniBundleFromStorage();
-          if (!mounted) return;
-          if (fullSite.territoryRegistry && fullSite.territoryRegistry.length > 0) {
-            setTerritoryRegistry(fullSite.territoryRegistry);
-          } else if (savedTerr && savedTerr.length > 0) {
-            setTerritoryRegistry(savedTerr);
-          }
+        if (scopedPrivs && scopedPrivs.length > 0) {
+          setActiveDirectory(scopedPrivs);
         }
         if (savedAudit) {
           setActivityLogEntries(savedAudit);
+        }
+        if (activeEvent?.config.name) {
+          setActiveUnitName(activeEvent.config.name);
+        }
+
+        // Only read legacy global hub keys when NOT viewing an isolated Drive-linked base
+        if (!isDriveBase) {
+          const [savedSched, savedTerr] = await Promise.all([
+            loadSavedScheduleRegistry(),
+            loadSavedTerritoryRegistry(),
+          ]);
+          if (!mounted) return;
+          if (savedSched && savedSched.length > 0) {
+            setLocalScheduleRegistry(savedSched);
+          }
+          if (savedTerr && savedTerr.length > 0 && !isSampleTerritorySeedRegistry(savedTerr)) {
+            setTerritoryRegistry(savedTerr);
+          } else {
+            const fullSite = await collectFullSiteOmniBundleFromStorage();
+            if (!mounted) return;
+            if (fullSite.territoryRegistry && fullSite.territoryRegistry.length > 0) {
+              setTerritoryRegistry(fullSite.territoryRegistry);
+            } else if (savedTerr && savedTerr.length > 0) {
+              setTerritoryRegistry(savedTerr);
+            }
+          }
         }
       } catch {
         // ignore
@@ -470,38 +508,15 @@ export default function ScheduleHubConsole() {
       if (savedName) setMyParticipantName(sanitizeLegacySensitiveText(savedName).text);
       const savedSun = window.localStorage.getItem(SUNLIGHT_MODE_STORAGE_KEY);
       if (savedSun === '1') setSunlightMode(true);
-
-      const savedPrivDir = window.localStorage.getItem(PRIVILEGE_DIRECTORY_STORAGE_KEY);
-      if (savedPrivDir) {
-        try {
-          const parsedDir = JSON.parse(savedPrivDir) as ParticipantProfile[];
-          if (Array.isArray(parsedDir) && parsedDir.length > 0) {
-            setActiveDirectory(
-              parsedDir.map((p, idx) =>
-                ensureParticipantPrivilegeMatrix(p, idx, { preserveExplicitCapabilities: true })
-              )
-            );
-          }
-        } catch {
-          // ignore
-        }
-      }
     }
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [eventId, isDriveBase, activeEvent?.config.name, events.length, refreshEvents]);
 
   const handleUpdateParticipants = (updated: ParticipantProfile[]) => {
     setActiveDirectory(updated);
-    savePrivilegeParticipants(updated).catch(() => undefined);
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      try {
-        window.localStorage.setItem(PRIVILEGE_DIRECTORY_STORAGE_KEY, JSON.stringify(updated));
-      } catch {
-        // IndexedDB/localStore permanece autoritativo em cenários de cota de localStorage
-      }
-    }
+    saveParticipantsForEvent(eventId || undefined, events, updated).catch(() => undefined);
     recordPersistedActivityEvent({
       eventId: eventId || 'global',
       actorId: 'admin-local',
@@ -538,7 +553,12 @@ export default function ScheduleHubConsole() {
     setLocalScheduleRegistry(updatedRegistry);
     handleUpdateParticipants(updatedParticipants);
     if (eventId && flatRegistry.length > 0) {
-      await saveSkeleton(updatedRegistry);
+      const preservedTerritories = selectEnginePartitionNodes(flatRegistry, 'territory_logistics');
+      const combined = buildCombinedMultiEngineSkeleton({
+        scheduleRegistry: updatedRegistry,
+        territoryRegistry: preservedTerritories,
+      });
+      await saveSkeleton(combined);
     }
 
     const msg = `⚡ Auto-Designação (${
@@ -1002,10 +1022,11 @@ export default function ScheduleHubConsole() {
   };
 
   const handleShareScheduleLive = async () => {
-    const savedEventId = await handleSaveSeedToAppEvents();
-    if (savedEventId) {
-      router.push(`/share?id=${encodeURIComponent(savedEventId)}` as any);
+    if (isDriveBase && eventId) {
+      router.push(`/share?id=${encodeURIComponent(eventId)}` as any);
+      return;
     }
+    router.push(`/share${eventId ? `?id=${encodeURIComponent(eventId)}` : ''}` as any);
   };
 
   const handleImportCustomText = async () => {
@@ -1243,19 +1264,39 @@ export default function ScheduleHubConsole() {
     <SekundoAppShell
       activeRoute="schedule-hub"
       title="Programação & Escalas"
-      subtitle={activeUnitName}
+      subtitle={
+        isDriveBase && activeEvent?.config.driveSync
+          ? `Google Drive (${getSpaceBadgeLabel(activeEvent.config.driveSync.spaceId)}) · ${activeEvent.config.name}`
+          : `Local (Só PC) · ${activeEvent?.config.name || activeUnitName}`
+      }
       eventId={eventId}
       onOpenPrivileges={() => setShowPrivilegeMatrixModal(true)}
       toastMessage={statusBanner}
       headerRight={
         <>
-          <SekundoButton
-            testID="schedule-btn-drive"
-            size="sm"
-            variant="secondary"
-            icon="share"
-            label="Drive"
-            onPress={handleShareScheduleLive}
+          <SekundoDriveTopBarActions
+            activeEvent={activeEvent}
+            onOpenDrive={handleShareScheduleLive}
+            onStatusMessage={(msg) => setStatusBanner(msg)}
+            onSynced={async (res) => {
+              if (res.scheduleRegistry.length > 0) {
+                setLocalScheduleRegistry(res.scheduleRegistry);
+              }
+              if (res.territoryRegistry.length > 0) {
+                setTerritoryRegistry(res.territoryRegistry);
+              }
+              if (res.participants.length > 0) {
+                setActiveDirectory(res.participants);
+              }
+              const combined = buildCombinedMultiEngineSkeleton({
+                scheduleRegistry:
+                  res.scheduleRegistry.length > 0 ? res.scheduleRegistry : activeScheduleRegistry,
+                territoryRegistry:
+                  res.territoryRegistry.length > 0 ? res.territoryRegistry : territoryRegistry,
+              });
+              await saveSkeleton(combined);
+              await refreshEvents();
+            }}
           />
           <SekundoButton
             testID="schedule-btn-whatsapp"

@@ -50,6 +50,7 @@ import {
   buildTerritoriosS13HistoricalRegistry,
   isSampleTerritorySeedRegistry,
   getActiveEngines,
+  buildCombinedMultiEngineSkeleton,
   selectEnginePartitionNodes,
   ROUTING_POLICY_CONFIG,
   calculateMapRoute,
@@ -130,6 +131,12 @@ import {
   SekundoButton,
   SekundoOverflowMenu,
 } from '../components/ui/kit';
+import { SekundoDriveTopBarActions } from '../components/share/SekundoDriveTopBarActions';
+import {
+  hydrateMissingDriveEventsFromStoredSnapshots,
+  isDriveLinkedEvent,
+  getSpaceBadgeLabel,
+} from '../sync/driveWorkspaceStore';
 
 const BUFFER_OPTIONS_METERS = [-5, 0, 3, 6, 10, 20, 40];
 
@@ -195,12 +202,21 @@ export default function TerritoryMapScreen() {
   const rawEventId = typeof id === 'string' ? id : '';
   const initialTerritory = typeof territory === 'string' && territory ? territory : 'all';
 
-  const { events } = useLocalEvent();
+  const { events, refreshEvents } = useLocalEvent();
+  useEffect(() => {
+    hydrateMissingDriveEventsFromStoredSnapshots()
+      .then((n) => {
+        if (n > 0) void refreshEvents();
+      })
+      .catch(() => undefined);
+  }, [refreshEvents]);
   const fallbackEvent = useMemo(() => {
     if (rawEventId) {
       const explicit = events.find((e) => e.config.id === rawEventId);
       if (explicit) return explicit;
     }
+    const driveUnit = events.find((e) => e.config.driveSync?.spaceId === 'unit_operations');
+    if (driveUnit) return driveUnit;
     const userTerritoryEvents = events.filter(
       (e) =>
         getActiveEngines(e.config).includes('territory_logistics') &&
@@ -218,6 +234,7 @@ export default function TerritoryMapScreen() {
   }, [events, rawEventId]);
   const eventId = rawEventId || fallbackEvent?.config.id || 'seed-territorios-padrao';
   const event = fallbackEvent;
+  const isDriveBase = isDriveLinkedEvent(event);
   const {
     flatRegistry: rawRegistry,
     updateNode,
@@ -230,6 +247,7 @@ export default function TerritoryMapScreen() {
   const lastGeoJsonQuadraKeyRef = useRef<string | null>(null);
   const [savedTerritoryRegistry, setSavedTerritoryRegistry] = useState<FlatSkeletonEntry[]>([]);
   useEffect(() => {
+    if (isDriveBase) return;
     let mounted = true;
     (async () => {
       try {
@@ -258,14 +276,17 @@ export default function TerritoryMapScreen() {
     return () => {
       mounted = false;
     };
-  }, [rawRegistry, events]);
+  }, [rawRegistry, events, isDriveBase]);
 
   const flatRegistry = useMemo<FlatSkeletonEntry[]>(() => {
+    const partitioned = selectEnginePartitionNodes(rawRegistry || [], 'territory_logistics');
+    if ((isDriveBase || Boolean(rawEventId)) && partitioned.length > 0) {
+      return partitioned;
+    }
     const savedPartitioned = selectEnginePartitionNodes(
       savedTerritoryRegistry,
       'territory_logistics'
     );
-    const partitioned = selectEnginePartitionNodes(rawRegistry || [], 'territory_logistics');
     if (savedPartitioned.length > 0 && !isSampleTerritorySeedRegistry(savedPartitioned)) {
       return savedPartitioned;
     }
@@ -275,7 +296,7 @@ export default function TerritoryMapScreen() {
     if (savedPartitioned.length > 0) return savedPartitioned;
     if (partitioned.length > 0) return partitioned;
     return buildTerritoriosS13HistoricalRegistry();
-  }, [rawRegistry, savedTerritoryRegistry]);
+  }, [rawRegistry, savedTerritoryRegistry, isDriveBase, rawEventId]);
 
   const [filterMode, setFilterMode] = useState<'all' | 'pending' | 'worked'>('all');
   const [selectedTerritory, setSelectedTerritory] = useState<string>(initialTerritory);
@@ -712,12 +733,15 @@ export default function TerritoryMapScreen() {
     nextCleanTerritoryNodes: FlatSkeletonEntry[],
     metaInfo?: { activeTerritoryNumber?: string; message?: string }
   ) => {
-    setSavedTerritoryRegistry(nextCleanTerritoryNodes);
+    if (!isDriveBase) {
+      setSavedTerritoryRegistry(nextCleanTerritoryNodes);
+    }
     await persistTerritoryRegistryMutation({
       eventId,
       cleanTerritoryNodes: nextCleanTerritoryNodes,
       rawRegistry: rawRegistry || [],
       saveSkeletonFn: saveSkeleton,
+      skipGlobalHubMirror: isDriveBase,
     });
     if (metaInfo?.activeTerritoryNumber && selectedTerritory !== 'all') {
       setSelectedTerritory(metaInfo.activeTerritoryNumber);
@@ -2282,11 +2306,34 @@ export default function TerritoryMapScreen() {
       activeRoute="territory-map"
       variant="canvas"
       title={selectedTerritory === 'all' ? 'Mapa CAD & GIS' : `Território ${selectedTerritory}`}
-      subtitle={`Cobertura ${stats.percent}% (${stats.worked}/${stats.total}) · Cartografia soberana`}
+      subtitle={
+        isDriveBase && event?.config.driveSync
+          ? `Google Drive (${getSpaceBadgeLabel(event.config.driveSync.spaceId)}) · ${event.config.name} · ${stats.percent}%`
+          : `Local (Só PC) · Cobertura ${stats.percent}% (${stats.worked}/${stats.total})`
+      }
       eventId={eventId}
       toastMessage={actionToast}
       headerRight={
         <>
+          <SekundoDriveTopBarActions
+            activeEvent={event}
+            onStatusMessage={showToast}
+            onSynced={async (res) => {
+              if (res.territoryRegistry.length > 0) {
+                const preservedSchedules = selectEnginePartitionNodes(
+                  rawRegistry || [],
+                  'roster_assignments'
+                );
+                const merged = buildCombinedMultiEngineSkeleton({
+                  scheduleRegistry:
+                    res.scheduleRegistry.length > 0 ? res.scheduleRegistry : preservedSchedules,
+                  territoryRegistry: res.territoryRegistry,
+                });
+                await saveSkeleton(merged);
+              }
+              await refreshEvents();
+            }}
+          />
           <SekundoBadge
             label={`${stats.percent}% · ${stats.worked}/${stats.total}`}
             tone={stats.percent >= 100 ? 'emerald' : 'accent'}

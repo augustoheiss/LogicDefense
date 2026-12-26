@@ -1,0 +1,520 @@
+/**
+ * Sekundo — Isolated Google Drive Workspace Store (`driveWorkspaceStore.ts`)
+ *
+ * Strictly separates:
+ *   1. Local-Only PC Bases (`event.config.driveSync === undefined`)
+ *      -> Never auto-shared, never overwritten by Drive pulls, never pushed to Drive.
+ *   2. Google Drive-Linked Bases (`event.config.driveSync !== undefined`, ID `drive_<space>_<fileId>`)
+ *      -> Each connected Google Sheet lives as its OWN dedicated Event/Base in Sekundo,
+ *         with isolated skeleton + isolated participant directory, and syncs ONLY with its
+ *         bound private Google Spreadsheet on explicit user action (`Sincronizar` / `Puxar`).
+ */
+
+import { Platform } from 'react-native';
+import {
+  DEFAULT_PRIVILEGE_MATRIX_PARTICIPANTS,
+  SEKUNDO_WORKSPACE_SPACES,
+  assertSpaceShareAllowed,
+  buildCombinedMultiEngineSkeleton,
+  selectEnginePartitionNodes,
+  ensureParticipantPrivilegeMatrix,
+  type EventState,
+  type EventDriveSyncLink,
+  type EngineId,
+  type FlatSkeletonEntry,
+  type ParticipantProfile,
+  type SekundoSpaceId,
+  type SekundoSpaceModule,
+} from '@sekundo/core';
+import * as localStore from '../storage/localStorage';
+import {
+  loadSavedPrivilegeParticipants,
+  savePrivilegeParticipants,
+} from '../storage/omniStorageBridge';
+import {
+  getConfiguredGoogleClientId,
+  getActiveGoogleDriveSession,
+  signInWithGoogleDrive,
+} from './googleDriveAuth';
+import {
+  loadAllDriveSpaceBindings,
+  loadStoredDriveBaseSnapshot,
+  saveDriveSpaceBinding,
+  pullSpaceFromDrive,
+  pushSpaceToDriveWithMerge,
+  type DriveSpaceBinding,
+} from './googleDriveSheetsAdapter';
+
+const DRIVE_EVENT_PARTICIPANTS_PREFIX = 'sekundo:drive_event_participants_v1:';
+
+export function buildDriveEventId(spaceId: SekundoSpaceId, fileId: string): string {
+  return `drive_${spaceId}_${fileId}`;
+}
+
+export function isDriveLinkedEvent(event?: EventState | null): boolean {
+  return Boolean(event?.config?.driveSync?.fileId);
+}
+
+export function isDriveEventId(eventId?: string | null): boolean {
+  return Boolean(eventId && eventId.startsWith('drive_'));
+}
+
+export function getSpaceBadgeLabel(spaceId?: string | null): string {
+  if (spaceId === 'admin_governance') return 'Admins';
+  if (spaceId === 'unit_finance') return 'Tesouraria';
+  return 'Unidade';
+}
+
+function readWebLs(key: string): string | null {
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function writeWebLs(key: string, value: string): void {
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+      // IndexedDB fallback in localStore handles quota overflow
+    }
+  }
+}
+
+export async function loadEventScopedParticipants(
+  eventId: string
+): Promise<ParticipantProfile[] | null> {
+  if (!eventId) return null;
+  const key = `${DRIVE_EVENT_PARTICIPANTS_PREFIX}${eventId}`;
+  try {
+    const raw = readWebLs(key) ?? (await localStore.storage.getItem(key));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ParticipantProfile[];
+    if (!Array.isArray(parsed) || parsed.length === 0) return null;
+    return parsed.map((p, idx) =>
+      ensureParticipantPrivilegeMatrix(p, idx, { preserveExplicitCapabilities: true })
+    );
+  } catch {
+    return null;
+  }
+}
+
+export async function saveEventScopedParticipants(
+  eventId: string,
+  participants: ParticipantProfile[]
+): Promise<void> {
+  if (!eventId) return;
+  const normalized = participants.map((p, idx) =>
+    ensureParticipantPrivilegeMatrix(p, idx, { preserveExplicitCapabilities: true })
+  );
+  const key = `${DRIVE_EVENT_PARTICIPANTS_PREFIX}${eventId}`;
+  const serialized = JSON.stringify(normalized);
+  writeWebLs(key, serialized);
+  await localStore.storage.setItem(key, serialized);
+}
+
+/**
+ * Resolves the participant privilege directory for a specific Event/Base:
+ * - For Google Drive-linked bases: reads ONLY Drive-scoped participants (from this base or
+ *   the connected `admin_governance` Drive spreadsheet), NEVER mixing with local-only PC bases.
+ * - For Local-Only PC bases: reads ONLY local PC storage (`sekundo:privilege_directory_v1`).
+ */
+export async function resolveParticipantsForEvent(
+  eventId: string | undefined,
+  events: EventState[] = []
+): Promise<ParticipantProfile[]> {
+  const matched = eventId ? events.find((e) => e.config.id === eventId) : undefined;
+  const isDrive = isDriveLinkedEvent(matched) || isDriveEventId(eventId);
+
+  if (isDrive && eventId) {
+    const own = await loadEventScopedParticipants(eventId);
+    if (own && own.length > 0) return own;
+
+    const spaceId =
+      matched?.config.driveSync?.spaceId ||
+      (eventId.startsWith('drive_admin_governance_')
+        ? 'admin_governance'
+        : eventId.startsWith('drive_unit_finance_')
+          ? 'unit_finance'
+          : 'unit_operations');
+
+    // Unit Operations Drive base seamlessly uses the linked Admins Drive Privilege Matrix when present
+    if (spaceId === 'unit_operations') {
+      const adminBinding = loadAllDriveSpaceBindings().admin_governance;
+      if (adminBinding?.fileId) {
+        const adminEventId = buildDriveEventId('admin_governance', adminBinding.fileId);
+        const fromAdminEvent = await loadEventScopedParticipants(adminEventId);
+        if (fromAdminEvent && fromAdminEvent.length > 0) return fromAdminEvent;
+        const fromAdminSnap = loadStoredDriveBaseSnapshot(adminBinding.fileId)?.participants;
+        if (fromAdminSnap && fromAdminSnap.length > 0) {
+          return fromAdminSnap.map((p, idx) =>
+            ensureParticipantPrivilegeMatrix(p, idx, { preserveExplicitCapabilities: true })
+          );
+        }
+      }
+    }
+
+    const fileId = matched?.config.driveSync?.fileId;
+    if (fileId) {
+      const fromOwnSnap = loadStoredDriveBaseSnapshot(fileId)?.participants;
+      if (fromOwnSnap && fromOwnSnap.length > 0) {
+        return fromOwnSnap.map((p, idx) =>
+          ensureParticipantPrivilegeMatrix(p, idx, { preserveExplicitCapabilities: true })
+        );
+      }
+    }
+
+    return DEFAULT_PRIVILEGE_MATRIX_PARTICIPANTS.map((p, idx) =>
+      ensureParticipantPrivilegeMatrix(p, idx)
+    );
+  }
+
+  return await loadSavedPrivilegeParticipants();
+}
+
+/**
+ * Persists participant privilege updates strictly within the active base's boundary:
+ * - Drive-linked base -> writes to Drive-scoped participant storage (never mutates local-only PC bases).
+ * - Local-only PC base -> writes ONLY to local PC storage (never mutates Drive-linked bases).
+ */
+export async function saveParticipantsForEvent(
+  eventId: string | undefined,
+  events: EventState[],
+  updated: ParticipantProfile[]
+): Promise<void> {
+  const matched = eventId ? events.find((e) => e.config.id === eventId) : undefined;
+  const isDrive = isDriveLinkedEvent(matched) || isDriveEventId(eventId);
+
+  if (isDrive && eventId) {
+    await saveEventScopedParticipants(eventId, updated);
+    const spaceId = matched?.config.driveSync?.spaceId;
+    if (spaceId === 'unit_operations') {
+      const adminBinding = loadAllDriveSpaceBindings().admin_governance;
+      if (adminBinding?.fileId) {
+        const adminEventId = buildDriveEventId('admin_governance', adminBinding.fileId);
+        await saveEventScopedParticipants(adminEventId, updated);
+      }
+    }
+    return;
+  }
+
+  await savePrivilegeParticipants(updated);
+}
+
+export interface UpsertDriveEventResult {
+  eventId: string;
+  eventState: EventState;
+  scheduleCount: number;
+  territoryCount: number;
+  participantCount: number;
+  skeletonCount: number;
+}
+
+/**
+ * Creates or updates a dedicated Google Drive-linked Event/Base inside Sekundo.
+ * Strictly isolated from local-only PC bases (`sekundo_event_<uuid>`).
+ */
+export async function upsertDriveLinkedEventFromDecoded(params: {
+  binding: DriveSpaceBinding;
+  role?: 'admin' | 'reader';
+  scheduleRegistry: FlatSkeletonEntry[];
+  territoryRegistry: FlatSkeletonEntry[];
+  participants: ParticipantProfile[];
+}): Promise<UpsertDriveEventResult> {
+  const { binding, role = 'admin', scheduleRegistry, territoryRegistry, participants } = params;
+  assertSpaceShareAllowed(binding.spaceId, binding.modules);
+  if (binding.spaceId === 'personal_finance') {
+    throw new Error('Finanças Pessoais nunca podem ser vinculadas ao Google Drive.');
+  }
+  const shareableSpaceId: EventDriveSyncLink['spaceId'] = binding.spaceId;
+  const driveEventId = buildDriveEventId(shareableSpaceId, binding.fileId);
+  const existing = await localStore.loadEventState(driveEventId);
+  const nowIso = new Date().toISOString();
+
+  const engines: EngineId[] = [];
+  if (
+    scheduleRegistry.length > 0 ||
+    binding.modules.includes('schedules') ||
+    binding.modules.includes('privilege_matrix')
+  ) {
+    engines.push('roster_assignments');
+  }
+  if (
+    territoryRegistry.length > 0 ||
+    binding.modules.includes('territories') ||
+    binding.modules.includes('territory_cycles')
+  ) {
+    engines.push('territory_logistics');
+  }
+  if (engines.length === 0) {
+    engines.push('roster_assignments');
+  }
+
+  const driveSync: EventDriveSyncLink = {
+    fileId: binding.fileId,
+    spaceId: shareableSpaceId,
+    title: binding.title,
+    webViewLink: binding.webViewLink,
+    modules: [...binding.modules],
+    role,
+    lastRevisionId: binding.lastRevisionId,
+    lastSyncedAtIso: binding.lastSyncedAtIso || nowIso,
+  };
+
+  const eventState: EventState = {
+    config: {
+      id: driveEventId,
+      name: binding.title,
+      frequency: 'weekly',
+      startDate: existing?.config.startDate || nowIso.slice(0, 10),
+      skeletonRoots: ['01', '02', '03'],
+      autoRollover: false,
+      createdAt: existing?.config.createdAt || nowIso,
+      updatedAt: nowIso,
+      engineId: engines[0],
+      activeEngines: engines,
+      driveSync,
+    },
+    lifecycle: 'active',
+    archive: existing?.archive || [],
+  };
+
+  await localStore.saveEventState(driveEventId, eventState);
+
+  const combinedSkeleton =
+    scheduleRegistry.length > 0 || territoryRegistry.length > 0
+      ? buildCombinedMultiEngineSkeleton({
+          scheduleRegistry,
+          territoryRegistry,
+        })
+      : [];
+
+  await localStore.saveSkeleton(driveEventId, combinedSkeleton);
+
+  if (participants.length > 0) {
+    await saveEventScopedParticipants(driveEventId, participants);
+  }
+
+  return {
+    eventId: driveEventId,
+    eventState,
+    scheduleCount: scheduleRegistry.length,
+    territoryCount: territoryRegistry.length,
+    participantCount: participants.length,
+    skeletonCount: combinedSkeleton.length,
+  };
+}
+
+/**
+ * Ensures any Google Drive spreadsheets already connected in `localStorage`
+ * (`sekundo:drive_space_bindings_v1` + `sekundo:drive_base_snapshot_v1:<fileId>`)
+ * automatically materialize as dedicated Google Drive bases inside `sekundo_events_list`.
+ * Never touches local-only PC bases.
+ */
+export async function hydrateMissingDriveEventsFromStoredSnapshots(): Promise<number> {
+  const bindings = loadAllDriveSpaceBindings();
+  let hydratedCount = 0;
+
+  for (const [spaceKey, binding] of Object.entries(bindings)) {
+    if (!binding?.fileId) continue;
+    const spaceId = (binding.spaceId || spaceKey) as SekundoSpaceId;
+    const driveEventId = buildDriveEventId(spaceId, binding.fileId);
+    const snap = loadStoredDriveBaseSnapshot(binding.fileId);
+    const existingState = await localStore.loadEventState(driveEventId);
+    const existingSkeleton = existingState ? (await localStore.loadSkeleton(driveEventId)) || [] : [];
+    const existingPrivs = existingState ? await loadEventScopedParticipants(driveEventId) : null;
+
+    const allowsSchedules =
+      spaceId !== 'admin_governance' &&
+      (binding.modules.includes('schedules') || binding.modules.length === 0);
+    const allowsTerritories =
+      spaceId !== 'admin_governance' &&
+      (binding.modules.includes('territories') || binding.modules.includes('territory_cycles'));
+    const allowsPrivileges =
+      spaceId === 'admin_governance' || binding.modules.includes('privilege_matrix');
+
+    const snapSched = allowsSchedules ? snap?.scheduleRegistry || [] : [];
+    const snapTerr = allowsTerritories ? snap?.territoryRegistry || [] : [];
+    const snapPrivs = allowsPrivileges ? snap?.participants || [] : [];
+
+    const snapHasSkeleton = snapSched.length > 0 || snapTerr.length > 0;
+    const snapHasPrivs = snapPrivs.length > 0;
+
+    const needsHydration =
+      !existingState ||
+      !existingState.config.driveSync ||
+      (existingSkeleton.length === 0 && snapHasSkeleton) ||
+      (spaceId === 'admin_governance' && existingSkeleton.length > 0) ||
+      ((!existingPrivs || existingPrivs.length === 0) && snapHasPrivs);
+
+    if (needsHydration) {
+      await upsertDriveLinkedEventFromDecoded({
+        binding: { ...binding, spaceId },
+        role: existingState?.config.driveSync?.role || 'admin',
+        scheduleRegistry:
+          allowsSchedules && existingSkeleton.length > 0
+            ? selectEnginePartitionNodes(existingSkeleton, 'roster_assignments')
+            : snapSched,
+        territoryRegistry:
+          allowsTerritories && existingSkeleton.length > 0
+            ? selectEnginePartitionNodes(existingSkeleton, 'territory_logistics')
+            : snapTerr,
+        participants:
+          allowsPrivileges && existingPrivs && existingPrivs.length > 0
+            ? existingPrivs
+            : snapPrivs,
+      });
+      hydratedCount++;
+    }
+  }
+
+  return hydratedCount;
+}
+
+export interface DriveEventSyncExecutionResult {
+  eventId: string;
+  title: string;
+  spaceId: SekundoSpaceId;
+  mergedWithRemoteChanges: boolean;
+  scheduleRegistry: FlatSkeletonEntry[];
+  territoryRegistry: FlatSkeletonEntry[];
+  participants: ParticipantProfile[];
+  message: string;
+}
+
+/**
+ * Executes an explicit bidirectional sync (`push` with 3-way merge OR `pull`)
+ * strictly for ONE Google Drive-linked Event/Base.
+ *
+ * Security invariant: refuses to run on any Local-Only PC Event (`!event.config.driveSync`).
+ */
+export async function syncDriveLinkedEvent(params: {
+  event: EventState;
+  mode: 'push' | 'pull';
+  forceAccountPicker?: boolean;
+}): Promise<DriveEventSyncExecutionResult> {
+  const { event, mode, forceAccountPicker = false } = params;
+  const driveSync = event?.config?.driveSync;
+  if (!driveSync?.fileId) {
+    throw new Error(
+      'Esta base é 100% local (só no seu PC) e não está vinculada ao Google Drive.'
+    );
+  }
+
+  let session = getActiveGoogleDriveSession();
+  if (!session) {
+    const clientId = getConfiguredGoogleClientId();
+    if (!clientId) {
+      throw new Error(
+        'Configure seu Google Client ID na aba Google Drive antes de sincronizar.'
+      );
+    }
+    session = await signInWithGoogleDrive({
+      clientIdOverride: clientId,
+      forceSelectAccount: forceAccountPicker,
+    });
+  }
+
+  const allBindings = loadAllDriveSpaceBindings();
+  const storedBinding = allBindings[driveSync.spaceId];
+  const spaceDef = SEKUNDO_WORKSPACE_SPACES[driveSync.spaceId];
+  const effectiveBinding: DriveSpaceBinding = {
+    spaceId: driveSync.spaceId,
+    fileId: driveSync.fileId,
+    title: storedBinding?.title || driveSync.title || event.config.name,
+    webViewLink: storedBinding?.webViewLink || driveSync.webViewLink,
+    modules: (
+      (storedBinding?.modules && storedBinding.modules.length > 0
+        ? storedBinding.modules
+        : driveSync.modules.length > 0
+          ? driveSync.modules
+          : [...spaceDef.defaultModules]) as SekundoSpaceModule[]
+    ),
+    lastRevisionId: storedBinding?.lastRevisionId || driveSync.lastRevisionId,
+    lastSyncedAtIso: storedBinding?.lastSyncedAtIso || driveSync.lastSyncedAtIso,
+    lastSyncedByEmail: session.email,
+  };
+
+  if (mode === 'pull') {
+    const pulled = await pullSpaceFromDrive(session.accessToken, effectiveBinding.fileId);
+    const updatedBinding: DriveSpaceBinding = {
+      ...effectiveBinding,
+      title: pulled.meta.name,
+      webViewLink: pulled.meta.webViewLink,
+      modules: pulled.decoded.modules.length > 0 ? pulled.decoded.modules : effectiveBinding.modules,
+      lastRevisionId: pulled.meta.headRevisionId,
+      lastSyncedAtIso: new Date().toISOString(),
+      lastSyncedByEmail: session.email,
+    };
+    saveDriveSpaceBinding(updatedBinding);
+    await upsertDriveLinkedEventFromDecoded({
+      binding: updatedBinding,
+      role: pulled.effectiveRole,
+      scheduleRegistry: pulled.decoded.scheduleRegistry,
+      territoryRegistry: pulled.decoded.territoryRegistry,
+      participants: pulled.decoded.participants,
+    });
+    return {
+      eventId: event.config.id,
+      title: updatedBinding.title,
+      spaceId: updatedBinding.spaceId,
+      mergedWithRemoteChanges: false,
+      scheduleRegistry: pulled.decoded.scheduleRegistry,
+      territoryRegistry: pulled.decoded.territoryRegistry,
+      participants: pulled.decoded.participants,
+      message: `Planilha "${updatedBinding.title}" puxada do Google Drive (${pulled.decoded.scheduleRegistry.length} programação · ${pulled.decoded.territoryRegistry.length} territórios · ${pulled.decoded.participants.length} privilégios).`,
+    };
+  }
+
+  // mode === 'push': reads ONLY this Drive-linked event's isolated data
+  const rawSkeleton = (await localStore.loadSkeleton(event.config.id)) || [];
+  const scheduleRegistry = selectEnginePartitionNodes(rawSkeleton, 'roster_assignments');
+  const territoryRegistry = selectEnginePartitionNodes(rawSkeleton, 'territory_logistics');
+  const participants = await resolveParticipantsForEvent(event.config.id, [event]);
+
+  const res = await pushSpaceToDriveWithMerge(session.accessToken, effectiveBinding, {
+    scheduleRegistry,
+    territoryRegistry,
+    participants,
+    userEmail: session.email,
+    privacySafeMode: true,
+  });
+
+  const refreshedBinding = loadAllDriveSpaceBindings()[effectiveBinding.spaceId] || {
+    ...effectiveBinding,
+    lastRevisionId: res.newRevisionId,
+    lastSyncedAtIso: new Date().toISOString(),
+  };
+
+  await upsertDriveLinkedEventFromDecoded({
+    binding: refreshedBinding,
+    role: 'admin',
+    scheduleRegistry: effectiveBinding.modules.includes('schedules')
+      ? res.finalSchedules
+      : scheduleRegistry,
+    territoryRegistry: effectiveBinding.modules.includes('territories')
+      ? res.finalTerritories
+      : territoryRegistry,
+    participants: effectiveBinding.modules.includes('privilege_matrix')
+      ? res.finalParticipants
+      : participants,
+  });
+
+  return {
+    eventId: event.config.id,
+    title: refreshedBinding.title,
+    spaceId: refreshedBinding.spaceId,
+    mergedWithRemoteChanges: res.mergedWithRemoteChanges,
+    scheduleRegistry: res.finalSchedules,
+    territoryRegistry: res.finalTerritories,
+    participants: res.finalParticipants,
+    message: res.mergedWithRemoteChanges
+      ? `Sincronizado "${refreshedBinding.title}" com Merge 3-Vias (alterações da planilha mescladas sem perda!).`
+      : `Planilha "${refreshedBinding.title}" sincronizada no Google Drive!`,
+  };
+}
