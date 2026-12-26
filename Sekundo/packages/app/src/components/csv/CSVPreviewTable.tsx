@@ -9,6 +9,7 @@
 import React from 'react';
 import { StyleSheet, Text, View, ScrollView } from 'react-native';
 import type { CSVDiffResult } from '@sekundo/core';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 interface CSVPreviewTableProps {
   diff: CSVDiffResult;
@@ -16,6 +17,7 @@ interface CSVPreviewTableProps {
 }
 
 export function CSVPreviewTable({ diff, preservedHistoryCount }: CSVPreviewTableProps) {
+  const styles = useThemedStyles(rawStyles);
   return (
     <View style={styles.container}>
       {/* Stats Summary Bar */}
@@ -122,7 +124,7 @@ export function CSVPreviewTable({ diff, preservedHistoryCount }: CSVPreviewTable
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: {
     flex: 1,
     width: '100%',

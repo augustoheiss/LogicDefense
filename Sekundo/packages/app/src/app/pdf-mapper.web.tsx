@@ -18,6 +18,7 @@ import { savePDFMap, loadPDFMap } from '../storage/localStorage';
 import { loadPdfJsLocalFirst } from '../pdf/pdfjsLoader';
 import { deliverFile } from '../utils/deliverFile';
 import {
+  buildProgramacaoReuniaoRegistry,
   computeTemplateFingerprintSha256,
   stampCoordinateMapOnPDF,
   ptToMm,
@@ -25,6 +26,13 @@ import {
   type FlatSkeletonEntry,
   type TemplateCoordinateMap,
 } from '@sekundo/core';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { useSekundoTheme } from '../theme/ThemeContext';
+import {
+  SekundoAppShell,
+  SekundoButton,
+  SekundoEmptyState,
+} from '../components/ui/kit';
 
 const VIEWPORT_SCALE = 1.5;
 
@@ -40,12 +48,18 @@ interface PinnedCoord {
 
 export default function PDFMapperWeb() {
   const router = useRouter();
+  const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
   const { id } = useLocalSearchParams();
-  const eventId = typeof id === 'string' ? id : '';
+  const rawEventId = typeof id === 'string' ? id : '';
 
   const { events } = useLocalEvent();
-  const event = events.find((e) => e.config.id === eventId);
-  const { flatRegistry, loading: skeletonLoading } = useSkeleton(eventId);
+  const event = events.find((e) => e.config.id === rawEventId) || events[0] || null;
+  const eventId = rawEventId || event?.config.id || 'seed-programacao';
+  const { flatRegistry: rawRegistry } = useSkeleton(eventId);
+  const flatRegistry =
+    rawRegistry && rawRegistry.length > 0 ? rawRegistry : buildProgramacaoReuniaoRegistry();
 
   // States
   const [pdfFile, setPdfFile] = useState<File | null>(null);
@@ -225,64 +239,48 @@ export default function PDFMapperWeb() {
     setCoords(coords.filter((c) => c.key !== keyToDelete));
   };
 
-  if (skeletonLoading || !event) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#FFB800" />
-      </View>
-    );
-  }
-
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Top action bar */}
-      <View style={styles.actionBar}>
-        <View style={styles.actionLeft}>
-          <Pressable
-            onPress={() => router.replace(`/skeleton-editor?id=${eventId}`)}
-            style={styles.backBtn}
-          >
-            <Text style={styles.backBtnText}>← Editor</Text>
-          </Pressable>
-          <Text style={styles.eventTitle}>PDF Coordinate Mapper (mm)</Text>
-          {pdfFile ? (
-            <Text style={styles.fileName}>({pdfFile.name})</Text>
-          ) : null}
-        </View>
-        <View style={styles.actionRight}>
-          <Pressable
+    <SekundoAppShell
+      activeRoute="pdf-mapper"
+      variant="canvas"
+      title="Mapeador de Coordenadas PDF"
+      subtitle={pdfFile ? `${pdfFile.name} · Marcação em milímetros (mm)` : 'Carregue um PDF plano para vincular coordenadas em mm aos campos'}
+      eventId={eventId}
+      headerRight={
+        <>
+          <SekundoButton
+            size="sm"
+            variant="secondary"
+            icon="studio"
+            label="Estúdio PDF"
             onPress={() => router.push(`/studio?id=${eventId}` as any)}
-            style={[styles.actionBtn, { marginRight: 8, borderColor: '#8B5CF6', borderWidth: 1 }]}
-          >
-            <Text style={[styles.actionBtnText, { color: '#C4B5FD' }]}>🖋️ Estúdio YAML</Text>
-          </Pressable>
-          <Pressable
+          />
+          <SekundoButton
+            size="sm"
+            variant="secondary"
+            icon="upload"
+            label="Carregar PDF"
             onPress={() => fileInputRef.current?.click()}
-            style={styles.actionBtn}
-          >
-            <Text style={styles.actionBtnText}>Upload template PDF</Text>
-          </Pressable>
-          <Pressable
+          />
+          <SekundoButton
+            size="sm"
+            variant="secondary"
+            icon="check"
+            label="Salvar Mapa"
             disabled={!pdfFile || coords.length === 0}
             onPress={handleSaveMap}
-            style={[styles.primaryActionBtn, (!pdfFile || coords.length === 0) && styles.btnDisabled]}
-          >
-            <Text style={styles.primaryActionBtnText}>Salvar Mapa (mm)</Text>
-          </Pressable>
-          <Pressable
+          />
+          <SekundoButton
+            size="sm"
+            variant="primary"
+            icon="download"
+            label="Baixar Carimbado"
             disabled={!pdfBytes || coords.length === 0}
             onPress={handleExportStampedPDF}
-            style={[
-              styles.primaryActionBtn,
-              { backgroundColor: '#10B981' },
-              (!pdfBytes || coords.length === 0) && styles.btnDisabled,
-            ]}
-          >
-            <Text style={styles.primaryActionBtnText}>⚡ Baixar PDF Carimbado</Text>
-          </Pressable>
-        </View>
-      </View>
-
+          />
+        </>
+      }
+    >
       <input
         type="file"
         accept=".pdf"
@@ -295,12 +293,21 @@ export default function PDFMapperWeb() {
         {/* PDF Canvas area */}
         <View style={styles.canvasContainer}>
           {!pdfFile ? (
-            <View style={styles.emptyCanvasCard}>
-              <Text style={styles.emptyTitle}>No Template Loaded</Text>
-              <Text style={styles.emptySub}>
-                Upload a flat PDF template sheet to begin coordinate structural mapping.
-              </Text>
-            </View>
+            <SekundoEmptyState
+              icon="upload"
+              title="Nenhum template PDF carregado"
+              description="Carregue um arquivo PDF plano para posicionar pinos milimétricos (mm) e vincular cada campo à árvore do evento."
+              primaryAction={{
+                label: 'Carregar Template PDF',
+                icon: 'upload',
+                onPress: () => fileInputRef.current?.click(),
+              }}
+              secondaryAction={{
+                label: 'Formulários Oficiais',
+                icon: 'printer',
+                onPress: () => router.push(`/pdf-forms?id=${eventId}` as any),
+              }}
+            />
           ) : (
             <View style={styles.canvasWrapper}>
               <div style={{ position: 'relative', display: 'inline-block' }}>
@@ -487,11 +494,11 @@ export default function PDFMapperWeb() {
           )}
         </View>
       </View>
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#12151C',

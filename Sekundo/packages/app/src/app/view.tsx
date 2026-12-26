@@ -69,10 +69,13 @@ import {
   mergeAndSaveActivityLog,
 } from '../storage/activityLogStore';
 import { storage } from '../storage/localStorage';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { SekundoAppShell } from '../components/ui/kit';
 
 type ConsultSheetTab = 'ALL' | 'SCHEDULE' | 'TERRITORY' | 'PRIVILEGES';
 
 export default function TokenViewer() {
+  const styles = useThemedStyles(rawStyles);
   const params = useLocalSearchParams();
   const dataParam = typeof params.data === 'string' ? params.data : '';
   const roomParam = typeof params.room === 'string' ? params.room : '';
@@ -661,7 +664,20 @@ export default function TokenViewer() {
   );
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SekundoAppShell
+      variant="public"
+      title={payload ? payload.eventName : 'Colaboração E2EE'}
+      subtitle={
+        !payload
+          ? 'Descriptografar link compartilhado localmente'
+          : !isSessionUnlocked
+          ? 'Aguardando confirmação de cadastro'
+          : canEdit
+          ? `Selo Admin ativo (${principal?.fullName})`
+          : `Somente Consulta (${principal?.fullName})`
+      }
+    >
+      <View style={styles.container}>
       <View style={[styles.card, payload && styles.largeCard]}>
         {/* Header */}
         <View style={styles.header}>
@@ -1053,11 +1069,12 @@ export default function TokenViewer() {
           await triggerAutoSave(newSkeleton, privilegeRoster, updatedLog);
         }}
       />
-    </SafeAreaView>
+      </View>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#090D16',

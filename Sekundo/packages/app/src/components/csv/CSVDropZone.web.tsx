@@ -8,6 +8,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View, Platform } from 'react-native';
 import { parseCSV } from '@sekundo/core';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 interface CSVDropZoneProps {
   onParsed: (rows: any[], rawText?: string) => void;
@@ -15,6 +16,7 @@ interface CSVDropZoneProps {
 }
 
 export default function CSVDropZone({ onParsed, onError }: CSVDropZoneProps) {
+  const styles = useThemedStyles(rawStyles);
   const [isDragOver, setIsDragOver] = useState(false);
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
@@ -117,7 +119,7 @@ export default function CSVDropZone({ onParsed, onError }: CSVDropZoneProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   mobileContainer: {
     padding: 24,
     borderRadius: 12,

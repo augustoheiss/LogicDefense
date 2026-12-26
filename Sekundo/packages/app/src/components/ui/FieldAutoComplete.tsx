@@ -20,6 +20,7 @@ import {
   type VerticalFilterOption,
 } from '@sekundo/core';
 import { scheduleWebOptionAlignment } from '@sekundo/coin-engine';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 const ESTIMATED_OPTION_ROW_HEIGHT = 48;
 const getOptionItemLayout = (
@@ -44,8 +45,9 @@ export function FieldAutoComplete({
   value,
   onChangeText,
   onSelect,
-  placeholder = '🔍 Clique para listar ou digite o campo/chave...',
+  placeholder = 'Clique para listar ou digite o campo/chave…',
 }: FieldAutoCompleteProps) {
+  const styles = useThemedStyles(rawStyles);
   const [isOpen, setIsOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const inputRef = useRef<TextInput | null>(null);
@@ -577,7 +579,7 @@ export function FieldAutoComplete({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: {
     width: '100%',
     gap: 6,

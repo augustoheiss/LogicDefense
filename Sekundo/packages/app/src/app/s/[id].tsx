@@ -41,6 +41,9 @@ import {
   loadCapabilityBlobFromLocalCache,
   saveCapabilityBlobToLocalCache,
 } from '../../components/share/QuickShareSheet';
+import { useThemedStyles } from '../../theme/useThemedStyles';
+import { useSekundoTheme } from '../../theme/ThemeContext';
+import { SekundoAppShell, SekundoEmptyState } from '../../components/ui/kit';
 
 const Colors = {
   textSecondary: '#94A3B8',
@@ -69,6 +72,9 @@ const BorderRadius = {
 export default function CapabilityRecipientScreen() {
   const params = useLocalSearchParams<{ id?: string; r?: string; w?: string }>();
   const router = useRouter();
+  const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
 
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -282,34 +288,43 @@ export default function CapabilityRecipientScreen() {
 
   if (loading) {
     return (
-      <View style={styles.centerContainer} testID="capability-recipient-loading">
-        <ActivityIndicator size="large" color="#10B981" />
-        <Text style={styles.loadingText}>
-          Descriptografando escopo localmente (AES-256-GCM)...
-        </Text>
-      </View>
+      <SekundoAppShell variant="public" title="Escopo Compartilhado">
+        <View style={styles.centerContainer} testID="capability-recipient-loading">
+          <ActivityIndicator size="large" color={c.accent} />
+          <Text style={styles.loadingText}>
+            Descriptografando escopo localmente (AES-256-GCM)...
+          </Text>
+        </View>
+      </SekundoAppShell>
     );
   }
 
   if (errorMsg || !projection) {
     return (
-      <View style={styles.centerContainer} testID="capability-recipient-error">
-        <Text style={styles.errorIcon}>🔒</Text>
-        <Text style={styles.errorTitle}>Não foi possível abrir este link</Text>
-        <Text style={styles.errorBody}>{errorMsg}</Text>
-        <TouchableOpacity
-          style={styles.backHomeBtn}
-          onPress={() => router.replace('/')}
-          testID="capability-back-home-btn"
-        >
-          <Text style={styles.backHomeBtnText}>← Ir para o Início</Text>
-        </TouchableOpacity>
-      </View>
+      <SekundoAppShell variant="public" title="Link Compartilhado">
+        <View style={styles.centerContainer} testID="capability-recipient-error">
+          <SekundoEmptyState
+            icon="lock"
+            title="Não foi possível abrir este link"
+            description={errorMsg || 'Escopo criptografado indisponível.'}
+            primaryAction={{
+              label: 'Ir para o Início',
+              icon: 'home',
+              onPress: () => router.replace('/'),
+            }}
+          />
+        </View>
+      </SekundoAppShell>
     );
   }
 
   return (
-    <View style={styles.container} testID="capability-recipient-screen">
+    <SekundoAppShell
+      variant="public"
+      title={projection.title || projection.scope.title || 'Escopo Compartilhado'}
+      subtitle={`${completedCount}/${displayNodes.length} concluídos · ${syncStatus}`}
+    >
+      <View style={styles.container} testID="capability-recipient-screen">
       {/* Top Header Ribbon */}
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
@@ -431,10 +446,11 @@ export default function CapabilityRecipientScreen() {
         )}
       </ScrollView>
     </View>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#020617',

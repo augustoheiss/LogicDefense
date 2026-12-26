@@ -19,10 +19,22 @@ import {
   ActivityIndicator,
   Platform,
   TextInput,
-  useWindowDimensions,
+  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { useSekundoTheme } from '../theme/ThemeContext';
+import { SekundoIcon, type SekundoIconName } from '../components/ui/SekundoIcons';
+import {
+  SekundoAppShell,
+  SekundoBadge,
+  SekundoButton,
+  SekundoCard,
+  SekundoOverflowMenu,
+  SekundoSectionHeader,
+  SekundoStatStrip,
+} from '../components/ui/kit';
 import { useSkeleton } from '../hooks/useSkeleton';
 import { useLocalEvent } from '../hooks/useLocalEvent';
 import * as storage from '../storage/localStorage';
@@ -70,25 +82,26 @@ import {
 } from '../hooks/useSekundoImportPipeline';
 import { SekundoImportModal } from '../components/csv/SekundoImportModal';
 
-const ENGINE_ICONS: Record<string, string> = {
-  territory_logistics: '🗺️',
-  roster_assignments: '📅',
-  study_synthesis: '📖',
-  financial_ledger: '🪙',
-  inventory_assets: '📦',
-  action_tracker: '✅',
-  live_production_ros: '⏱️',
-  incident_command: '🚨',
-  tournament_pairings: '🏆',
-  CheckInEngine: '🚪',
-  DocumentEngine: '🖋️',
-  custom: '🎛️',
+const ENGINE_SVG_ICONS: Record<string, SekundoIconName> = {
+  territory_logistics: 'map',
+  roster_assignments: 'calendar',
+  study_synthesis: 'fileText',
+  financial_ledger: 'wallet',
+  inventory_assets: 'layers',
+  action_tracker: 'checklist',
+  live_production_ros: 'clock',
+  incident_command: 'shield',
+  tournament_pairings: 'trophy',
+  CheckInEngine: 'users',
+  DocumentEngine: 'studio',
+  custom: 'sliders',
 };
 
 export default function CSVImport() {
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const isDesktop = width >= 860;
+  const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
   const { id } = useLocalSearchParams();
   const eventId = typeof id === 'string' ? id : '';
 
@@ -125,9 +138,11 @@ export default function CSVImport() {
 
   if (eventsLoading || (eventId && skeletonLoading)) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#FFB800" />
-      </View>
+      <SekundoAppShell activeRoute="csv-import" title="Central de Dados & Importação">
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={c.accent} />
+        </View>
+      </SekundoAppShell>
     );
   }
 
@@ -575,379 +590,317 @@ export default function CSVImport() {
     }
   };
 
-  const webTitle = (title: string) => (Platform.OS === 'web' ? ({ title } as any) : {});
-
   return (
-    <SafeAreaView style={styles.cadViewport}>
-      {/* Top Icon-Only AutoCAD Command Ribbon (Downloads ALL Planilhas / Geral de Tudo) */}
-      <View style={styles.topRibbon}>
-        <View style={styles.brandRow}>
-          <Pressable
-            testID="csv-import-back-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Painel Inicial"
-            {...webTitle('Voltar ao Painel Inicial')}
-            onPress={() => router.push('/')}
-            style={styles.iconBtn}
-          >
-            <Text style={styles.iconGlyph}>🏠</Text>
-          </Pressable>
-          <Text style={styles.ribbonTitle}>📐 IMPORT & EXPORT MULTI (.CSV/.XLSX/.KML/.GeoJSON)</Text>
-        </View>
-
-        <View style={styles.topActions}>
-          <Pressable
-            testID="csv-import-pick-file-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Selecionar Arquivo (.CSV, .XLSX, .KML, .GeoJSON, .JSON)"
-            {...webTitle('Selecionar Arquivo (.CSV, .XLSX, .KML, .GeoJSON, .JSON) p/ Importar')}
-            onPress={handlePickCsvFile}
-            style={[styles.iconBtn, styles.cadBtnBlue]}
-          >
-            <Text style={styles.iconGlyph}>📂</Text>
-          </Pressable>
-
-          <Pressable
-            testID="csv-import-download-saved-omni-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Baixar CSV Geral Salvo no Site (Todas as Planilhas)"
-            {...webTitle('TODOS: Baixar CSV Geral com Todas as Planilhas Salvas no Site')}
-            onPress={handleDownloadSavedOmniCsv}
-            style={[styles.iconBtn, styles.cadBtnPurple]}
-          >
-            <Text style={styles.iconGlyph}>🌐</Text>
-          </Pressable>
-
-          <Pressable
-            testID="csv-import-download-sample-omni-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Baixar CSV Geral de Exemplo (Todas as Planilhas)"
-            {...webTitle('TODOS: Baixar CSV Geral de Exemplo com Todas as Planilhas')}
-            onPress={handleDownloadSampleOmniCsv}
-            style={styles.iconBtn}
-          >
-            <Text style={styles.iconGlyph}>🧪</Text>
-          </Pressable>
-
-          {(parsedRows || omniBundlePreview) && (
-            <Pressable
+    <SekundoAppShell
+      activeRoute="csv-import"
+      title="Central de Dados & Importação"
+      subtitle="Importe e exporte CSV, XLSX, KML, GeoJSON e pacotes Omni-CSV 100% offline"
+      eventId={eventId}
+      toastMessage={statusMessage}
+      headerRight={
+        <>
+          <SekundoOverflowMenu
+            triggerLabel="Backup Geral"
+            triggerIcon="download"
+            menuTitle="Pacote Multi-Planilhas (Todas as Engines)"
+            actions={[
+              {
+                id: 'dl-saved-omni',
+                label: 'Baixar Backup Geral Salvo (sekundo_omni_geral.csv)',
+                icon: 'download',
+                section: 'Backup Completo',
+                onPress: handleDownloadSavedOmniCsv,
+              },
+              {
+                id: 'dl-sample-omni',
+                label: 'Baixar Modelo Geral de Exemplo',
+                icon: 'fileText',
+                section: 'Backup Completo',
+                onPress: handleDownloadSampleOmniCsv,
+              },
+            ]}
+          />
+          {(parsedRows || omniBundlePreview) ? (
+            <SekundoButton
               testID="csv-import-commit-btn"
-              accessibilityRole="button"
-              accessibilityLabel="Confirmar e Aplicar Importação"
-              {...webTitle('Confirmar e Abrir Todas as Funcionalidades')}
+              size="sm"
+              variant="success"
+              icon="check"
+              label="Aplicar Importação"
               onPress={() => handleCommit('schedule')}
-              style={[styles.iconBtn, styles.cadBtnEmerald]}
-            >
-              <Text style={styles.iconGlyph}>🚀</Text>
-            </Pressable>
-          )}
-
-          <Pressable
-            testID="csv-import-info-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Informações do CSV Geral"
-            {...webTitle('Mostrar/Ocultar Resumo do CSV Geral')}
-            onPress={() => setShowInfoBox((prev) => !prev)}
-            style={[styles.iconBtn, showInfoBox && styles.cadBtnBlue]}
-          >
-            <Text style={styles.iconGlyph}>ℹ️</Text>
-          </Pressable>
-        </View>
-      </View>
-
-      {statusMessage && (
-        <View style={styles.statusStrip}>
-          <Text style={styles.statusStripText} numberOfLines={3}>
-            {statusMessage}
-          </Text>
-        </View>
-      )}
-
-      {/* Main Split Workspace */}
-      <View
-        style={[
-          styles.workspaceSplit,
-          { flexDirection: isDesktop ? 'row' : 'column' },
-        ]}
-      >
-        {/* Left: Compact Icon Grid of Engine CSV Templates */}
-        <View style={[styles.matrixPanel, { flex: isDesktop ? 1 : undefined }]}>
-          <Text style={styles.sectionLabel}>🎛️ MODELOS POR ENGINE</Text>
-
-          <View style={styles.engineButtonsGrid}>
-            {allTemplates.map((tpl, idx) => {
-              const active = activeTemplateEngine === tpl.engineId;
-              const icon = ENGINE_ICONS[tpl.engineId] || '⚙️';
-              return (
-                <Pressable
-                  key={tpl.engineId}
-                  testID={`csv-tpl-btn-${tpl.engineId}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={tpl.name}
-                  {...webTitle(`${tpl.name} (${tpl.suggestedFilename})`)}
-                  onPress={() => setActiveTemplateEngine(tpl.engineId)}
-                  style={[styles.engineCadBtn, active && styles.engineCadBtnActive]}
-                >
-                  <Text style={styles.engineCadIcon}>{icon}</Text>
-                  <Text style={styles.engineCadCode}>E0{idx + 1}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Right: On-Demand Inspector for Selected CSV Template or Uploaded Multi-Engine CSV */}
-        <View style={[styles.inspectorPanel, { flex: isDesktop ? 1.2 : undefined }]}>
+            />
+          ) : null}
+          <SekundoButton
+            testID="csv-import-pick-file-btn"
+            size="sm"
+            variant="primary"
+            icon="upload"
+            label="Selecionar Arquivo"
+            onPress={handlePickCsvFile}
+          />
+        </>
+      }
+    >
+      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+        <View style={{ width: '100%', maxWidth: 1120, alignSelf: 'center', gap: 16 }}>
+          {/* Active Import Review Card (Omni Bundle or Single CSV) */}
           {omniBundlePreview ? (
-            <View style={{ gap: 8 }}>
-              <View style={styles.inspectorBanner}>
-                <Text style={styles.inspectorBannerTitle}>
-                  🌐 PACOTE MULTI-PLANILHA ({omniBundlePreview.presentSheets?.length || 7} ABAS)
-                </Text>
-              </View>
+            <SekundoCard style={{ gap: 14 }}>
+              <SekundoSectionHeader
+                title={`Pacote Multi-Planilha pronto (${omniBundlePreview.presentSheets?.length || 7} abas)`}
+                meta="Revise o nome e confirme para aplicar em todos os módulos"
+              />
               <TextInput
-                style={styles.nameInput}
+                style={[
+                  styles.nameInput,
+                  { backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+                ]}
                 value={newEventName}
                 onChangeText={setNewEventName}
                 placeholder="Nome do pacote..."
-                placeholderTextColor="#64748B"
+                placeholderTextColor={c.inkMuted}
               />
-              <View style={styles.metricsGrid}>
-                <View style={styles.metricPill}>
-                  <Text style={styles.metricValue}>
-                    {omniBundlePreview.participants.length}
-                  </Text>
-                  <Text style={styles.metricLabel}>
-                    🛡️ Usuários ({getEffectiveCapabilityColumns(omniBundlePreview.participants).length} priv.)
-                  </Text>
-                </View>
-                <View style={styles.metricPill}>
-                  <Text style={styles.metricValue}>
-                    {omniBundlePreview.scheduleRegistry.length}
-                  </Text>
-                  <Text style={styles.metricLabel}>📅 Programação</Text>
-                </View>
-                <View style={styles.metricPill}>
-                  <Text style={styles.metricValue}>
-                    {omniBundlePreview.territoryRegistry.length}
-                  </Text>
-                  <Text style={styles.metricLabel}>🗺️ Territórios</Text>
-                </View>
-                <View style={styles.metricPill}>
-                  <Text style={styles.metricValue}>
-                    {(omniBundlePreview.coinLedgerRows || []).filter((r) => !r.isTableHeaderOnly).length}
-                  </Text>
-                  <Text style={styles.metricLabel}>
-                    {(() => {
+              <SekundoStatStrip
+                items={[
+                  {
+                    label: `Usuários (${getEffectiveCapabilityColumns(omniBundlePreview.participants).length} priv.)`,
+                    value: omniBundlePreview.participants.length,
+                    icon: 'users',
+                    tone: 'accent',
+                  },
+                  {
+                    label: 'Programação',
+                    value: omniBundlePreview.scheduleRegistry.length,
+                    icon: 'calendar',
+                    tone: 'violet',
+                  },
+                  {
+                    label: 'Territórios',
+                    value: omniBundlePreview.territoryRegistry.length,
+                    icon: 'map',
+                    tone: 'emerald',
+                  },
+                  {
+                    label: (() => {
                       const coinPartitions = groupCoinLedgerRowsByTable(
                         omniBundlePreview.coinLedgerRows || []
                       );
                       return coinPartitions.length > 1
-                        ? `🪙 Moeda (${coinPartitions.length} planilhas)`
-                        : '🪙 Moeda';
-                    })()}
-                  </Text>
-                </View>
-              </View>
-
-              {/* Multi-Engine Launch Bar: Open directly into Schedule, Territory, or Map */}
-              <View style={styles.actionRow}>
-                <Pressable
+                        ? `Moeda (${coinPartitions.length} plan.)`
+                        : 'Moeda';
+                    })(),
+                    value: (omniBundlePreview.coinLedgerRows || []).filter((r) => !r.isTableHeaderOnly).length,
+                    icon: 'wallet',
+                    tone: 'amber',
+                  },
+                ]}
+              />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <SekundoButton
                   testID="omni-commit-open-schedule"
-                  accessibilityRole="button"
-                  accessibilityLabel="Importar Todas as Funcionalidades Agora"
-                  {...webTitle('Importar e Abrir Programação & Privilégios')}
+                  size="md"
+                  variant="success"
+                  icon="play"
+                  label="Importar Todas as Funcionalidades"
                   onPress={() => handleCommit('schedule')}
-                  style={[styles.cadBtn, styles.cadBtnEmerald]}
-                >
-                  <Text style={styles.cadBtnText}>🚀 Importar Todas as Funcionalidades Agora</Text>
-                </Pressable>
-
-                <Pressable
+                />
+                <SekundoButton
                   testID="omni-commit-open-territory"
-                  accessibilityRole="button"
-                  accessibilityLabel="Importar e Abrir Territórios"
-                  {...webTitle('Importar e Abrir Prancheta de Territórios')}
+                  size="md"
+                  variant="secondary"
+                  icon="checklist"
+                  label="Abrir Prancheta"
                   onPress={() => handleCommit('territory')}
-                  style={styles.iconBtn}
-                >
-                  <Text style={styles.iconGlyph}>📋</Text>
-                </Pressable>
-
-                <Pressable
+                />
+                <SekundoButton
                   testID="omni-commit-open-map"
-                  accessibilityRole="button"
-                  accessibilityLabel="Importar e Abrir Mapa CAD"
-                  {...webTitle('Importar e Abrir Mapa CAD 2D')}
+                  size="md"
+                  variant="secondary"
+                  icon="map"
+                  label="Abrir Mapa CAD"
                   onPress={() => handleCommit('map')}
-                  style={styles.iconBtn}
-                >
-                  <Text style={styles.iconGlyph}>🗺️</Text>
-                </Pressable>
+                />
               </View>
-            </View>
+            </SekundoCard>
           ) : parsedRows ? (
-            <View style={{ gap: 8 }}>
-              <View style={styles.inspectorBanner}>
-                <Text style={styles.inspectorBannerTitle}>
-                  📊 {parsedRows.length} LINHAS ({quarantinedRows.length} quarentena)
-                </Text>
-              </View>
+            <SekundoCard style={{ gap: 14 }}>
+              <SekundoSectionHeader
+                title={`${parsedRows.length} registros prontos para importação`}
+                meta={
+                  diff
+                    ? `+${diff.added} novos · ${diff.modified} atualizados · ${diff.unchanged} inalterados · ${quarantinedRows.length} em quarentena`
+                    : `${quarantinedRows.length} em quarentena`
+                }
+              />
               <TextInput
-                style={styles.nameInput}
+                style={[
+                  styles.nameInput,
+                  { backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+                ]}
                 value={newEventName}
                 onChangeText={setNewEventName}
                 placeholder="Nome do evento..."
-                placeholderTextColor="#64748B"
+                placeholderTextColor={c.inkMuted}
               />
-              {diff && (
-                <Text style={styles.inspectorDesc}>
-                  +{diff.added} | ↻ {diff.modified} | = {diff.unchanged}
-                </Text>
-              )}
-              <View style={styles.actionRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Alternar Preservar Histórico"
-                  {...webTitle(preserveHistory ? 'Preservar Histórico: SIM' : 'Sobrescrever Tudo')}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <SekundoButton
+                  size="sm"
+                  variant="secondary"
+                  icon={preserveHistory ? 'lock' : 'unlock'}
+                  label={preserveHistory ? 'Preservar Histórico: Sim' : 'Sobrescrever Tudo'}
                   onPress={() => setPreserveHistory((p) => !p)}
-                  style={styles.iconBtn}
-                >
-                  <Text style={styles.iconGlyph}>{preserveHistory ? '🔒' : '🔓'}</Text>
-                </Pressable>
-                <Pressable
+                />
+                <SekundoButton
                   testID="single-csv-commit-btn"
-                  accessibilityRole="button"
-                  accessibilityLabel="Confirmar Importação"
-                  {...webTitle('Confirmar Importação')}
+                  size="sm"
+                  variant="success"
+                  icon="check"
+                  label="Confirmar Importação"
                   onPress={() => handleCommit('auto')}
-                  style={[styles.iconBtn, styles.cadBtnEmerald]}
-                >
-                  <Text style={styles.iconGlyph}>⚡</Text>
-                </Pressable>
-                <Pressable
+                />
+                <SekundoButton
                   testID="single-csv-commit-open-territory"
-                  accessibilityRole="button"
-                  accessibilityLabel="Importar e Abrir Territórios"
-                  {...webTitle('Importar e Abrir Prancheta de Territórios')}
+                  size="sm"
+                  variant="secondary"
+                  icon="checklist"
+                  label="Abrir Territórios"
                   onPress={() => handleCommit('territory')}
-                  style={styles.iconBtn}
-                >
-                  <Text style={styles.iconGlyph}>📋</Text>
-                </Pressable>
-                <Pressable
+                />
+                <SekundoButton
                   testID="single-csv-commit-open-map"
-                  accessibilityRole="button"
-                  accessibilityLabel="Importar e Abrir Mapa CAD"
-                  {...webTitle('Importar e Abrir Mapa CAD 2D')}
+                  size="sm"
+                  variant="secondary"
+                  icon="map"
+                  label="Abrir Mapa CAD"
                   onPress={() => handleCommit('map')}
-                  style={styles.iconBtn}
-                >
-                  <Text style={styles.iconGlyph}>🗺️</Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : (
-            <View style={{ gap: 8 }}>
-              <View style={styles.inspectorBanner}>
-                <Text style={styles.inspectorBannerTitle}>
-                  {ENGINE_ICONS[currentTemplate.engineId] || '🔍'} {currentTemplate.name}
-                </Text>
-              </View>
-              <Text style={styles.conventionText} numberOfLines={1}>
-                {currentTemplate.suggestedFilename} • {currentTemplate.keyConventions}
-              </Text>
-
-              {/* Icon-Only Action Row for THIS Selected Engine ONLY */}
-              <View style={styles.actionRow}>
-                <Pressable
-                  testID="tpl-download-canonical-btn"
-                  accessibilityRole="button"
-                  accessibilityLabel="Baixar CSV Canônico"
-                  {...webTitle('Baixar CSV Canônico desta Engine')}
-                  onPress={() => handleDownloadTemplate('canonical')}
-                  style={[styles.iconBtn, styles.cadBtnBlue]}
-                >
-                  <Text style={styles.iconGlyph}>📥</Text>
-                </Pressable>
-
-                <Pressable
-                  testID="tpl-download-human-btn"
-                  accessibilityRole="button"
-                  accessibilityLabel="Baixar CSV Humano"
-                  {...webTitle('Baixar CSV Limpo Humano desta Engine')}
-                  onPress={() => handleDownloadTemplate('clean_human')}
-                  style={[styles.iconBtn, styles.cadBtnEmerald]}
-                >
-                  <Text style={styles.iconGlyph}>📄</Text>
-                </Pressable>
-
-                <Pressable
-                  testID="tpl-download-saved-omni-btn"
-                  accessibilityRole="button"
-                  accessibilityLabel="Baixar Planilha Salva Somente Desta Engine"
-                  {...webTitle(`Baixar Planilha Salva Somente desta Engine (${currentTemplate.name})`)}
-                  onPress={handleDownloadSavedSingleEngineCsv}
-                  style={[styles.iconBtn, styles.cadBtnPurple]}
-                >
-                  <Text style={styles.iconGlyph}>🌐</Text>
-                </Pressable>
-
-                <Pressable
-                  testID="tpl-download-sample-omni-btn"
-                  accessibilityRole="button"
-                  accessibilityLabel="Baixar Planilha Exemplo Somente Desta Engine"
-                  {...webTitle(`Baixar Planilha Exemplo Somente desta Engine (${currentTemplate.name})`)}
-                  onPress={handleDownloadSampleSingleEngineCsv}
-                  style={styles.iconBtn}
-                >
-                  <Text style={styles.iconGlyph}>🧪</Text>
-                </Pressable>
-
-                <Pressable
-                  testID="tpl-pick-file-inline-btn"
-                  accessibilityRole="button"
-                  accessibilityLabel="Selecionar Arquivo Multi-Formato"
-                  {...webTitle('Selecionar Arquivo .CSV, .XLSX, .KML, .GeoJSON ou .JSON')}
-                  onPress={handlePickCsvFile}
-                  style={[styles.iconBtn, styles.cadBtnBlue]}
-                >
-                  <Text style={styles.iconGlyph}>📂</Text>
-                </Pressable>
-              </View>
-
-              <View
-                style={{
-                  marginTop: 6,
-                  paddingTop: 8,
-                  borderTopWidth: 1,
-                  borderTopColor: 'rgba(148, 163, 184, 0.2)',
-                  gap: 6,
-                }}
-              >
-                <Text style={styles.sectionLabel}>
-                  🧩 EXPORTAR TERRITÓRIOS SALVOS (MULTI-FORMATO / GIS):
-                </Text>
-                <TerritoryMultiFormatButtons
-                  nodes={flatRegistry}
-                  compact
-                  presets={['zip_gis', 'kml_numbered', 'xlsx_18col', 'kml_full', 'geojson_gis', 'csv_18col', 'json']}
-                  onFeedback={(msg) => setStatusMessage(msg)}
-                  testIdPrefix="csv-station-multi"
                 />
               </View>
+            </SekundoCard>
+          ) : null}
 
-              {showInfoBox && (
-                <View style={styles.omniExplainBox}>
-                  <Text style={styles.omniExplainText}>
-                    🌐 No topo baixa TODAS as planilhas. No painel desta Engine baixa SOMENTE a planilha {currentTemplate.name} (#PLANILHA / #ABA_PLANILHA).
-                  </Text>
-                </View>
-              )}
+          {/* Named Engine Templates Selector + Selected Engine Inspector */}
+          <SekundoCard style={{ gap: 14 }}>
+            <SekundoSectionHeader
+              title={`Modelo selecionado: ${currentTemplate.name}`}
+              meta={`${currentTemplate.suggestedFilename} · ${currentTemplate.keyConventions}`}
+              right={
+                <SekundoButton
+                  testID="tpl-pick-file-inline-btn"
+                  size="sm"
+                  variant="primary"
+                  icon="upload"
+                  label="Importar Arquivo"
+                  onPress={handlePickCsvFile}
+                />
+              }
+            />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <SekundoButton
+                testID="tpl-download-canonical-btn"
+                size="sm"
+                variant="secondary"
+                icon="download"
+                label="CSV Canônico"
+                onPress={() => handleDownloadTemplate('canonical')}
+              />
+              <SekundoButton
+                testID="tpl-download-human-btn"
+                size="sm"
+                variant="secondary"
+                icon="fileText"
+                label="CSV Limpo Humano"
+                onPress={() => handleDownloadTemplate('clean_human')}
+              />
+              <SekundoButton
+                testID="tpl-download-saved-omni-btn"
+                size="sm"
+                variant="secondary"
+                icon="folder"
+                label="Baixar Planilha Salva"
+                onPress={handleDownloadSavedSingleEngineCsv}
+              />
+              <SekundoButton
+                testID="tpl-download-sample-omni-btn"
+                size="sm"
+                variant="ghost"
+                icon="sparkles"
+                label="Planilha de Exemplo"
+                onPress={handleDownloadSampleSingleEngineCsv}
+              />
             </View>
-          )}
+
+            <View style={{ paddingTop: 12, borderTopWidth: 1, borderTopColor: c.border, gap: 8 }}>
+              <Text style={{ color: c.inkMuted, fontSize: 11, fontWeight: '700', letterSpacing: 0.6 }}>
+                EXPORTAR TERRITÓRIOS SALVOS (MULTI-FORMATO GIS)
+              </Text>
+              <TerritoryMultiFormatButtons
+                nodes={flatRegistry}
+                compact
+                presets={['zip_gis', 'kml_numbered', 'xlsx_18col', 'kml_full', 'geojson_gis', 'csv_18col', 'json']}
+                onFeedback={(msg) => setStatusMessage(msg)}
+                testIdPrefix="csv-station-multi"
+              />
+            </View>
+          </SekundoCard>
+
+          <View style={{ gap: 10 }}>
+            <SekundoSectionHeader
+              title="Modelos por Engine"
+              meta="Escolha qualquer engine para baixar o esquema oficial CSV correspondente"
+            />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+              {allTemplates.map((tpl) => {
+                const active = activeTemplateEngine === tpl.engineId;
+                const iconName = ENGINE_SVG_ICONS[tpl.engineId] || 'sliders';
+                return (
+                  <Pressable
+                    key={tpl.engineId}
+                    testID={`csv-tpl-btn-${tpl.engineId}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={tpl.name}
+                    onPress={() => setActiveTemplateEngine(tpl.engineId)}
+                    style={{
+                      flexGrow: 1,
+                      flexBasis: 230,
+                      maxWidth: 360,
+                      padding: 12,
+                      borderRadius: 12,
+                      borderWidth: 1.5,
+                      backgroundColor: active ? c.accentSoft : c.surface,
+                      borderColor: active ? c.accent : c.border,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 8,
+                        backgroundColor: active ? c.accent : c.surfaceMuted,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <SekundoIcon name={iconName} size={16} color={active ? '#FFFFFF' : c.accent} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: c.inkPrimary, fontSize: 13, fontWeight: '700' }} numberOfLines={1}>
+                        {tpl.name}
+                      </Text>
+                      <Text style={{ color: c.inkMuted, fontSize: 11 }} numberOfLines={1}>
+                        {tpl.suggestedFilename}
+                      </Text>
+                    </View>
+                    {active ? <SekundoBadge label="Ativo" tone="accent" /> : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
         </View>
-      </View>
+      </ScrollView>
 
       <SekundoImportModal
         state={importPipeline.state}
@@ -960,11 +913,11 @@ export default function CSVImport() {
         }}
         onDismiss={importPipeline.dismiss}
       />
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   loadingContainer: {
     flex: 1,
     backgroundColor: '#060A12',

@@ -9,6 +9,9 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View, Pressable, Platform } from 'react-native';
 import type { SkeletonNode, EngineId } from '@sekundo/core';
+import { useThemedStyles } from '../../theme/useThemedStyles';
+import { useSekundoTheme } from '../../theme/ThemeContext';
+import { SekundoIcon } from './SekundoIcons';
 
 interface TreeViewProps {
   nodes: SkeletonNode[];
@@ -27,6 +30,7 @@ export function TreeView({
   onDeleteNode,
   onToggleWork,
 }: TreeViewProps) {
+  const styles = useThemedStyles(rawStyles);
   return (
     <View style={styles.treeContainer}>
       {nodes.map((node) => (
@@ -60,6 +64,8 @@ function TreeNode({
   onToggleWork?: (nodeKey: string, newStatus: 0 | 1) => void;
 }) {
   const [expanded, setExpanded] = useState(true);
+  const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
   const segments = node.key.split(/[.-]/);
   const depth = segments.length;
   const indentation = Math.min((depth - 1) * 14, 48); // Cap indentation so deep mobile trees stay readable
@@ -73,7 +79,11 @@ function TreeNode({
           {/* Fold Toggle Indicator */}
           {hasChildren ? (
             <Pressable onPress={() => setExpanded(!expanded)} style={styles.expandToggle}>
-              <Text style={styles.expandToggleText}>{expanded ? '▼' : '▶'}</Text>
+              <SekundoIcon
+                name={expanded ? 'chevronDown' : 'chevronRight'}
+                size={13}
+                color={theme.colors.inkMuted}
+              />
             </Pressable>
           ) : (
             <View style={styles.expandSpacer} />
@@ -184,7 +194,7 @@ function TreeNode({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   treeContainer: {
     width: '100%',
   },

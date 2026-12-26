@@ -51,6 +51,7 @@ import {
   pointInPolygon,
   coordsToSvgPoints,
 } from './webMercatorMath';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 const TILE_HEADERS = {
   'User-Agent': 'SekundoFieldGIS/2.0 (Android; +https://heisslab.com)',
@@ -105,6 +106,7 @@ function getPinShapeSvgPoints(shape: string): string | null {
 }
 
 export function TerritoryNativeMap(props: TerritoryLeafletMapProps) {
+  const styles = useThemedStyles(rawStyles);
   const rootRef = useRef<View | null>(null);
   const [viewport, setViewport] = useState<{ width: number; height: number }>({
     width: 360,
@@ -1533,7 +1535,7 @@ export function TerritoryNativeMap(props: TerritoryLeafletMapProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   root: {
     flex: 1,
     width: '100%',

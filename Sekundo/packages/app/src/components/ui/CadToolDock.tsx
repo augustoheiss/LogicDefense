@@ -7,6 +7,8 @@ import {
   useWindowDimensions,
   Platform,
 } from 'react-native';
+import { useThemedStyles } from '../../theme/useThemedStyles';
+import { useSekundoTheme } from '../../theme/ThemeContext';
 
 export interface CadToolDefinition {
   /** Identificador único da ferramenta (usado também em testID="cad-tool-btn-{id}") */
@@ -69,6 +71,8 @@ export function CadToolDock({
   leftSlot,
   rightSlot,
 }: CadToolDockProps) {
+  const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
   const { width: viewportWidth } = useWindowDimensions();
   const [isHydrated, setIsHydrated] = useState(false);
   useEffect(() => {
@@ -177,9 +181,9 @@ export function CadToolDock({
                     backgroundColor: 'rgba(56, 189, 248, 0.16)',
                   },
                   isPopoverOpen && {
-                    borderColor: '#FFB800',
-                    backgroundColor: 'rgba(255, 184, 0, 0.22)',
-                    transform: [{ scale: 1.04 }],
+                    borderColor: theme.colors.accent,
+                    backgroundColor: theme.colors.accentSoft,
+                    transform: [{ scale: 1.03 }],
                   },
                   tool.disabled && styles.iconBtnDisabled,
                 ]}
@@ -300,7 +304,7 @@ export function CadToolDock({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   dockWrapper: {
     position: 'relative',
     zIndex: 1500,

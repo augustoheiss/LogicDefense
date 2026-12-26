@@ -28,6 +28,7 @@ import {
 } from '@sekundo/core';
 import { deliverFile } from '../../utils/deliverFile';
 import { SearchableVerticalFilter } from '../ui/SearchableVerticalFilter';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 export interface ActivityLogModalProps {
   visible: boolean;
@@ -52,6 +53,7 @@ export function ActivityLogModal({
   onBlockedExportAttempt,
   onExportLogRecorded,
 }: ActivityLogModalProps) {
+  const styles = useThemedStyles(rawStyles);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('ALL');
 
   const chainCheck = useMemo(() => verifyActivityLogChain(entries), [entries]);
@@ -242,7 +244,7 @@ export function ActivityLogModal({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(7, 10, 18, 0.88)',

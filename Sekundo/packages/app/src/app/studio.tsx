@@ -34,9 +34,12 @@ import { MmTopRuler, MmLeftRuler, RULER_THICKNESS } from '../components/studio/M
 import { StudioInspectorPanel, collectAllPrimitives } from '../components/studio/StudioSidebars';
 import { StudioTopToolbar } from '../components/studio/StudioTopToolbar';
 import { QuickFillForm } from '../components/forms/QuickFillForm';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { SekundoAppShell } from '../components/ui/kit';
 
 export default function StudioScreen() {
   const router = useRouter();
+  const styles = useThemedStyles(rawStyles);
   const params = useLocalSearchParams<{ id?: string; preset?: string }>();
   const eventId = params.id || 'seed-programacao';
   const { width: windowWidth } = useWindowDimensions();
@@ -248,7 +251,13 @@ export default function StudioScreen() {
     !isWide && mobileTab === 'inspector' && (doc.sdoc?.fields?.length ?? 0) > 0 && !doc.selectedId;
 
   return (
-    <SafeAreaView style={styles.root}>
+    <SekundoAppShell
+      activeRoute="studio"
+      variant="canvas"
+      title="Estúdio Documental YAML ⇄ PDF"
+      subtitle="Composição vetorial em milímetros, AcroForms e exportação offline"
+      eventId={eventId}
+    >
       <StudioTopToolbar
         onBack={() => (router.canGoBack() ? router.back() : router.push('/'))}
         onSelectPreset={handleSelectPreset}
@@ -417,11 +426,11 @@ export default function StudioScreen() {
           </View>
         )}
       </View>
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   root: {
     flex: 1,
     width: '100%',

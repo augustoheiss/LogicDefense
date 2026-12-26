@@ -24,6 +24,8 @@ import {
   buildPresetCapabilities,
   getEffectiveCapabilityColumns,
 } from '@sekundo/core';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { useSekundoTheme } from '../theme/ThemeContext';
 
 export interface PrivilegeMatrixModalProps {
   visible: boolean;
@@ -46,6 +48,8 @@ export function PrivilegeMatrixModal({
   lastAutoAssignSummaryText,
   readOnly = false,
 }: PrivilegeMatrixModalProps) {
+  const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
   const [selectedCategory, setSelectedCategory] = useState<ParticipantCategory | 'ALL'>('ALL');
   const [selectedRoleTier, setSelectedRoleTier] = useState<ParticipantRoleTier | 'ALL'>('ALL');
   const [selectedStatusFlag, setSelectedStatusFlag] = useState<ParticipantStatusFlag | 'ALL'>('ALL');
@@ -634,7 +638,7 @@ export function PrivilegeMatrixModal({
                     key={p.id}
                     style={[
                       styles.matrixRow,
-                      rowIdx % 2 === 1 && { backgroundColor: '#0F172A' },
+                      rowIdx % 2 === 1 && { backgroundColor: theme.colors.surfaceMuted },
                     ]}
                   >
                     <View style={styles.participantNameCol}>
@@ -744,7 +748,7 @@ export function PrivilegeMatrixModal({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(2, 6, 23, 0.88)',

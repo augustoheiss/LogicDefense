@@ -59,6 +59,7 @@ import {
   type TerritoryExportPresetId,
 } from '../../utils/territoryExportDelivery';
 import { SearchableVerticalFilter } from '../ui/SearchableVerticalFilter';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 export type TerritoryManageTab =
   | 'edit'
@@ -101,6 +102,7 @@ export function TerritoryManageModal({
   onClose,
   onCommitNodes,
 }: TerritoryManageModalProps) {
+  const styles = useThemedStyles(rawStyles);
   const summaries = useMemo(() => extractTerritorySummaries(cleanNodes), [cleanNodes]);
 
   const effectiveTargetTerritory = useMemo(() => {
@@ -2347,7 +2349,7 @@ export function TerritoryManageModal({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.8)',

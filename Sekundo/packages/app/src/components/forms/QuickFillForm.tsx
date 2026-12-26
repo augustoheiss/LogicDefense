@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import type { SdocDocument, SdocField, PreflightReport, FormFieldValue } from '@sekundo/core';
 import { SearchableVerticalFilter } from '../ui/SearchableVerticalFilter';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 export interface QuickFillFormProps {
   sdoc: SdocDocument | null;
@@ -40,6 +41,7 @@ export function QuickFillForm({
   onExportFormYaml,
   onSelectFieldOnCanvas,
 }: QuickFillFormProps) {
+  const styles = useThemedStyles(rawStyles);
   const [confirmSignatureFlatten, setConfirmSignatureFlatten] = useState(false);
 
   // N-6 & H12: Hide signature fields (/FT /Sig) and deduplicate multi-widget fields by key
@@ -263,7 +265,7 @@ export function QuickFillForm({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0F172A' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#1E293B' },
   headerTitle: { color: '#F8FAFC', fontSize: 12, fontWeight: '700' },
