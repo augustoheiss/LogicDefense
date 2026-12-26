@@ -8,8 +8,8 @@
  * Zero telemetry, zero external analytics.
  */
 
-const SHELL_CACHE = 'sekundo-shell-v4';
-const TILE_CACHE = 'sekundo-osm-tiles-v1';
+const SHELL_CACHE = 'sekundo-shell-v5';
+const TILE_CACHE = 'sekundo-osm-tiles-v2';
 
 const BASE_PATH = self.location.pathname.replace(/\/sw\.js$/, '') || '';
 
@@ -33,7 +33,11 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k.startsWith('sekundo-shell-') && k !== SHELL_CACHE)
+            .filter(
+              (k) =>
+                (k.startsWith('sekundo-shell-') && k !== SHELL_CACHE) ||
+                (k.startsWith('sekundo-osm-tiles-') && k !== TILE_CACHE)
+            )
             .map((k) => caches.delete(k))
         )
       )
@@ -41,18 +45,29 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+const ALLOWED_TILE_HOSTS = new Set([
+  'tile.openstreetmap.org',
+  'a.tile.openstreetmap.org',
+  'b.tile.openstreetmap.org',
+  'c.tile.openstreetmap.org',
+  'a.tile.openstreetmap.fr',
+  'b.tile.openstreetmap.fr',
+  'c.tile.openstreetmap.fr',
+  'tile.openstreetmap.de',
+]);
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
 
-  // Cache-first with background refresh for OSM tiles
-  if (url.hostname.endsWith('tile.openstreetmap.org')) {
+  // Cache-first for OSM & fallback street tiles (strict exact-host allowlist; only cache HTTP 200 ok)
+  if (url.protocol === 'https:' && ALLOWED_TILE_HOSTS.has(url.hostname)) {
     event.respondWith(
       caches.open(TILE_CACHE).then(async (cache) => {
         const cached = await cache.match(req);
-        if (cached) return cached;
+        if (cached && cached.ok) return cached;
         try {
           const networkResp = await fetch(req);
           if (networkResp && networkResp.ok) {

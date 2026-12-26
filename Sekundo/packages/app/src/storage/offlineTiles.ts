@@ -9,7 +9,7 @@
 import { Platform, Image } from 'react-native';
 import { storage } from './localStorage';
 
-const TILE_CACHE = 'sekundo-osm-tiles-v1';
+const TILE_CACHE = 'sekundo-osm-tiles-v2';
 const NATIVE_TILE_REGISTRY_KEY = 'sekundo:native-cached-tiles-v1';
 const MAX_TILES_PER_BATCH = 60;
 
@@ -155,7 +155,7 @@ export async function cacheBoundingBoxTiles(
       if (existing) {
         cachedCount++;
       } else {
-        const resp = await fetch(url, { mode: 'cors' });
+        const resp = await fetch(url, { mode: 'cors', referrerPolicy: 'origin' });
         if (resp.ok) {
           await cache.put(url, resp);
           cachedCount++;
