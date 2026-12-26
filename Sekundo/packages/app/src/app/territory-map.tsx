@@ -235,6 +235,7 @@ export default function TerritoryMapScreen() {
   const eventId = rawEventId || fallbackEvent?.config.id || 'seed-territorios-padrao';
   const event = fallbackEvent;
   const isDriveBase = isDriveLinkedEvent(event);
+  const isReadOnlyDriveBase = isDriveBase && event?.config.driveSync?.role === 'reader';
   const {
     flatRegistry: rawRegistry,
     updateNode,
@@ -733,6 +734,10 @@ export default function TerritoryMapScreen() {
     nextCleanTerritoryNodes: FlatSkeletonEntry[],
     metaInfo?: { activeTerritoryNumber?: string; message?: string }
   ) => {
+    if (isReadOnlyDriveBase) {
+      showToast('Modo Leitor (definido pelo Host): apenas consulta.');
+      return;
+    }
     if (!isDriveBase) {
       setSavedTerritoryRegistry(nextCleanTerritoryNodes);
     }
@@ -2308,7 +2313,9 @@ export default function TerritoryMapScreen() {
       title={selectedTerritory === 'all' ? 'Mapa CAD & GIS' : `Território ${selectedTerritory}`}
       subtitle={
         isDriveBase && event?.config.driveSync
-          ? `Google Drive (${getSpaceBadgeLabel(event.config.driveSync.spaceId)}) · ${event.config.name} · ${stats.percent}%`
+          ? `Google Drive (${getSpaceBadgeLabel(event.config.driveSync.spaceId)}${
+              isReadOnlyDriveBase ? ' · Somente Leitura' : ''
+            }) · ${event.config.name} · ${stats.percent}%`
           : `Local (Só PC) · Cobertura ${stats.percent}% (${stats.worked}/${stats.total})`
       }
       eventId={eventId}

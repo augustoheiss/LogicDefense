@@ -25,8 +25,9 @@ export interface GoogleDriveSession {
   picture?: string;
 }
 
-// Strictly in-RAM OAuth session (zero localStorage persistence of tokens)
+// Strictly in-RAM OAuth session & optional Picker API key (zero localStorage persistence of keys/tokens)
 let activeRamSession: GoogleDriveSession | null = null;
+let activeRamPickerApiKey = '';
 let gisLoadPromise: Promise<void> | null = null;
 
 export function getConfiguredGoogleClientId(): string {
@@ -52,6 +53,32 @@ export function saveLocalGoogleClientId(clientId: string): void {
       // ignore storage quota
     }
   }
+}
+
+/**
+ * Optional Google Picker API Key (kept strictly in RAM or build-time env — never written to localStorage).
+ * Enables 1-click Google Picker so invited guests can authorize shared spreadsheets under `drive.file`.
+ */
+export function getConfiguredGooglePickerApiKey(): string {
+  const envKey = String(process.env.EXPO_PUBLIC_GOOGLE_PICKER_API_KEY || '').trim();
+  if (envKey) return envKey;
+  return activeRamPickerApiKey;
+}
+
+export function saveLocalGooglePickerApiKey(apiKey: string): void {
+  activeRamPickerApiKey = String(apiKey || '').trim();
+}
+
+/**
+ * Extracts the numeric Google Cloud Project Number (`appId` required by Google Picker under `drive.file`)
+ * directly from the OAuth Web Client ID prefix (`<PROJECT_NUMBER>-<hash>.apps.googleusercontent.com`).
+ */
+export function extractGoogleCloudProjectNumberFromClientId(clientId: string): string {
+  const clean = String(clientId || '').trim();
+  const dashIdx = clean.indexOf('-');
+  if (dashIdx <= 0) return '';
+  const prefix = clean.slice(0, dashIdx);
+  return /^\d{6,20}$/.test(prefix) ? prefix : '';
 }
 
 export function getActiveGoogleDriveSession(): GoogleDriveSession | null {

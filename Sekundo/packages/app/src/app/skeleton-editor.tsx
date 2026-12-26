@@ -84,6 +84,8 @@ export default function SkeletonEditor() {
 
   const event = fallbackEvent;
   const eventId = event.config.id;
+  const isReadOnlyDriveBase =
+    isDriveLinkedEvent(event) && event.config.driveSync?.role === 'reader';
 
   const {
     flatRegistry: rawFlatRegistry,
@@ -368,7 +370,9 @@ export default function SkeletonEditor() {
       title={event.config.name}
       subtitle={
         isDriveLinkedEvent(event) && event.config.driveSync
-          ? `Google Drive (${getSpaceBadgeLabel(event.config.driveSync.spaceId)}) · ${engine.name}`
+          ? `Google Drive (${getSpaceBadgeLabel(event.config.driveSync.spaceId)}${
+              isReadOnlyDriveBase ? ' · Somente Leitura' : ''
+            }) · ${engine.name}`
           : `Local (Só PC) · Editor Estrutural · ${engine.name}`
       }
       eventId={eventId}
@@ -477,13 +481,15 @@ export default function SkeletonEditor() {
               },
             ]}
           />
-          <SekundoButton
-            size="sm"
-            variant="primary"
-            icon="plus"
-            label="Novo Nó"
-            onPress={() => openAddRootModal()}
-          />
+          {!isReadOnlyDriveBase && (
+            <SekundoButton
+              size="sm"
+              variant="primary"
+              icon="plus"
+              label="Novo Nó"
+              onPress={() => openAddRootModal()}
+            />
+          )}
         </>
       }
     >

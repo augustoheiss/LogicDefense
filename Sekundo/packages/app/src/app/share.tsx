@@ -9,7 +9,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { StyleSheet, View, ActivityIndicator, ScrollView } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useLocalEvent } from '../hooks/useLocalEvent';
 import { useSkeleton } from '../hooks/useSkeleton';
 import {
@@ -42,6 +42,7 @@ import { useSekundoTheme } from '../theme/ThemeContext';
 import { SekundoAppShell, SekundoButton } from '../components/ui/kit';
 
 export default function ShareEvent() {
+  const router = useRouter();
   const styles = useThemedStyles(rawStyles);
   const { theme } = useSekundoTheme();
   const c = theme.colors;
@@ -160,13 +161,22 @@ export default function ShareEvent() {
       eventId={effectiveEventId}
       onOpenPrivileges={() => setShowPrivilegeModal(true)}
       headerRight={
-        <SekundoButton
-          size="sm"
-          variant="secondary"
-          icon="shield"
-          label="Privilégios"
-          onPress={() => setShowPrivilegeModal(true)}
-        />
+        <>
+          <SekundoButton
+            size="sm"
+            variant="secondary"
+            icon="info"
+            label="Guia"
+            onPress={() => router.push('/guia?tab=google_drive' as any)}
+          />
+          <SekundoButton
+            size="sm"
+            variant="secondary"
+            icon="shield"
+            label="Privilégios"
+            onPress={() => setShowPrivilegeModal(true)}
+          />
+        </>
       }
     >
       <ScrollView contentContainerStyle={styles.scrollContent}>

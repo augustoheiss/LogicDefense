@@ -148,6 +148,7 @@ export default function TerritoryChecklistScreen() {
   }, [events, rawEventId]);
   const eventId = event?.config.id || rawEventId;
   const isDriveBase = isDriveLinkedEvent(event);
+  const isReadOnlyDriveBase = isDriveBase && event?.config.driveSync?.role === 'reader';
   const { flatRegistry: rawFlatRegistry, saveSkeleton, loading } = useSkeleton(eventId);
   const [savedTerritoryRegistry, setSavedTerritoryRegistry] = useState<FlatSkeletonEntry[]>([]);
   useEffect(() => {
@@ -247,6 +248,11 @@ export default function TerritoryChecklistScreen() {
     nextCleanNodes: FlatSkeletonEntry[],
     metaInfo?: { activeTerritoryNumber?: string; message?: string }
   ) => {
+    if (isReadOnlyDriveBase) {
+      setActionToast('Modo Leitor (definido pelo Host): apenas consulta. Peça acesso Admin para editar.');
+      setTimeout(() => setActionToast(null), 4000);
+      return;
+    }
     if (!isDriveBase) {
       setSavedTerritoryRegistry(nextCleanNodes);
     }
@@ -807,7 +813,9 @@ export default function TerritoryChecklistScreen() {
       title="Prancheta de Territórios"
       subtitle={
         isDriveBase && event?.config.driveSync
-          ? `Google Drive (${getSpaceBadgeLabel(event.config.driveSync.spaceId)}) · ${event.config.name}`
+          ? `Google Drive (${getSpaceBadgeLabel(event.config.driveSync.spaceId)}${
+              isReadOnlyDriveBase ? ' · Somente Leitura' : ''
+            }) · ${event.config.name}`
           : `Local (Só PC) · Cobertura por quadra e registro de campo`
       }
       eventId={eventId}
@@ -954,14 +962,16 @@ export default function TerritoryChecklistScreen() {
               )
             }
           />
-          <SekundoButton
-            testID="checklist-new-territory-btn"
-            size="sm"
-            variant="primary"
-            icon="plus"
-            label="Novo Território"
-            onPress={() => openTerritoryManager('new_territory')}
-          />
+          {!isReadOnlyDriveBase && (
+            <SekundoButton
+              testID="checklist-new-territory-btn"
+              size="sm"
+              variant="primary"
+              icon="plus"
+              label="Novo Território"
+              onPress={() => openTerritoryManager('new_territory')}
+            />
+          )}
         </>
       }
     >

@@ -39,6 +39,7 @@ export type SekundoShellRouteKey =
   | 'csv-import'
   | 'create-event'
   | 'share'
+  | 'guia'
   | 'p2p-sync'
   | 'ics-command'
   | 'run-of-show'
@@ -371,6 +372,47 @@ export function SekundoAppShell({
                   ]}
                 >
                   Central CSV / GIS
+                </Text>
+              )}
+            </Pressable>
+            <Pressable
+              onPress={() => router.push('/guia' as any)}
+              accessibilityRole="button"
+              accessibilityLabel="Central de Guias e Vídeos"
+              {...(Platform.OS === 'web'
+                ? ({ title: 'Central de Guias e Vídeos' } as any)
+                : {})}
+              style={[
+                styles.railItem,
+                isCompactRail && styles.railItemCompact,
+                activeRoute === 'guia' && {
+                  backgroundColor: colors.accentSoft,
+                },
+              ]}
+            >
+              <SekundoIcon
+                name="info"
+                size={15}
+                color={activeRoute === 'guia' ? colors.accent : colors.inkMuted}
+              />
+              {isCompactRail ? (
+                <Text
+                  style={[
+                    styles.railItemCompactText,
+                    { color: activeRoute === 'guia' ? colors.accent : colors.inkSecondary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  Guia
+                </Text>
+              ) : (
+                <Text
+                  style={[
+                    styles.railFooterText,
+                    { color: activeRoute === 'guia' ? colors.accent : colors.inkSecondary },
+                  ]}
+                >
+                  Guia &amp; Vídeos
                 </Text>
               )}
             </Pressable>

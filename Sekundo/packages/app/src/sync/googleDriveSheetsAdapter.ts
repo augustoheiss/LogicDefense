@@ -37,6 +37,10 @@ export interface DriveSpaceBinding {
   title: string;
   webViewLink: string;
   modules: SekundoSpaceModule[];
+  /** Authoritative role reported by Google Drive API (`capabilities.canEdit`) — never user-chosen */
+  role?: 'admin' | 'reader';
+  /** Authoritative share capability reported by Google Drive API (`capabilities.canShare`) */
+  canShare?: boolean;
   lastRevisionId?: string;
   lastSyncedAtIso?: string;
   lastSyncedByEmail?: string;
@@ -189,7 +193,7 @@ async function googleApiJson<T>(
       (res.status === 403
         ? 'Acesso negado: seu e-mail Google não possui permissão nesta planilha privada.'
         : res.status === 404
-          ? 'Planilha não encontrada ou seu e-mail Google ainda não foi autorizado.'
+          ? 'Planilha não encontrada ou ainda não liberada para este app na sua conta. Se você foi convidado pelo Host, clique em "Escolher no Drive (Picker)" uma única vez para autorizar esta planilha no escopo privado drive.file.'
           : `Erro Google API (HTTP ${res.status}).`);
     const err = new Error(msg) as Error & { status?: number };
     err.status = res.status;
@@ -466,6 +470,8 @@ export async function createPrivateSpaceSpreadsheet(
     title: remoteMeta.name,
     webViewLink: remoteMeta.webViewLink || created.spreadsheetUrl,
     modules: encoded.modules,
+    role: remoteMeta.canEdit ? 'admin' : 'reader',
+    canShare: remoteMeta.canShare,
     lastRevisionId: remoteMeta.headRevisionId,
     lastSyncedAtIso: new Date().toISOString(),
     lastSyncedByEmail: localStateForBase.userEmail,
@@ -630,6 +636,8 @@ export async function pushSpaceToDriveWithMerge(
     ...binding,
     title: afterMeta.name,
     webViewLink: afterMeta.webViewLink,
+    role: afterMeta.canEdit ? 'admin' : 'reader',
+    canShare: afterMeta.canShare,
     lastRevisionId: afterMeta.headRevisionId,
     lastSyncedAtIso: new Date().toISOString(),
     lastSyncedByEmail: localState.userEmail,
@@ -652,4 +660,127 @@ export async function pushSpaceToDriveWithMerge(
     finalParticipants,
     contentHash: encoded.contentHash,
   };
+}
+
+let gapiPickerLoadPromise: Promise<void> | null = null;
+
+function loadGooglePickerApi(): Promise<void> {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') {
+    return Promise.reject(new Error('Google Picker disponível apenas na versão Web/PWA.'));
+  }
+  const win = window as any;
+  if (win.google?.picker?.PickerBuilder) {
+    return Promise.resolve();
+  }
+  if (gapiPickerLoadPromise) return gapiPickerLoadPromise;
+
+  gapiPickerLoadPromise = new Promise<void>((resolve, reject) => {
+    const finishLoadPicker = () => {
+      const gapi = (window as any).gapi;
+      if (!gapi?.load) {
+        gapiPickerLoadPromise = null;
+        reject(new Error('SDK do Google Picker (gapi) não inicializou.'));
+        return;
+      }
+      gapi.load('picker', {
+        callback: () => resolve(),
+        onerror: () => {
+          gapiPickerLoadPromise = null;
+          reject(new Error('Falha ao carregar o módulo Google Picker.'));
+        },
+        timeout: 10000,
+        ontimeout: () => {
+          gapiPickerLoadPromise = null;
+          reject(new Error('Tempo esgotado ao carregar o Google Picker.'));
+        },
+      });
+    };
+
+    const existing = document.querySelector('script[src="https://apis.google.com/js/api.js"]');
+    if (existing && (window as any).gapi) {
+      finishLoadPicker();
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://apis.google.com/js/api.js';
+    script.async = true;
+    script.defer = true;
+    script.onload = finishLoadPicker;
+    script.onerror = () => {
+      gapiPickerLoadPromise = null;
+      reject(new Error('Falha de rede ao carregar apis.google.com/js/api.js.'));
+    };
+    document.head.appendChild(script);
+  });
+
+  return gapiPickerLoadPromise;
+}
+
+/**
+ * Opens the official Google Drive Picker so an invited guest (Reader or Admin) can select
+ * a shared Sekundo spreadsheet once, granting per-file access under `drive.file` without
+ * exposing any other personal files in their Google Drive.
+ */
+export async function openGoogleDriveSpreadsheetPicker(params: {
+  accessToken: string;
+  apiKey: string;
+  appId: string;
+}): Promise<{ fileId: string; name: string } | null> {
+  const { accessToken, apiKey, appId } = params;
+  if (!apiKey.trim()) {
+    throw new Error(
+      'Configure a Chave de API pública do Google Picker (gratuita e restrita ao seu domínio) em "Configurar" para usar o seletor de arquivos compartilhados.'
+    );
+  }
+  if (!appId.trim()) {
+    throw new Error(
+      'Não foi possível identificar o número do projeto Google Cloud a partir do Client ID.'
+    );
+  }
+
+  await loadGooglePickerApi();
+
+  return await new Promise<{ fileId: string; name: string } | null>((resolve, reject) => {
+    try {
+      const pickerNs = (window as any).google?.picker;
+      if (!pickerNs?.PickerBuilder) {
+        reject(new Error('Google Picker indisponível neste navegador.'));
+        return;
+      }
+
+      const sharedView = new pickerNs.DocsView(pickerNs.ViewId.SPREADSHEETS)
+        .setOwnedByMe(false)
+        .setMode(pickerNs.DocsViewMode.LIST);
+
+      const mySheetsView = new pickerNs.DocsView(pickerNs.ViewId.SPREADSHEETS)
+        .setOwnedByMe(true)
+        .setMode(pickerNs.DocsViewMode.LIST);
+
+      const picker = new pickerNs.PickerBuilder()
+        .setLocale('pt-BR')
+        .setAppId(appId.trim())
+        .setOAuthToken(accessToken)
+        .setDeveloperKey(apiKey.trim())
+        .addView(sharedView)
+        .addView(mySheetsView)
+        .setTitle('Selecione a planilha privada do Sekundo (Compartilhados comigo ou Meu Drive)')
+        .setCallback((data: any) => {
+          if (data?.action === pickerNs.Action.PICKED) {
+            const doc = Array.isArray(data.docs) ? data.docs[0] : null;
+            if (doc?.id) {
+              resolve({ fileId: String(doc.id), name: String(doc.name || 'Planilha Sekundo') });
+            } else {
+              resolve(null);
+            }
+          } else if (data?.action === pickerNs.Action.CANCEL) {
+            resolve(null);
+          }
+        })
+        .build();
+
+      picker.setVisible(true);
+    } catch (err: any) {
+      reject(new Error(err?.message || 'Erro ao abrir o Google Picker.'));
+    }
+  });
 }

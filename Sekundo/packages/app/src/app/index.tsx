@@ -199,6 +199,7 @@ export default function Dashboard() {
     { label: 'Escalas & Agenda', shortLabel: 'Escalas', route: scheduleRoute, icon: 'calendar' },
     { label: 'Estúdio PDF', shortLabel: 'Estúdio', route: '/studio', icon: 'studio' },
     { label: 'Google Drive', shortLabel: 'Drive', route: '/share', icon: 'share' },
+    { label: 'Guia & Vídeos', shortLabel: 'Guia', route: '/guia', icon: 'info' },
     { label: 'Agent Hub (A2A)', shortLabel: 'Agentes', route: '/agent-hub', icon: 'bot' },
   ];
 
@@ -260,7 +261,7 @@ export default function Dashboard() {
     {
       id: 'agents',
       title: 'Agent Hub · A2A v1.0 & MCP',
-      description: 'Passaporte Pessoal did:key (compatível com OpenRide), servidor MCP de 18 tools (incl. Quadro PDF editável), propostas HITL e BYOK em RAM.',
+      description: 'Passaporte Pessoal did:key (compatível com OpenRide), servidor MCP de 23 tools (Escalas, Territórios GIS, Quadro PDF A4), propostas HITL e BYOK em RAM.',
       route: '/agent-hub',
       secondaryLabel: 'Google Drive',
       secondaryRoute: '/share',
@@ -548,7 +549,7 @@ export default function Dashboard() {
                   Pronto para Agentes · A2A v1.0, Passaporte did:key e MCP
                 </Text>
                 <Text style={[styles.agentBannerDesc, { color: colors.inkSecondary }]}>
-                  Use o mesmo Cartão Pessoal Ed25519 do OpenRide, sincronize sua carteira (orfk_*) ou conecte Claude, Cursor e Antigravity com 14 tools determinísticas (0 tokens LLM).
+                  Use o mesmo Cartão Pessoal Ed25519 do OpenRide, sincronize sua carteira (orfk_*) ou conecte Claude, Cursor e Antigravity com 23 tools determinísticas (0 tokens LLM).
                 </Text>
               </View>
               <Pressable
