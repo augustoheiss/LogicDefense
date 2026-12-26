@@ -69,7 +69,7 @@ export default function ShareEvent() {
   const { events, loading: eventsLoading } = useLocalEvent();
   const matchedEvent = events.find((e) => e.config.id === eventId) || events[0];
   const effectiveEventId = matchedEvent?.config?.id || eventId || 'sekundo-default-event';
-  const { flatRegistry, loading: skeletonLoading } = useSkeleton(effectiveEventId);
+  const { flatRegistry, loading: skeletonLoading, saveSkeleton } = useSkeleton(effectiveEventId);
 
   const event: EventState = useMemo(() => {
     if (matchedEvent) return matchedEvent;
@@ -350,9 +350,24 @@ export default function ShareEvent() {
               }
               participants={privilegeRoster}
               onWorkspaceHydratedFromDrive={(payload) => {
+                const nextSched = payload.scheduleRegistry ?? savedScheduleRegistry;
+                const nextTerr = payload.territoryRegistry ?? savedTerritoryRegistry;
                 if (payload.scheduleRegistry) setSavedScheduleRegistry(payload.scheduleRegistry);
                 if (payload.territoryRegistry) setSavedTerritoryRegistry(payload.territoryRegistry);
                 if (payload.participants) setPrivilegeRoster(payload.participants);
+                if (matchedEvent && (payload.scheduleRegistry || payload.territoryRegistry)) {
+                  const combined = buildCombinedMultiEngineSkeleton({
+                    scheduleRegistry:
+                      nextSched && nextSched.length > 0
+                        ? nextSched
+                        : buildProgramacaoReuniaoRegistry(undefined, privilegeRoster),
+                    territoryRegistry:
+                      nextTerr && nextTerr.length > 0
+                        ? nextTerr
+                        : buildTerritoriosS13HistoricalRegistry(),
+                  });
+                  void saveSkeleton(combined).catch(() => undefined);
+                }
               }}
             />
           ) : (

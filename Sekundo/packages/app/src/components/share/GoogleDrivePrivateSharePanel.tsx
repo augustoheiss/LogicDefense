@@ -48,6 +48,9 @@ import {
   type DrivePermissionEntry,
 } from '../../sync/googleDriveSheetsAdapter';
 import {
+  loadSavedScheduleRegistry,
+  loadSavedTerritoryRegistry,
+  loadSavedPrivilegeParticipants,
   saveScheduleRegistry,
   saveTerritoryRegistry,
   savePrivilegeParticipants,
@@ -281,13 +284,24 @@ export function GoogleDrivePrivateSharePanel({
     try {
       setBusyLabel('Sincronizando (merge 3-vias)...');
       setFeedback(null);
+      const [latestSched, latestTerr, latestPrivs] = await Promise.all([
+        loadSavedScheduleRegistry().catch(() => null),
+        loadSavedTerritoryRegistry().catch(() => null),
+        loadSavedPrivilegeParticipants().catch(() => null),
+      ]);
+      const freshSchedules =
+        latestSched && latestSched.length > 0 ? latestSched : scheduleRegistry;
+      const freshTerritories =
+        latestTerr && latestTerr.length > 0 ? latestTerr : territoryRegistry;
+      const freshParticipants =
+        latestPrivs && latestPrivs.length > 0 ? latestPrivs : participants;
       const res = await pushSpaceToDriveWithMerge(
         session.accessToken,
         { ...activeBinding, modules: selectedModules, title: customTitle.trim() || activeBinding.title },
         {
-          scheduleRegistry,
-          territoryRegistry,
-          participants,
+          scheduleRegistry: freshSchedules,
+          territoryRegistry: freshTerritories,
+          participants: freshParticipants,
           userEmail: session.email,
           privacySafeMode: true,
         }
