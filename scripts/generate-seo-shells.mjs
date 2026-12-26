@@ -114,7 +114,12 @@ function injectIntoExpoHtml(htmlContent, meta) {
   )
 
   const headBlock = buildHeadTagsBlock(meta)
-  updated = updated.replace(/<\/head>/i, `${headBlock}\n</head>`)
+  const charsetRegex = /<meta\s+charSet="utf-8"\s*\/?>/i
+  if (charsetRegex.test(updated)) {
+    updated = updated.replace(charsetRegex, (match) => `${match}\n${headBlock}`)
+  } else {
+    updated = updated.replace(/<\/head>/i, `${headBlock}\n</head>`)
+  }
   return updated
 }
 
@@ -160,7 +165,8 @@ function buildLlmsTxt(staticRoutes, lessonRoutes) {
 ## Ferramentas SaaS do Laboratório
 ${tools.map((t) => `- [${t.title.split('|')[0].trim()}](${SITE_ORIGIN}${t.path}): ${t.description}`).join('\n')}
 
-## APIs Agent-Native, MCP & CLI (CV Maker 3.0)
+## APIs Agent-Native, MCP & CLI (CV Maker 3.0 & Sekundo)
+- [Sekundo Standalone PWA](https://sekundo.heisslab.com.br/): Workspace Soberano Local-First com 10 Engines, Finanças Coin-Engine, Mapas CAD/GIS, Estúdio PDF e A2A v1.0 / MCP ([llms.txt do Sekundo](https://sekundo.heisslab.com.br/llms.txt)).
 - [Agent Card A2A](${SITE_ORIGIN}/.well-known/agent.json): Descoberta autônoma de capacidades, endpoints e integrações MCP/CLI do CV Maker 3.0.
 - [OpenAPI 3.1 Unificado](${SITE_ORIGIN}/api/v1/openapi.json): Contrato completo de geração, tailoring ATS e exportação vetorial.
 - \`POST ${SITE_ORIGIN}/api/v1/cv/pdf\`: Compilação One-Shot YAML (JSON Resume v1.0.0) → PDF vetorial Tagged (PDF/UA-1) em 1 chamada (10 layouts A4/Letter, 5 temas, auto-fit 1 página).
@@ -204,14 +210,13 @@ function main() {
       for (const baseFolder of [distDir, publicDir]) {
         const subAppFolder = path.join(baseFolder, subAppRel)
         if (!fs.existsSync(subAppFolder)) continue
-        const htmlFiles = fs
-          .readdirSync(subAppFolder)
-          .filter((f) => f.endsWith('.html'))
-        for (const htmlFile of htmlFiles) {
-          const fullPath = path.join(subAppFolder, htmlFile)
-          const rawExpo = fs.readFileSync(fullPath, 'utf-8')
+        // Enriquece apenas index.html com a meta do portal (preservando sub-rotas
+        // do Sekundo que recebem cards OG e ícones próprios via generate-sekundo-seo.mjs)
+        const indexPath = path.join(subAppFolder, 'index.html')
+        if (fs.existsSync(indexPath)) {
+          const rawExpo = fs.readFileSync(indexPath, 'utf-8')
           const enriched = injectIntoExpoHtml(rawExpo, meta)
-          fs.writeFileSync(fullPath, enriched, 'utf-8')
+          fs.writeFileSync(indexPath, enriched, 'utf-8')
           patchedExpoFiles++
         }
       }
