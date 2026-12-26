@@ -15,6 +15,7 @@ import {
   type VerticalFilterOption,
 } from '@sekundo/core';
 import { scheduleWebOptionAlignment } from '@sekundo/coin-engine';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 const ESTIMATED_OPTION_ROW_HEIGHT = 64;
 const getOptionItemLayout = (
@@ -82,7 +83,7 @@ export function SearchableVerticalFilter({
   onChangeSelectedIds,
   allowClear = true,
   clearValueId,
-  placeholder = '🔍 Clique para ver toda a lista ou digite para filtrar...',
+  placeholder = 'Clique para ver toda a lista ou digite para filtrar…',
   emptyMessage = 'Nenhum item encontrado para essa pesquisa.',
   defaultExpanded = false,
   disabled = false,
@@ -90,6 +91,7 @@ export function SearchableVerticalFilter({
   showSelectFilteredAction = true,
   testID = 'searchable-vertical-filter',
 }: SearchableVerticalFilterProps) {
+  const styles = useThemedStyles(rawStyles);
   const [query, setQuery] = useState('');
   const [isOpen, setIsOpen] = useState(defaultExpanded);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
@@ -706,7 +708,7 @@ export function SearchableVerticalFilter({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: {
     width: '100%',
     gap: 6,

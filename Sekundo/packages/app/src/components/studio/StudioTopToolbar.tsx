@@ -1,6 +1,11 @@
 import React, { useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
+import { View, Text, StyleSheet, Platform } from 'react-native';
 import { PresenceBadges } from '../sync/PresenceBadges';
+import { useSekundoTheme } from '../../theme/ThemeContext';
+import {
+  SekundoButton,
+  SekundoOverflowMenu,
+} from '../ui/kit';
 
 export interface StudioTopToolbarProps {
   onBack: () => void;
@@ -30,7 +35,6 @@ export interface StudioTopToolbarProps {
 }
 
 export function StudioTopToolbar({
-  onBack,
   onSelectPreset,
   onPickPdf,
   onWebFileSelected,
@@ -53,6 +57,8 @@ export function StudioTopToolbar({
   bannerText,
   isErrorBanner,
 }: StudioTopToolbarProps) {
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
   const webUploadModeRef = useRef<'overlay' | 'rebuild'>('overlay');
 
   const triggerWebFileInput = (mode: 'overlay' | 'rebuild') => {
@@ -80,7 +86,12 @@ export function StudioTopToolbar({
   };
 
   return (
-    <View style={styles.topBar}>
+    <View
+      style={[
+        styles.topBar,
+        { backgroundColor: c.surface, borderBottomColor: c.border },
+      ]}
+    >
       {Platform.OS === 'web' &&
         React.createElement('input', {
           id: 'pdf-input',
@@ -91,169 +102,188 @@ export function StudioTopToolbar({
           onChange: handleWebInputChange,
         })}
 
-      <View style={styles.topRow}>
-        <TouchableOpacity testID="studio-back-btn" style={styles.backBtn} onPress={onBack}>
-          <Text style={styles.backBtnText}>← Painel</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>🖋️ Estúdio YAML ⇄ PDF</Text>
-
-        <TouchableOpacity
-          testID="preset-fichas-4up-btn"
-          style={styles.presetBtn}
-          onPress={() => onSelectPreset('fichas-4up')}
-        >
-          <Text style={styles.presetBtnText}>📇 Fichas 4-Up (A4)</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          testID="preset-territorios-btn"
-          style={styles.presetBtn}
-          onPress={() => onSelectPreset('territorios-multiciclo')}
-        >
-          <Text style={styles.presetBtnText}>🗺️ Territórios (Multi-Ciclo)</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          testID="preset-auto-btn"
-          style={styles.presetBtn}
-          onPress={() => onSelectPreset('auto')}
-        >
-          <Text style={styles.presetBtnText}>✨ Auto-Template</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          testID="ingest-overlay-btn"
-          style={[styles.presetBtn, styles.ingestBtn]}
-          onPress={() => triggerWebFileInput('overlay')}
-        >
-          <Text style={styles.presetBtnText}>📥 Subir PDF (Fundo)</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          testID="ingest-rebuild-btn"
-          style={[styles.presetBtn, styles.ingestBtn]}
-          onPress={() => triggerWebFileInput('rebuild')}
-        >
-          <Text style={styles.presetBtnText}>🔬 Subir PDF (Rebuild)</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          testID="ingest-demo-rebuild-btn"
-          style={[styles.presetBtn, styles.demoBtn]}
-          onPress={() => onDemoIngest('rebuild')}
-        >
-          <Text style={styles.presetBtnText}>🧱 Demo PDF→YAML</Text>
-        </TouchableOpacity>
-
-        <PresenceBadges
-          nodeId="node-studio"
-          opsCount={hlcOpsCount}
-          onExportDelta={onExportHlcDelta}
-          onImportDelta={onImportHlcDelta}
-        />
-      </View>
-
-      <View style={styles.subToolbar}>
+      <View style={styles.singleRow}>
+        {/* Left: Templates & PDF Ingestion */}
         <View style={styles.toolGroup}>
-          <TouchableOpacity
+          <SekundoOverflowMenu
+            triggerLabel="Modelo & PDF"
+            triggerIcon="folder"
+            menuTitle="Modelos & Ingestão PDF"
+            actions={[
+              {
+                id: 'preset-4up',
+                label: 'Fichas de Designação 4-Up (A4)',
+                icon: 'fileText',
+                section: 'Modelos Nativos',
+                onPress: () => onSelectPreset('fichas-4up'),
+              },
+              {
+                id: 'preset-territorios',
+                label: 'Registro de Territórios (Multi-Ciclo)',
+                icon: 'map',
+                section: 'Modelos Nativos',
+                onPress: () => onSelectPreset('territorios-multiciclo'),
+              },
+              {
+                id: 'preset-auto',
+                label: 'Auto-Template (Inferência de Dados)',
+                icon: 'sparkles',
+                section: 'Modelos Nativos',
+                onPress: () => onSelectPreset('auto'),
+              },
+              {
+                id: 'ingest-overlay',
+                label: 'Subir PDF como Fundo (Overlay)',
+                icon: 'upload',
+                section: 'Importar PDF Externo',
+                onPress: () => triggerWebFileInput('overlay'),
+              },
+              {
+                id: 'ingest-rebuild',
+                label: 'Subir PDF e Reconstruir Vetor (Rebuild)',
+                icon: 'layers',
+                section: 'Importar PDF Externo',
+                onPress: () => triggerWebFileInput('rebuild'),
+              },
+              {
+                id: 'ingest-demo',
+                label: 'Carregar Demo PDF → YAML',
+                icon: 'code',
+                section: 'Importar PDF Externo',
+                onPress: () => onDemoIngest('rebuild'),
+              },
+            ]}
+          />
+
+          <View style={[styles.divider, { backgroundColor: c.border }]} />
+
+          {/* Precision Canvas Controls */}
+          <SekundoButton
             testID="studio-undo-btn"
+            size="sm"
+            variant="ghost"
+            icon="undo"
             disabled={!canUndo}
-            style={[styles.smallBtn, !canUndo && styles.btnDisabled]}
             onPress={onUndo}
-          >
-            <Text style={styles.smallBtnText}>↩ Desfazer</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
+            accessibilityLabel="Desfazer"
+          />
+          <SekundoButton
             testID="studio-redo-btn"
+            size="sm"
+            variant="ghost"
+            icon="redo"
             disabled={!canRedo}
-            style={[styles.smallBtn, !canRedo && styles.btnDisabled]}
             onPress={onRedo}
-          >
-            <Text style={styles.smallBtnText}>↪ Refazer</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity testID="studio-snap-btn" style={styles.smallBtn} onPress={onCycleSnap}>
-            <Text style={styles.smallBtnText}>
-              🧲 Snap: {snapMm > 0 ? `${snapMm}mm` : 'Livre'}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.smallBtn, showGrid && styles.smallBtnActive]}
+            accessibilityLabel="Refazer"
+          />
+          <SekundoButton
+            testID="studio-snap-btn"
+            size="sm"
+            variant={snapMm > 0 ? 'secondary' : 'ghost'}
+            icon="sliders"
+            label={`Snap ${snapMm > 0 ? `${snapMm}mm` : 'Livre'}`}
+            onPress={onCycleSnap}
+          />
+          <SekundoButton
+            size="sm"
+            variant={showGrid ? 'secondary' : 'ghost'}
+            icon="grid"
+            label="Grade"
             onPress={onToggleGrid}
-          >
-            <Text style={styles.smallBtnText}># Grade mm</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.smallBtn, showRulers && styles.smallBtnActive]}
+          />
+          <SekundoButton
+            size="sm"
+            variant={showRulers ? 'secondary' : 'ghost'}
+            icon="ruler"
+            label="Réguas"
             onPress={onToggleRulers}
-          >
-            <Text style={styles.smallBtnText}>📏 Réguas</Text>
-          </TouchableOpacity>
+          />
         </View>
 
+        {/* Right: Presence + Export Overflow + Primary CTA */}
         <View style={styles.toolGroup}>
-          <TouchableOpacity
+          <PresenceBadges
+            nodeId="node-studio"
+            opsCount={hlcOpsCount}
+            onExportDelta={onExportHlcDelta}
+            onImportDelta={onImportHlcDelta}
+          />
+
+          <SekundoOverflowMenu
+            triggerLabel="Exportar"
+            triggerIcon="download"
+            menuTitle="Formatos de Saída"
+            actions={[
+              {
+                id: 'export-editable',
+                label: 'PDF Editável (AcroForm)',
+                icon: 'edit',
+                section: 'PDF & Documentos',
+                onPress: onExportEditablePdf,
+              },
+              {
+                id: 'export-sdoc',
+                label: 'Documento-Fonte (.sdoc.yaml)',
+                icon: 'code',
+                section: 'Código & Dados',
+                onPress: () => onExport('sdoc'),
+              },
+              {
+                id: 'export-csv',
+                label: 'Planilha de Dados (.csv)',
+                icon: 'fileText',
+                section: 'Código & Dados',
+                onPress: () => onExport('csv'),
+              },
+              {
+                id: 'export-yaml',
+                label: 'Dados Estruturados (.data.yaml)',
+                icon: 'layers',
+                section: 'Código & Dados',
+                onPress: () => onExport('yaml'),
+              },
+              {
+                id: 'export-whatsapp',
+                label: 'Resumo para WhatsApp',
+                icon: 'message',
+                section: 'Compartilhamento',
+                onPress: () => onExport('whatsapp'),
+              },
+            ]}
+          />
+
+          <SekundoButton
             testID="export-pdf-btn"
-            style={styles.exportPrimaryBtn}
+            size="sm"
+            variant="primary"
+            icon="printer"
+            label="Baixar PDF"
             onPress={() => onExport('pdf')}
-          >
-            <Text style={styles.exportPrimaryText}>📄 Baixar PDF</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            testID="export-editable-pdf-btn"
-            style={styles.exportEditableBtn}
-            onPress={onExportEditablePdf}
-          >
-            <Text style={styles.exportSecondaryText}>📝 PDF Editável</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            testID="export-sdoc-btn"
-            style={styles.exportSecondaryBtn}
-            onPress={() => onExport('sdoc')}
-          >
-            <Text style={styles.exportSecondaryText}>📜 .sdoc</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            testID="export-csv-btn"
-            style={styles.exportSecondaryBtn}
-            onPress={() => onExport('csv')}
-          >
-            <Text style={styles.exportSecondaryText}>📊 .csv</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            testID="export-yaml-btn"
-            style={styles.exportSecondaryBtn}
-            onPress={() => onExport('yaml')}
-          >
-            <Text style={styles.exportSecondaryText}>🌲 .data</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            testID="export-whatsapp-btn"
-            style={styles.exportSecondaryBtn}
-            onPress={() => onExport('whatsapp')}
-          >
-            <Text style={styles.exportSecondaryText}>💬 Zap</Text>
-          </TouchableOpacity>
+          />
         </View>
       </View>
 
-      {bannerText && (
+      {bannerText ? (
         <View
-          style={[styles.statusBanner, isErrorBanner && styles.statusBannerError]}
+          style={[
+            styles.statusBanner,
+            {
+              backgroundColor: isErrorBanner ? c.dangerSoft : c.accentSoft,
+              borderColor: isErrorBanner ? c.danger : c.border,
+            },
+          ]}
           testID="studio-status-banner"
         >
           <Text
             style={[
               styles.statusBannerText,
-              isErrorBanner && styles.statusBannerTextError,
+              { color: isErrorBanner ? c.danger : c.accent },
             ]}
           >
             {bannerText}
           </Text>
         </View>
-      )}
+      ) : null}
     </View>
   );
 }
@@ -262,102 +292,39 @@ const styles = StyleSheet.create({
   topBar: {
     width: '100%',
     maxWidth: '100%',
-    overflow: 'hidden',
-    backgroundColor: '#0F172A',
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    gap: 8,
   },
-  topRow: {
+  singleRow: {
     width: '100%',
-    maxWidth: '100%',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 5,
-    marginBottom: 5,
-  },
-  backBtn: {
-    backgroundColor: '#1E293B',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 5,
-  },
-  backBtnText: { color: '#94A3B8', fontSize: 11, fontWeight: '600' },
-  title: { color: '#F8FAFC', fontSize: 13, fontWeight: '800', marginRight: 2 },
-  presetBtn: {
-    backgroundColor: '#1E293B',
-    borderWidth: 1,
-    borderColor: '#334155',
-    paddingHorizontal: 7,
-    paddingVertical: 4,
-    borderRadius: 5,
-  },
-  ingestBtn: { borderColor: '#3B82F6', backgroundColor: '#172554' },
-  demoBtn: { borderColor: '#6366F1', backgroundColor: '#1E1B4B' },
-  presetBtnText: { color: '#E2E8F0', fontSize: 10.5, fontWeight: '600' },
-  subToolbar: {
-    width: '100%',
-    maxWidth: '100%',
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 5,
+    gap: 8,
   },
   toolGroup: {
-    maxWidth: '100%',
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
+    maxWidth: '100%',
   },
-  smallBtn: {
-    backgroundColor: '#1E293B',
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 5,
-    borderWidth: 1,
-    borderColor: '#334155',
+  divider: {
+    width: 1,
+    height: 18,
+    marginHorizontal: 2,
   },
-  smallBtnActive: { borderColor: '#3B82F6', backgroundColor: '#1E3A8A' },
-  btnDisabled: { opacity: 0.4 },
-  smallBtnText: { color: '#CBD5E1', fontSize: 10.5, fontWeight: '600' },
-  exportPrimaryBtn: {
-    backgroundColor: '#2563EB',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 5,
-  },
-  exportPrimaryText: { color: '#FFFFFF', fontSize: 10.5, fontWeight: '700' },
-  exportEditableBtn: {
-    backgroundColor: '#1D4ED8',
-    paddingHorizontal: 7,
-    paddingVertical: 4,
-    borderRadius: 5,
-    borderWidth: 1,
-    borderColor: '#60A5FA',
-  },
-  exportSecondaryBtn: {
-    backgroundColor: '#0F766E',
-    paddingHorizontal: 7,
-    paddingVertical: 4,
-    borderRadius: 5,
-  },
-  exportSecondaryText: { color: '#F0FDFA', fontSize: 10.5, fontWeight: '600' },
   statusBanner: {
-    marginTop: 5,
-    backgroundColor: '#1E293B',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 5,
-  },
-  statusBannerError: {
-    backgroundColor: '#450A0A',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#DC2626',
   },
-  statusBannerText: { color: '#93C5FD', fontSize: 10.5 },
-  statusBannerTextError: { color: '#FCA5A5', fontWeight: '700' },
+  statusBannerText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
 });

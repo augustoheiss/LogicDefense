@@ -39,9 +39,19 @@ import {
   type ShiftType,
 } from '@sekundo/core';
 import { SearchableVerticalFilter } from '../components/ui/SearchableVerticalFilter';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import {
+  SekundoAppShell,
+  SekundoBadge,
+  SekundoButton,
+  SekundoEmptyState,
+  SekundoSegmentedTabs,
+  SekundoStatStrip,
+} from '../components/ui/kit';
 
 export default function RosterSwapConsole() {
   const router = useRouter();
+  const styles = useThemedStyles(rawStyles);
   const { id } = useLocalSearchParams<{ id?: string }>();
   const eventId = id || '';
 
@@ -204,209 +214,194 @@ export default function RosterSwapConsole() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Top Header */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <Pressable onPress={() => router.back()} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>← Voltar</Text>
-          </Pressable>
-          <View style={{ flexShrink: 1 }}>
-            <Text style={styles.headerTitle}>Banco de Reservas & Trocas</Text>
-            <Text style={styles.headerSubtitle}>
-              {currentEvent ? currentEvent.config.name : 'Sekundo Workforce Optimization'}
-            </Text>
-          </View>
-        </View>
-        <View style={styles.headerRight}>
-          <Pressable onPress={() => setModalVisible(true)} style={styles.primaryBtn}>
-            <Text style={styles.primaryBtnText}>+ Nova Troca de Plantão</Text>
-          </Pressable>
-        </View>
-      </View>
-
-      {/* Tabs Switcher */}
-      <View style={styles.tabBar}>
-        <Pressable
-          onPress={() => setActiveTab('standby')}
-          style={[styles.tabItem, activeTab === 'standby' && styles.tabItemActive]}
-        >
-          <Text style={[styles.tabText, activeTab === 'standby' && styles.tabTextActive]}>
-            🛡️ Shadow Roster (Standby Ordenado por IFS)
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={() => setActiveTab('swaps')}
-          style={[styles.tabItem, activeTab === 'swaps' && styles.tabItemActive]}
-        >
-          <Text style={[styles.tabText, activeTab === 'swaps' && styles.tabTextActive]}>
-            🔄 Mural de Transações ({swaps.length})
-          </Text>
-        </Pressable>
-      </View>
-
+    <SekundoAppShell
+      activeRoute="roster-swap"
+      title="Banco de Reservas & Trocas"
+      subtitle={currentEvent ? currentEvent.config.name : 'Ranking por Inverse Fatigue Score (IFS) e trocas auditadas'}
+      eventId={eventId}
+      headerRight={
+        <SekundoButton
+          size="sm"
+          variant="primary"
+          icon="plus"
+          label="Nova Troca"
+          onPress={() => setModalVisible(true)}
+        />
+      }
+    >
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        {activeTab === 'standby' ? (
-          <View style={styles.contentSection}>
-              {/* Target Slot Filter Bar */}
-            <View style={styles.filterCard}>
-              <Text style={styles.sectionHeading}>Defina o Posto / Turno Vago para Substituição:</Text>
-              <View style={styles.filterRow}>
-                <View style={styles.filterGroup}>
-                  <SearchableVerticalFilter
-                    label="DIA DO HORIZONTE (0-27)"
-                    testID="roster-swap-day-filter"
-                    placeholder="🔍 Buscar dia do horizonte..."
-                    selectedId={String(selectedSlotDay)}
-                    allowClear={false}
-                    onSelect={(id) => setSelectedSlotDay(Number(id))}
-                    options={[0, 1, 2, 3, 7, 14, 21].map((day) => ({
-                      id: String(day),
-                      label: `Dia ${day}`,
-                      keywords: [`dia ${day}`, String(day)],
-                    }))}
-                  />
-                </View>
-
-                <View style={styles.filterGroup}>
-                  <SearchableVerticalFilter
-                    label="TURNO"
-                    testID="roster-swap-shift-filter"
-                    placeholder="🔍 Buscar turno (Manhã, Tarde, Noite)..."
-                    selectedId={selectedShiftType}
-                    allowClear={false}
-                    onSelect={(id) => setSelectedShiftType(id as ShiftType)}
-                    options={(['MORNING', 'AFTERNOON', 'NIGHT'] as ShiftType[]).map((st) => ({
-                      id: st,
-                      label: st === 'MORNING' ? 'Manhã' : st === 'AFTERNOON' ? 'Tarde' : 'Noite',
-                      keywords: [st, st === 'MORNING' ? 'manha' : st === 'AFTERNOON' ? 'tarde' : 'noite'],
-                    }))}
-                  />
-                </View>
-
-                <View style={styles.filterGroup}>
-                  <SearchableVerticalFilter
-                    label="COMPETÊNCIA MÍNIMA"
-                    testID="roster-swap-skill-filter"
-                    placeholder="🔍 Buscar competência mínima..."
-                    selectedId={requiredSkill}
-                    allowClear={false}
-                    onSelect={(id) => setRequiredSkill(id as SkillLevel)}
-                    options={(['BASIC', 'INTERMEDIATE', 'ADVANCED', 'LEADER'] as SkillLevel[]).map((sk) => ({
-                      id: sk,
-                      label: sk,
-                      keywords: [sk],
-                    }))}
-                  />
-                </View>
-              </View>
-            </View>
-
-            {/* Standby Ranking List */}
-            <Text style={styles.subHeading}>
-              {'Candidatos Ordenados pelo Inverse Fatigue Score [IFS = Δt / (Carga + 1)]: '}
-            </Text>
-
-            <View style={styles.cardsGrid}>
-              {rankedStandby.map((cand, index) => {
-                const ifsFormatted = cand.ifsScore.toFixed(2);
-                return (
-                  <View key={cand.volunteer.id} style={styles.candidateCard}>
-                    <View style={styles.candidateHeader}>
-                      <View style={styles.rankBadge}>
-                        <Text style={styles.rankBadgeText}>#{index + 1}</Text>
-                      </View>
-                      <View style={{ flex: 1, marginLeft: 10 }}>
-                        <Text style={styles.candidateName}>{cand.volunteer.name}</Text>
-                        <Text style={styles.candidateSkill}>Nível: {cand.volunteer.skillLevel}</Text>
-                      </View>
-                      <View style={styles.ifsBadge}>
-                        <Text style={styles.ifsLabel}>IFS</Text>
-                        <Text style={styles.ifsScore}>{ifsFormatted}</Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.metricRow}>
-                      <Text style={styles.metricItem}>
-                        💤 Descanso: <Text style={styles.metricValue}>{cand.volunteer.hoursRested}h</Text>
-                      </Text>
-                      <Text style={styles.metricItem}>
-                        💼 Recente (14d): <Text style={styles.metricValue}>{cand.volunteer.recentHoursWorked}h</Text>
-                      </Text>
-                    </View>
-
-                    <View style={styles.statusBadgesRow}>
-                      <View
-                        style={[
-                          styles.statusBadge,
-                          cand.isQualified ? styles.statusBadgeSuccess : styles.statusBadgeWarning,
-                        ]}
-                      >
-                        <Text style={styles.statusBadgeText}>
-                          {cand.isQualified ? '✅ Qualificado' : '❌ Habilidade Insuficiente'}
-                        </Text>
-                      </View>
-                      <View
-                        style={[
-                          styles.statusBadge,
-                          cand.isAvailable ? styles.statusBadgeSuccess : styles.statusBadgeWarning,
-                        ]}
-                      >
-                        <Text style={styles.statusBadgeText}>
-                          {cand.isAvailable ? '✅ Disponível' : '⚠️ Indisponível'}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <Pressable
-                      onPress={() => {
-                        setWorkerBName(cand.volunteer.name);
-                        setModalVisible(true);
-                      }}
-                      style={styles.inviteBtn}
-                    >
-                      <Text style={styles.inviteBtnText}>Convidar para Substituição</Text>
-                    </Pressable>
-                  </View>
-                );
-              })}
-            </View>
+        <View style={styles.contentSection}>
+          <View style={{ marginBottom: 14, gap: 12 }}>
+            <SekundoStatStrip
+              items={[
+                { label: 'Candidatos standby', value: rankedStandby.length, icon: 'users', tone: 'accent' },
+                { label: 'Qualificados', value: rankedStandby.filter((c) => c.isQualified).length, icon: 'check', tone: 'emerald' },
+                { label: 'Trocas registradas', value: swaps.length, icon: 'swap' },
+              ]}
+            />
+            <SekundoSegmentedTabs
+              value={activeTab}
+              onChange={(next) => setActiveTab(next)}
+              options={[
+                { id: 'standby', label: 'Shadow Roster (IFS)', icon: 'shield', count: rankedStandby.length },
+                { id: 'swaps', label: 'Mural de Transações', icon: 'swap', count: swaps.length },
+              ]}
+            />
           </View>
-        ) : (
-          <View style={styles.contentSection}>
-            <Text style={styles.sectionHeading}>Ledger de Transações Atômicas de Troca:</Text>
-            {swaps.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>Nenhuma troca registrada ainda</Text>
-                <Text style={styles.emptySub}>
-                  Use o botão "+ Nova Troca de Plantão" para simular e aprovar transações.
-                </Text>
-              </View>
-            ) : (
-              swaps.map((item) => (
-                <View key={item.id} style={styles.swapCard}>
-                  <View style={styles.swapHeader}>
-                    <Text style={styles.swapId}>{item.id}</Text>
-                    <View style={styles.swapStateBadge}>
-                      <Text style={styles.swapStateText}>{item.state}</Text>
-                    </View>
+
+          {activeTab === 'standby' ? (
+            <View>
+              <View style={styles.filterCard}>
+                <Text style={styles.sectionHeading}>Defina o posto ou turno vago para substituição</Text>
+                <View style={styles.filterRow}>
+                  <View style={styles.filterGroup}>
+                    <SearchableVerticalFilter
+                      label="Dia do horizonte (0–27)"
+                      testID="roster-swap-day-filter"
+                      placeholder="Buscar dia do horizonte…"
+                      selectedId={String(selectedSlotDay)}
+                      allowClear={false}
+                      onSelect={(nextId) => setSelectedSlotDay(Number(nextId))}
+                      options={[0, 1, 2, 3, 7, 14, 21].map((day) => ({
+                        id: String(day),
+                        label: `Dia ${day}`,
+                        keywords: [`dia ${day}`, String(day)],
+                      }))}
+                    />
                   </View>
 
-                  <Text style={styles.swapDetails}>
-                    Posto: Dia {item.slotA.dayIndex} ({item.slotA.shift}) • Requer {item.slotA.requiredSkill}
-                  </Text>
-                  <Text style={styles.swapActors}>
-                    Solicitante: <Text style={styles.actorName}>{item.workerAId}</Text> ➔ Substituto:{' '}
-                    <Text style={styles.actorName}>{item.workerBId}</Text>
-                  </Text>
-                  <Text style={styles.swapDate}>
-                    Registrado em: {new Date(item.createdAt).toLocaleString()}
-                  </Text>
+                  <View style={styles.filterGroup}>
+                    <SearchableVerticalFilter
+                      label="Turno"
+                      testID="roster-swap-shift-filter"
+                      placeholder="Buscar turno (Manhã, Tarde, Noite)…"
+                      selectedId={selectedShiftType}
+                      allowClear={false}
+                      onSelect={(nextId) => setSelectedShiftType(nextId as ShiftType)}
+                      options={(['MORNING', 'AFTERNOON', 'NIGHT'] as ShiftType[]).map((st) => ({
+                        id: st,
+                        label: st === 'MORNING' ? 'Manhã' : st === 'AFTERNOON' ? 'Tarde' : 'Noite',
+                        keywords: [st, st === 'MORNING' ? 'manha' : st === 'AFTERNOON' ? 'tarde' : 'noite'],
+                      }))}
+                    />
+                  </View>
+
+                  <View style={styles.filterGroup}>
+                    <SearchableVerticalFilter
+                      label="Competência mínima"
+                      testID="roster-swap-skill-filter"
+                      placeholder="Buscar competência mínima…"
+                      selectedId={requiredSkill}
+                      allowClear={false}
+                      onSelect={(nextId) => setRequiredSkill(nextId as SkillLevel)}
+                      options={(['BASIC', 'INTERMEDIATE', 'ADVANCED', 'LEADER'] as SkillLevel[]).map((sk) => ({
+                        id: sk,
+                        label: sk,
+                        keywords: [sk],
+                      }))}
+                    />
+                  </View>
                 </View>
-              ))
-            )}
-          </View>
-        )}
+              </View>
+
+              <Text style={styles.subHeading}>
+                Candidatos ordenados pelo Inverse Fatigue Score (IFS = Δt / (Carga + 1))
+              </Text>
+
+              <View style={styles.cardsGrid}>
+                {rankedStandby.map((cand, index) => {
+                  const ifsFormatted = cand.ifsScore.toFixed(2);
+                  return (
+                    <View key={cand.volunteer.id} style={styles.candidateCard}>
+                      <View style={styles.candidateHeader}>
+                        <View style={styles.rankBadge}>
+                          <Text style={styles.rankBadgeText}>#{index + 1}</Text>
+                        </View>
+                        <View style={{ flex: 1, marginLeft: 10 }}>
+                          <Text style={styles.candidateName}>{cand.volunteer.name}</Text>
+                          <Text style={styles.candidateSkill}>Nível: {cand.volunteer.skillLevel}</Text>
+                        </View>
+                        <View style={styles.ifsBadge}>
+                          <Text style={styles.ifsLabel}>IFS</Text>
+                          <Text style={styles.ifsScore}>{ifsFormatted}</Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.metricRow}>
+                        <Text style={styles.metricItem}>
+                          Descanso: <Text style={styles.metricValue}>{cand.volunteer.hoursRested}h</Text>
+                        </Text>
+                        <Text style={styles.metricItem}>
+                          Recente (14d): <Text style={styles.metricValue}>{cand.volunteer.recentHoursWorked}h</Text>
+                        </Text>
+                      </View>
+
+                      <View style={styles.statusBadgesRow}>
+                        <SekundoBadge
+                          label={cand.isQualified ? 'Qualificado' : 'Habilidade insuficiente'}
+                          tone={cand.isQualified ? 'emerald' : 'amber'}
+                          icon={cand.isQualified ? 'check' : 'alert'}
+                        />
+                        <SekundoBadge
+                          label={cand.isAvailable ? 'Disponível' : 'Indisponível'}
+                          tone={cand.isAvailable ? 'emerald' : 'amber'}
+                          icon={cand.isAvailable ? 'check' : 'clock'}
+                        />
+                      </View>
+
+                      <SekundoButton
+                        variant="secondary"
+                        size="sm"
+                        icon="swap"
+                        label="Convidar para substituição"
+                        onPress={() => {
+                          setWorkerBName(cand.volunteer.name);
+                          setModalVisible(true);
+                        }}
+                      />
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          ) : (
+            <View>
+              <Text style={styles.sectionHeading}>Ledger de transações atômicas de troca</Text>
+              {swaps.length === 0 ? (
+                <SekundoEmptyState
+                  icon="swap"
+                  title="Nenhuma troca registrada ainda"
+                  description="Proponha uma substituição de plantão ou designação com simulação preventiva (dry-run) de descanso e competência."
+                  primaryAction={{
+                    label: 'Nova troca de plantão',
+                    icon: 'plus',
+                    onPress: () => setModalVisible(true),
+                  }}
+                />
+              ) : (
+                swaps.map((item) => (
+                  <View key={item.id} style={styles.swapCard}>
+                    <View style={styles.swapHeader}>
+                      <Text style={styles.swapId}>{item.id}</Text>
+                      <SekundoBadge label={item.state} tone="emerald" icon="check" />
+                    </View>
+
+                    <Text style={styles.swapDetails}>
+                      Posto: Dia {item.slotA.dayIndex} ({item.slotA.shift}) · Requer {item.slotA.requiredSkill}
+                    </Text>
+                    <Text style={styles.swapActors}>
+                      Solicitante: <Text style={styles.actorName}>{item.workerAId}</Text> → Substituto:{' '}
+                      <Text style={styles.actorName}>{item.workerBId}</Text>
+                    </Text>
+                    <Text style={styles.swapDate}>
+                      Registrado em: {new Date(item.createdAt).toLocaleString()}
+                    </Text>
+                  </View>
+                ))
+              )}
+            </View>
+          )}
+        </View>
       </ScrollView>
 
       {/* Modal: New Swap Transaction & Dry-Run Simulation */}
@@ -478,11 +473,11 @@ export default function RosterSwapConsole() {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#12151C',

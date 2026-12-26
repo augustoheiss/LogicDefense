@@ -30,6 +30,7 @@ import {
   listOperationalGroups,
   verifyParticipantAdmission,
 } from '@sekundo/core';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 export interface IdentityAdmissionGateModalProps {
   visible: boolean;
@@ -54,6 +55,7 @@ export function IdentityAdmissionGateModal({
   onUnlockWithPin,
   onLogoutLockedUser,
 }: IdentityAdmissionGateModalProps) {
+  const styles = useThemedStyles(rawStyles);
   const availableGroups = useMemo(() => {
     const groups = listOperationalGroups(privilegeRoster);
     return groups.length > 0 ? groups : ['Grupo 1', 'Grupo 2', 'Grupo 3'];
@@ -300,7 +302,7 @@ export function IdentityAdmissionGateModal({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(7, 10, 18, 0.94)',

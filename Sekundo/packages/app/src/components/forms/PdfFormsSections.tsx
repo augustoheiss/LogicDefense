@@ -13,6 +13,7 @@ import type {
   TerritoryRecencyItem,
 } from '@sekundo/core';
 import { SearchableVerticalFilter } from '../ui/SearchableVerticalFilter';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 export interface CustomPdfSectionProps {
   uploadedFileName: string | null;
@@ -33,6 +34,7 @@ export function CustomPdfSection({
   onPickCustomPDF,
   onGenerateCustomPDF,
 }: CustomPdfSectionProps) {
+  const styles = useThemedStyles(rawStyles);
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>ARQUIVO PDF DO USUÁRIO</Text>
@@ -166,6 +168,7 @@ export function TerritoryS13Section({
   loading,
   onGenerateS13AndCards,
 }: TerritoryS13SectionProps) {
+  const styles = useThemedStyles(rawStyles);
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>
@@ -233,6 +236,7 @@ export function S89AssignmentsSection({
   loading,
   onGenerateS89,
 }: S89AssignmentsSectionProps) {
+  const styles = useThemedStyles(rawStyles);
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>DADOS DETECTADOS NA ÁRVORE ATIVA</Text>
@@ -273,7 +277,7 @@ export function S89AssignmentsSection({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   section: { marginBottom: 24 },
   sectionTitle: { fontSize: 12, fontWeight: '700', color: '#6B7A90', letterSpacing: 1, marginBottom: 12 },
   uploadDropZone: { backgroundColor: '#121722', borderWidth: 2, borderColor: 'rgba(59, 130, 246, 0.4)', borderStyle: 'dashed', borderRadius: 12, padding: 24, alignItems: 'center', justifyContent: 'center', gap: 8 },

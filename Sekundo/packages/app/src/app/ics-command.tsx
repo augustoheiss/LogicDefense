@@ -31,9 +31,20 @@ import {
   type ICSRoleType,
   type ICSNodeMeta,
 } from '@sekundo/core';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { useSekundoTheme } from '../theme/ThemeContext';
+import { SekundoIcon } from '../components/ui/SekundoIcons';
+import {
+  SekundoAppShell,
+  SekundoBadge,
+  SekundoSectionHeader,
+  SekundoStatStrip,
+} from '../components/ui/kit';
 
 export default function ICSCommandConsole() {
   const router = useRouter();
+  const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const eventId = id || '';
 
@@ -249,18 +260,18 @@ export default function ICSCommandConsole() {
         <View style={styles.nodeHeaderRow}>
           <View style={styles.nodeLeft}>
             <View style={[styles.roleBadge, { backgroundColor: badgeColor }]}>
-              <Text style={styles.roleBadgeText}>
+              <Text style={[styles.roleBadgeText, { color: '#FFFFFF' }]}>
                 {meta.icsRole || 'NÓ TÁTICO'}
               </Text>
             </View>
             <Text style={styles.pathKeyText}>{node.key}</Text>
           </View>
 
-          <View style={styles.personnelBadge}>
-            <Text style={styles.personnelText}>
-              👥 Efetivo: {meta.allocatedPersonnel || 1}
-            </Text>
-          </View>
+          <SekundoBadge
+            label={`Efetivo: ${meta.allocatedPersonnel || 1}`}
+            icon="users"
+            tone="neutral"
+          />
         </View>
 
         <Text style={styles.nodeTitle}>{node.label || node.value}</Text>
@@ -269,12 +280,12 @@ export default function ICSCommandConsole() {
         )}
 
         {meta.radioChannel && (
-          <View style={styles.radioRow}>
-            <Text style={styles.radioText}>📻 Rádio: {meta.radioChannel}</Text>
+          <View style={[styles.radioRow, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
+            <SekundoIcon name="radio" size={13} color={theme.colors.amber} />
+            <Text style={styles.radioText}>Rádio: {meta.radioChannel}</Text>
           </View>
         )}
 
-        {/* Graicunas Span of Control Indicator for supervisory nodes */}
         {subCount > 0 && (
           <View
             style={[
@@ -282,13 +293,20 @@ export default function ICSCommandConsole() {
               isBreach ? styles.spanBoxBreach : styles.spanBoxHealthy,
             ]}
           >
-            <Text style={styles.spanTitle}>
-              {isBreach
-                ? `⚠️ ALERTA NIMS: Sobrecarga de Amplitude (${subCount} subordinados)`
-                : `✅ Amplitude NIMS Saudável (${subCount} subordinados)`}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <SekundoIcon
+                name={isBreach ? 'alert' : 'check'}
+                size={13}
+                color={isBreach ? theme.colors.danger : theme.colors.emerald}
+              />
+              <Text style={styles.spanTitle}>
+                {isBreach
+                  ? `Alerta NIMS: sobrecarga de amplitude (${subCount} subordinados)`
+                  : `Amplitude NIMS saudável (${subCount} subordinados)`}
+              </Text>
+            </View>
             <Text style={styles.spanDetail}>
-              Graicunas R = {graicunas} relações potenciais | Equilíbrio ideal: 3 a 7
+              Graicunas R = {graicunas} relações potenciais · Equilíbrio ideal: 3 a 7
             </Text>
           </View>
         )}
@@ -304,73 +322,43 @@ export default function ICSCommandConsole() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Header Bar */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <Pressable onPress={() => router.back()} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>← Voltar</Text>
-          </Pressable>
-          <View style={{ flexShrink: 1 }}>
-            <Text style={styles.headerTitle}>Posto de Comando de Incidentes (ICS / NIMS)</Text>
-            <Text style={styles.headerSubtitle}>
-              {currentEvent ? currentEvent.config.name : 'Sekundo Emergency Management'}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.periodBadge}>
-          <Text style={styles.periodLabel}>PERÍODO OPERACIONAL</Text>
-          <Text style={styles.periodValue}>{selectedOperationalPeriod}</Text>
-        </View>
-      </View>
-
-      {/* Telemetry Strip */}
-      <View style={styles.telemetryBar}>
-        <View style={styles.telemetryItem}>
-          <Text style={styles.telemetryLabel}>UNIDADES TÁTICAS</Text>
-          <Text style={styles.telemetryValue}>{icsAnalysis.totalUnits}</Text>
-        </View>
-
-        <View style={styles.telemetryItem}>
-          <Text style={styles.telemetryLabel}>EFETIVO TOTAL ALOCADO</Text>
-          <Text style={styles.telemetryValue}>{icsAnalysis.totalPersonnel}</Text>
-        </View>
-
-        <View style={styles.telemetryItem}>
-          <Text style={styles.telemetryLabel}>COMPLEXIDADE GRAICUNAS (MÁX)</Text>
-          <Text style={styles.telemetryValue}>R = {icsAnalysis.maxComplexity}</Text>
-        </View>
-
-        <View style={styles.telemetryItem}>
-          <Text style={styles.telemetryLabel}>AMPLITUDE DE CONTROLE</Text>
-          <View
-            style={[
-              styles.healthBadge,
-              icsAnalysis.isSpanHealthy ? styles.healthBadgeOk : styles.healthBadgeWarning,
-            ]}
-          >
-            <Text style={styles.healthBadgeText}>
-              {icsAnalysis.isSpanHealthy
-                ? '✅ SAUDÁVEL (N <= 7)'
-                : `⚠️ ${icsAnalysis.breaches} SOBRECARGA(S)`}
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      {/* Main Hierarchy Tree Scroll */}
+    <SekundoAppShell
+      activeRoute="ics-command"
+      title="Comando de Incidentes (ICS / NIMS)"
+      subtitle={currentEvent ? currentEvent.config.name : 'Organograma tático e controle de amplitude Graicunas'}
+      eventId={eventId}
+      headerRight={<SekundoBadge label={selectedOperationalPeriod} icon="clock" tone="accent" />}
+    >
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        <View style={styles.treeWrapper}>
-          <Text style={styles.sectionHeading}>Organograma Operacional de Campo:</Text>
-          {commandTree.map((root) => renderNode(root, 0))}
+        <View style={{ maxWidth: 1180, width: '100%', alignSelf: 'center', gap: 16 }}>
+          <SekundoStatStrip
+            items={[
+              { label: 'Unidades táticas', value: icsAnalysis.totalUnits, icon: 'layers' },
+              { label: 'Efetivo alocado', value: icsAnalysis.totalPersonnel, icon: 'users', tone: 'accent' },
+              { label: 'Graicunas máx.', value: `R = ${icsAnalysis.maxComplexity}`, icon: 'sliders' },
+              {
+                label: 'Amplitude de controle',
+                value: icsAnalysis.isSpanHealthy ? 'Saudável (N ≤ 7)' : `${icsAnalysis.breaches} sobrecarga(s)`,
+                tone: icsAnalysis.isSpanHealthy ? 'emerald' : 'danger',
+                icon: icsAnalysis.isSpanHealthy ? 'check' : 'alert',
+              },
+            ]}
+          />
+
+          <View style={styles.treeWrapper}>
+            <SekundoSectionHeader
+              title="Organograma operacional de campo"
+              meta="Hierarquia FEMA NIMS com cálculo em tempo real de relações de supervisão"
+            />
+            {commandTree.map((root) => renderNode(root, 0))}
+          </View>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#0B1120',

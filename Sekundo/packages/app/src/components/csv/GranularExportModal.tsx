@@ -35,6 +35,7 @@ import {
   type TerritoryExportPresetId,
 } from '../../utils/territoryExportDelivery';
 import { SearchableVerticalFilter } from '../ui/SearchableVerticalFilter';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 interface GranularExportModalProps {
   visible: boolean;
@@ -60,6 +61,7 @@ export function GranularExportModal({
   engineId = 'territory_logistics',
   transformerConfig,
 }: GranularExportModalProps) {
+  const styles = useThemedStyles(rawStyles);
   const [selectedBranch, setSelectedBranch] = useState<string>('all');
   const [scope, setScope] = useState<GranularScope>('all');
   const [format, setFormat] = useState<GranularModalFormat>('clean_human');
@@ -364,7 +366,7 @@ export function GranularExportModal({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.75)',

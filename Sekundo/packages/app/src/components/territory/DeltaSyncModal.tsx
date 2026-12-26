@@ -37,6 +37,7 @@ import {
   loadEventLedger,
   saveEventLedger,
 } from '../../storage/ledgerStore';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 export interface DeltaSyncModalProps {
   visible: boolean;
@@ -53,6 +54,7 @@ export function DeltaSyncModal({
   onClose,
   onSyncApplied,
 }: DeltaSyncModalProps) {
+  const styles = useThemedStyles(rawStyles);
   const [tab, setTab] = useState<'export' | 'import'>('export');
   const [copied, setCopied] = useState(false);
   const [deviceId, setDeviceId] = useState<string>('dev_local');
@@ -416,7 +418,7 @@ export function DeltaSyncModal({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.78)',

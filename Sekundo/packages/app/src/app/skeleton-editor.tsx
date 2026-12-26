@@ -36,9 +36,18 @@ import {
   buildProgramacaoReuniaoRegistry,
 } from '@sekundo/core';
 import type { NodeType, SkeletonNode, FlatSkeletonEntry, EventState } from '@sekundo/core';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import {
+  SekundoAppShell,
+  SekundoBadge,
+  SekundoButton,
+  SekundoEmptyState,
+  SekundoOverflowMenu,
+} from '../components/ui/kit';
 
 export default function SkeletonEditor() {
   const router = useRouter();
+  const styles = useThemedStyles(rawStyles);
   const { id } = useLocalSearchParams();
   const rawEventId = typeof id === 'string' ? id : '';
 
@@ -332,188 +341,182 @@ export default function SkeletonEditor() {
   ];
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Compact CAD Tool Dock */}
-      <CadToolDock
-        testID="skeleton-cad-dock"
-        tools={skeletonCadTools}
-        leftSlot={
-          <View style={styles.actionLeft}>
-            <MultiEngineSwitcherBar activeRoute="skeleton-editor" eventId={eventId} />
-          </View>
-        }
-      />
-
-      {exportToast ? (
-        <View
-          style={{
-            backgroundColor: 'rgba(16, 185, 129, 0.16)',
-            borderColor: '#10B981',
-            borderBottomWidth: 1,
-            paddingHorizontal: 14,
-            paddingVertical: 6,
-          }}
-        >
-          <Text style={{ color: '#34D399', fontSize: 12, fontWeight: '700' }}>
-            {exportToast}
-          </Text>
-        </View>
-      ) : null}
-
-      {/* Engine Metrics & Universal Law Context Bar */}
+    <SekundoAppShell
+      activeRoute="skeleton-editor"
+      title={event.config.name}
+      subtitle={`Editor Estrutural · ${engine.name}`}
+      eventId={eventId}
+      toastMessage={exportToast}
+      headerRight={
+        <>
+          <SekundoOverflowMenu
+            triggerLabel="Ferramentas"
+            triggerIcon="sliders"
+            menuTitle="Ações do Esqueleto"
+            actions={[
+              {
+                id: 'studio',
+                label: 'Estúdio Documental PDF',
+                description: 'Imprimir fichas e documentos YAML',
+                icon: 'studio',
+                section: 'Módulos conectados',
+                onPress: () => router.push(`/studio?id=${eventId}` as any),
+              },
+              {
+                id: 'transformer',
+                label: 'Transformer Studio (Leis & Colunas)',
+                description: 'Ativar ou combinar leis universais nesta base',
+                icon: 'sliders',
+                section: 'Módulos conectados',
+                onPress: () => setTransformerModalVisible(true),
+              },
+              {
+                id: 'territory-check',
+                label: 'Prancheta de Territórios',
+                icon: 'checklist',
+                section: 'Módulos conectados',
+                onPress: () => router.push(`/territory-checklist?id=${eventId}` as any),
+              },
+              {
+                id: 'territory-map',
+                label: 'Mapa CAD 2D',
+                icon: 'map',
+                section: 'Módulos conectados',
+                onPress: () => router.push(`/territory-map?id=${eventId}` as any),
+              },
+              {
+                id: 'roster-swap',
+                label: 'Banco de Reservas & Trocas',
+                icon: 'swap',
+                section: 'Módulos conectados',
+                onPress: () => router.push(`/roster-swap?id=${eventId}` as any),
+              },
+              {
+                id: 'run-of-show',
+                label: 'Mesa de Corte (Run-of-Show)',
+                icon: 'clock',
+                section: 'Módulos conectados',
+                onPress: () => router.push(`/run-of-show?id=${eventId}` as any),
+              },
+              {
+                id: 'tournament',
+                label: 'Chaves & Emparceiramento Suíço',
+                icon: 'trophy',
+                section: 'Módulos conectados',
+                onPress: () => router.push(`/tournament-bracket?id=${eventId}` as any),
+              },
+              {
+                id: 'ics',
+                label: 'Comando de Incidentes (ICS)',
+                icon: 'shield',
+                section: 'Módulos conectados',
+                onPress: () => router.push(`/ics-command?id=${eventId}` as any),
+              },
+              {
+                id: 'export-granular',
+                label: 'Exportar CSV Granular',
+                icon: 'download',
+                section: 'Dados & Compartilhamento',
+                onPress: () => setExportModalVisible(true),
+              },
+              {
+                id: 'share-e2ee',
+                label: 'Compartilhar Link E2EE',
+                icon: 'share',
+                section: 'Dados & Compartilhamento',
+                onPress: () => router.push(`/share?id=${eventId}` as any),
+              },
+            ]}
+          />
+          <SekundoButton
+            size="sm"
+            variant="primary"
+            icon="plus"
+            label="Novo Nó"
+            onPress={() => openAddRootModal()}
+          />
+        </>
+      }
+    >
+      {/* Clean Contextual Sub-Bar */}
       <View style={styles.engineBar}>
         <View style={styles.engineBarLeft}>
-          <View style={styles.engineBadge}>
-            <Text style={styles.engineBadgeText}>{engine.name}</Text>
-          </View>
+          <SekundoBadge label={engine.name} tone="accent" icon="layers" />
           <Text style={styles.eventTitle} numberOfLines={1}>
-            {event.config.name}
+            {flatRegistry.length} registros estruturais
           </Text>
         </View>
 
-        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
           {(metrics.engineId === 'territory_logistics' ||
             (event.config.activeEngines || []).includes('territory_logistics')) && (
             <>
-              <Pressable
-                onPress={() => router.push(`/territory-checklist?id=${eventId}`)}
-                style={styles.summaryBtn}
-                accessibilityLabel="Prancheta de Campo"
-                {...({ title: 'Prancheta de Campo' } as any)}
-              >
-                <Text style={styles.summaryBtnText}>📋</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => router.push(`/territory-map?id=${eventId}`)}
-                style={[
-                  styles.summaryBtn,
-                  { backgroundColor: 'rgba(59, 130, 246, 0.2)', borderColor: '#3B82F6' },
-                ]}
-                accessibilityLabel="Mapa Tático"
-                {...({ title: 'Mapa Tático' } as any)}
-              >
-                <Text style={[styles.summaryBtnText, { color: '#60A5FA' }]}>🗺️</Text>
-              </Pressable>
+              <SekundoButton
+                size="sm"
+                variant="secondary"
+                icon="checklist"
+                label="Territórios"
+                onPress={() => router.push(`/territory-checklist?id=${eventId}` as any)}
+              />
+              <SekundoButton
+                size="sm"
+                variant="secondary"
+                icon="map"
+                label="Mapa CAD"
+                onPress={() => router.push(`/territory-map?id=${eventId}` as any)}
+              />
             </>
           )}
-
-          {metrics.engineId === 'study_synthesis' && (
-            <Pressable
-              onPress={() => setSummaryModalVisible(true)}
-              style={styles.summaryBtn}
-              accessibilityLabel="Resumo Executivo"
-              {...({ title: 'Resumo Executivo' } as any)}
-            >
-              <Text style={styles.summaryBtnText}>📖</Text>
-            </Pressable>
-          )}
-
           {(metrics.engineId === 'roster_assignments' ||
             (event.config.activeEngines || []).includes('roster_assignments')) && (
-            <Pressable
-              onPress={() => router.push(`/roster-swap?id=${eventId}`)}
-              style={[
-                styles.summaryBtn,
-                { backgroundColor: 'rgba(16, 185, 129, 0.2)', borderColor: '#10B981' },
-              ]}
-              accessibilityLabel="Reservas e Trocas"
-              {...({ title: 'Reservas & Trocas' } as any)}
-            >
-              <Text style={[styles.summaryBtnText, { color: '#6EE7B7' }]}>🔄</Text>
-            </Pressable>
+            <SekundoButton
+              size="sm"
+              variant="secondary"
+              icon="swap"
+              label="Trocas"
+              onPress={() => router.push(`/roster-swap?id=${eventId}` as any)}
+            />
           )}
-
-          {metrics.engineId === 'live_production_ros' && (
-            <Pressable
-              onPress={() => router.push(`/run-of-show?id=${eventId}`)}
-              style={[
-                styles.summaryBtn,
-                { backgroundColor: 'rgba(239, 68, 68, 0.2)', borderColor: '#EF4444' },
-              ]}
-              accessibilityLabel="Mesa de Corte ROS"
-              {...({ title: 'Mesa de Corte (ROS)' } as any)}
-            >
-              <Text style={[styles.summaryBtnText, { color: '#FCA5A5' }]}>⏱️</Text>
-            </Pressable>
+          {metrics.engineId === 'study_synthesis' && (
+            <SekundoButton
+              size="sm"
+              variant="secondary"
+              icon="fileText"
+              label="Resumo"
+              onPress={() => setSummaryModalVisible(true)}
+            />
           )}
-
-          {metrics.engineId === 'tournament_pairings' && (
-            <Pressable
-              onPress={() => router.push(`/tournament-bracket?id=${eventId}`)}
-              style={[
-                styles.summaryBtn,
-                { backgroundColor: 'rgba(245, 158, 11, 0.2)', borderColor: '#F59E0B' },
-              ]}
-              accessibilityLabel="Chaves e Suíço"
-              {...({ title: 'Chaves & Suíço' } as any)}
-            >
-              <Text style={[styles.summaryBtnText, { color: '#FCD34D' }]}>🏆</Text>
-            </Pressable>
-          )}
-
-          {metrics.engineId === 'incident_command' && (
-            <Pressable
-              onPress={() => router.push(`/ics-command?id=${eventId}`)}
-              style={[
-                styles.summaryBtn,
-                { backgroundColor: 'rgba(59, 130, 246, 0.2)', borderColor: '#3B82F6' },
-              ]}
-              accessibilityLabel="Comando ICS"
-              {...({ title: 'Comando ICS' } as any)}
-            >
-              <Text style={[styles.summaryBtnText, { color: '#93C5FD' }]}>🛡️</Text>
-            </Pressable>
+          {metrics.engineId === 'transformer' && (
+            <SekundoButton
+              size="sm"
+              variant="secondary"
+              icon="sliders"
+              label="Leis & Colunas"
+              onPress={() => setTransformerModalVisible(true)}
+            />
           )}
         </View>
-
-        {metrics.engineId === 'transformer' && (
-          <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-            {metrics.data.summaryBadges.map((b) => (
-              <View
-                key={b.id}
-                style={{
-                  paddingHorizontal: 8,
-                  paddingVertical: 4,
-                  borderRadius: 6,
-                  backgroundColor: b.color ? `${b.color}22` : 'rgba(139, 92, 246, 0.2)',
-                  borderWidth: 1,
-                  borderColor: b.color || '#8B5CF6',
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 11,
-                    fontWeight: '700',
-                    color: b.color || '#C4B5FD',
-                  }}
-                >
-                  {b.label}: {b.value}
-                </Text>
-              </View>
-            ))}
-            <Pressable
-              onPress={() => setTransformerModalVisible(true)}
-              style={[
-                styles.summaryBtn,
-                { backgroundColor: 'rgba(139, 92, 246, 0.2)', borderColor: '#8B5CF6' },
-              ]}
-            >
-              <Text style={[styles.summaryBtnText, { color: '#C4B5FD' }]}>🎛️ Leis & Colunas</Text>
-            </Pressable>
-          </View>
-        )}
       </View>
 
       {/* Skeletons recursive tree renderer */}
       <ScrollView style={styles.treeScroll}>
         <View style={styles.treeWrapper}>
           {tree.length === 0 ? (
-            <View style={styles.emptyTreeCard}>
-              <Text style={styles.emptyTreeTitle}>This Event Template is Empty</Text>
-              <Text style={styles.emptyTreeSub}>
-                Add your first root node or import a structured CSV file.
-              </Text>
-            </View>
+            <SekundoEmptyState
+              icon="layers"
+              title="Estrutura vazia"
+              description="Adicione o primeiro nó raiz ou importe uma planilha CSV/GIS estruturada."
+              primaryAction={{
+                label: 'Adicionar nó raiz',
+                icon: 'plus',
+                onPress: () => openAddRootModal(),
+              }}
+              secondaryAction={{
+                label: 'Importar CSV',
+                icon: 'upload',
+                onPress: () => router.push('/csv-import' as any),
+              }}
+            />
           ) : (
             <TreeView
               nodes={tree}
@@ -695,11 +698,11 @@ export default function SkeletonEditor() {
           await updateNode(key, updates);
         }}
       />
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: {
     flex: 1,
     width: '100%',

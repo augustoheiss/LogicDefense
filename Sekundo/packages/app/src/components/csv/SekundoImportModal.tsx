@@ -32,6 +32,7 @@ import {
   type ImportPipelineState,
   type ImportStage,
 } from '@sekundo/core';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 const STAGE_SHORT_LABELS: Record<ImportStage, string> = {
   reading_file: 'Leitura',
@@ -78,6 +79,7 @@ async function copyText(value: string): Promise<boolean> {
 }
 
 function SekundoDiagnosticCard({ issue }: { issue: ImportDiagnosticIssue }) {
+  const styles = useThemedStyles(rawStyles);
   const isError = issue.severity === 'error';
   return (
     <View
@@ -144,6 +146,7 @@ export function SekundoImportModal<T = unknown>({
   successActionLabel = 'Abrir agora',
   title = 'Processando Planilha',
 }: SekundoImportModalProps<T>) {
+  const styles = useThemedStyles(rawStyles);
   const { width } = useWindowDimensions();
   const isCompact = width < 480;
 
@@ -598,7 +601,7 @@ export function SekundoImportModal<T = unknown>({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(6, 10, 18, 0.84)',

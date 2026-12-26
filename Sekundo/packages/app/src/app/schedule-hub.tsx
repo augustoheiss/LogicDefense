@@ -107,6 +107,16 @@ import {
 } from '../hooks/useSekundoImportPipeline';
 import { SekundoImportModal } from '../components/csv/SekundoImportModal';
 import { SearchableVerticalFilter } from '../components/ui/SearchableVerticalFilter';
+import { useSekundoTheme } from '../theme/ThemeContext';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { SekundoIcon } from '../components/ui/SekundoIcons';
+import {
+  SekundoAppShell,
+  SekundoBadge,
+  SekundoButton,
+  SekundoOverflowMenu,
+  SekundoSegmentedTabs,
+} from '../components/ui/kit';
 
 const MY_PARTICIPANT_STORAGE_KEY = 'sekundo:my_participant_name';
 const SUNLIGHT_MODE_STORAGE_KEY = 'sekundo:sunlight_mode';
@@ -179,6 +189,8 @@ function buildFullEventSheetSdocYaml(
 
 export default function ScheduleHubConsole() {
   const router = useRouter();
+  const styles = useThemedStyles(rawStyles);
+  const { theme: globalTheme } = useSekundoTheme();
   const { width } = useWindowDimensions();
   const [isHydrated, setIsHydrated] = useState(false);
   useEffect(() => {
@@ -1188,27 +1200,16 @@ export default function ScheduleHubConsole() {
     }
   };
 
-  const theme = sunlightMode
-    ? {
-        bg: '#F8FAFC',
-        panelBg: '#FFFFFF',
-        border: '#CBD5E1',
-        textPrimary: '#0F172A',
-        textSecondary: '#334155',
-        textMuted: '#64748B',
-        accent: '#D97706',
-        btnBg: '#E2E8F0',
-      }
-    : {
-        bg: '#060A12',
-        panelBg: '#0F172A',
-        border: '#1E293B',
-        textPrimary: '#F8FAFC',
-        textSecondary: '#CBD5E1',
-        textMuted: '#64748B',
-        accent: '#FFB800',
-        btnBg: '#1E293B',
-      };
+  const theme = {
+    bg: globalTheme.colors.canvas,
+    panelBg: globalTheme.colors.surface,
+    border: globalTheme.colors.border,
+    textPrimary: globalTheme.colors.inkPrimary,
+    textSecondary: globalTheme.colors.inkSecondary,
+    textMuted: globalTheme.colors.inkMuted,
+    accent: globalTheme.colors.accent,
+    btnBg: globalTheme.colors.surfaceMuted,
+  };
 
   // Eligible candidates for the currently inspected slot
   const inspectedRequirement = useMemo(() => {
@@ -1233,295 +1234,188 @@ export default function ScheduleHubConsole() {
     consolidatedTerritorySectors[selectedTerritoryIdx] || consolidatedTerritorySectors[0];
 
   return (
-    <SafeAreaView style={[styles.cadViewport, { backgroundColor: theme.bg }]}>
-      {/* ================================================================= */}
-      {/* RIBBON 1: AUTOCAD ICON-ONLY TOP COMMAND DOCK                      */}
-      {/* ================================================================= */}
-      <View
-        style={[
-          styles.cadTopRibbon,
-          { backgroundColor: theme.panelBg, borderBottomColor: theme.border },
-        ]}
-      >
-        <MultiEngineSwitcherBar
-          activeRoute="schedule-hub"
-          eventId={eventId}
-          onOpenPrivileges={() => setShowPrivilegeMatrixModal(true)}
-        />
-
-        <View style={styles.cadRibbonTools}>
-          <Pressable
-            testID="schedule-btn-import"
-            onPress={handlePickLocalScheduleFile}
-            style={[styles.cadCommandBtn, styles.cadBtnBlue]}
-            accessibilityLabel="Importar CSV, XLSX, KML, GeoJSON, JSON ou TXT"
-            {...({ title: 'Importar (.csv/.xlsx/.kml/.geojson/.json/.txt)' } as any)}
-          >
-            <Text style={styles.cadCommandBtnText}>📥</Text>
-          </Pressable>
-
-          <Pressable
-            testID="schedule-btn-export-hub"
-            onPress={() => handleExportCsvBackup('hub_csv')}
-            style={[styles.cadCommandBtn, styles.cadBtnEmerald]}
-            accessibilityLabel="Exportar CSV da Programação"
-            {...({ title: 'Exportar CSV da Programação' } as any)}
-          >
-            <Text style={styles.cadCommandBtnText}>📤</Text>
-          </Pressable>
-
-          <Pressable
-            testID="schedule-btn-export-omni"
-            onPress={() => handleExportCsvBackup('omni_csv')}
-            style={[styles.cadCommandBtn, styles.cadBtnPurple]}
-            accessibilityLabel="Baixar CSV Geral"
-            {...({ title: 'Baixar CSV Geral (Estado Salvo no Site)' } as any)}
-          >
-            <Text style={styles.cadCommandBtnText}>🌐</Text>
-          </Pressable>
-
-          <Pressable
-            testID="schedule-btn-sample-omni"
-            onPress={() => handleExportCsvBackup('sample_omni_csv')}
-            style={styles.cadCommandBtn}
-            accessibilityLabel="Baixar CSV Geral de Exemplo"
-            {...({ title: 'Baixar CSV Geral de Exemplo Limpo' } as any)}
-          >
-            <Text style={styles.cadCommandBtnText}>🧪</Text>
-          </Pressable>
-
-          <Pressable
-            testID="schedule-btn-privileges"
-            onPress={() => setShowPrivilegeMatrixModal(true)}
-            style={[styles.cadCommandBtn, styles.cadBtnAmber]}
-            accessibilityLabel="Privilégios"
-            {...({ title: `Matriz de Privilégios (${activeDirectory.length})` } as any)}
-          >
-            <Text style={[styles.cadCommandBtnText, { color: '#090D16' }]}>🛡️</Text>
-          </Pressable>
-
-          <Pressable
-            testID="schedule-btn-activity-log"
-            onPress={() => setShowActivityLogModal(true)}
-            style={[styles.cadCommandBtn, styles.cadBtnBlue]}
-            accessibilityLabel="Log de Atividades"
-            {...({ title: `Log de Atividades Imutável (${activityLogEntries.length})` } as any)}
-          >
-            <Text style={styles.cadCommandBtnText}>📜</Text>
-          </Pressable>
-
-          <Pressable
-            testID="schedule-btn-auto-assign"
-            onPress={() => handleRunAutoAssign('current_week', true)}
-            style={[styles.cadCommandBtn, styles.cadBtnCyan]}
-            accessibilityLabel="Auto-Designar Semana"
-            {...({ title: 'Auto-Designar Semana Atual' } as any)}
-          >
-            <Text style={styles.cadCommandBtnText}>⚡</Text>
-          </Pressable>
-
-          <Pressable
+    <SekundoAppShell
+      activeRoute="schedule-hub"
+      title="Programação & Escalas"
+      subtitle={activeUnitName}
+      eventId={eventId}
+      onOpenPrivileges={() => setShowPrivilegeMatrixModal(true)}
+      toastMessage={statusBanner}
+      headerRight={
+        <>
+          <SekundoButton
             testID="schedule-btn-whatsapp"
+            size="sm"
+            variant="secondary"
+            icon="message"
+            label="WhatsApp"
             onPress={() => {
               setWaMode('full_week');
               setShowWhatsAppModal(true);
             }}
-            style={[styles.cadCommandBtn, styles.cadBtnEmerald]}
-            accessibilityLabel="Exportador WhatsApp"
-            {...({ title: 'Exportador WhatsApp (5 Modos)' } as any)}
-          >
-            <Text style={styles.cadCommandBtnText}>📲</Text>
-          </Pressable>
-
-          <Pressable
+          />
+          <SekundoButton
             testID="schedule-btn-pdf"
-            onPress={
-              activeTab === 'schedule' ? handlePrintFullEventPdf : handleDownloadS13PDF
-            }
+            size="sm"
+            variant="secondary"
+            icon="printer"
+            label={generatingPdf ? 'Gerando…' : 'PDF'}
             disabled={generatingPdf}
-            style={[styles.cadCommandBtn, styles.cadBtnRose]}
-            accessibilityLabel="Folha PDF Completa"
-            {...({ title: 'Gerar Folha PDF Completa (A4)' } as any)}
-          >
-            <Text style={styles.cadCommandBtnText}>
-              {generatingPdf ? '⏳' : '🖨️'}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            testID="schedule-btn-paste"
-            onPress={() => setShowImportModal(true)}
-            style={styles.cadCommandBtn}
-            accessibilityLabel="Colar Programação ou CSV"
-            {...({ title: 'Colar Texto ou CSV' } as any)}
-          >
-            <Text style={styles.cadCommandBtnText}>📋</Text>
-          </Pressable>
-
-          <Pressable
-            testID="schedule-btn-save"
-            onPress={() => {
-              handleSaveSeedToAppEvents();
-            }}
-            style={styles.cadCommandBtn}
-            accessibilityLabel="Salvar no App Sekundo"
-            {...({ title: 'Salvar no App Sekundo' } as any)}
-          >
-            <Text style={styles.cadCommandBtnText}>💾</Text>
-          </Pressable>
-
-          <Pressable
-            testID="schedule-btn-quick-share"
-            onPress={() => setShowQuickShareModal(true)}
-            style={[styles.cadCommandBtn, styles.cadBtnCyan]}
-            accessibilityLabel="Gerar Link Curto de Escopo (Zero Login)"
-            {...({ title: 'Gerar Link Curto de Escopo (Sem Senha / <= 200 chars)' } as any)}
-          >
-            <Text style={styles.cadCommandBtnText}>⚡</Text>
-          </Pressable>
-
-          <Pressable
-            testID="schedule-btn-share-live"
-            onPress={handleShareScheduleLive}
-            style={[styles.cadCommandBtn, styles.cadBtnEmerald]}
-            accessibilityLabel="Compartilhar Link Simultâneo E2EE"
-            {...({ title: 'Compartilhar Link Simultâneo E2EE (Sala Multi-Usuário)' } as any)}
-          >
-            <Text style={styles.cadCommandBtnText}>🔗</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => setSunlightMode((s) => !s)}
-            style={styles.cadCommandBtn}
-            accessibilityLabel="Alternar Modo Sol"
-            {...({ title: 'Alternar Alto Contraste' } as any)}
-          >
-            <Text style={styles.cadCommandBtnText}>{sunlightMode ? '🌙' : '☀️'}</Text>
-          </Pressable>
-        </View>
-      </View>
-
-      {/* ================================================================= */}
-      {/* RIBBON 2: COMPACT WEEK SELECTOR + GROUP FILTER + TAB SWITCHER     */}
-      {/* ================================================================= */}
+            onPress={activeTab === 'schedule' ? handlePrintFullEventPdf : handleDownloadS13PDF}
+          />
+          <SekundoOverflowMenu
+            triggerLabel="Mais"
+            menuTitle="Ações da Programação"
+            actions={[
+              {
+                id: 'privileges',
+                label: `Matriz de Privilégios (${activeDirectory.length})`,
+                description: 'Gerenciar perfis, PINs e capacidades',
+                icon: 'shield',
+                section: 'Equipe & Auditoria',
+                onPress: () => setShowPrivilegeMatrixModal(true),
+              },
+              {
+                id: 'roster-swap',
+                label: 'Banco de Reservas & Trocas',
+                description: 'Ranking IFS e ledger de substituições',
+                icon: 'swap',
+                section: 'Equipe & Auditoria',
+                onPress: () => router.push(`/roster-swap${eventId ? `?id=${encodeURIComponent(eventId)}` : ''}` as any),
+              },
+              {
+                id: 'activity-log',
+                label: `Log de Atividades (${activityLogEntries.length})`,
+                description: 'Auditoria imutável de alterações',
+                icon: 'fileText',
+                section: 'Equipe & Auditoria',
+                onPress: () => setShowActivityLogModal(true),
+              },
+              {
+                id: 'import-file',
+                label: 'Importar Arquivo (.csv / .xlsx / .kml)',
+                icon: 'upload',
+                section: 'Dados & Backup',
+                onPress: handlePickLocalScheduleFile,
+              },
+              {
+                id: 'paste-csv',
+                label: 'Colar Programação ou CSV',
+                icon: 'copy',
+                section: 'Dados & Backup',
+                onPress: () => setShowImportModal(true),
+              },
+              {
+                id: 'export-hub',
+                label: 'Exportar CSV da Programação',
+                icon: 'download',
+                section: 'Dados & Backup',
+                onPress: () => handleExportCsvBackup('hub_csv'),
+              },
+              {
+                id: 'export-omni',
+                label: 'Baixar Backup CSV Geral',
+                icon: 'download',
+                section: 'Dados & Backup',
+                onPress: () => handleExportCsvBackup('omni_csv'),
+              },
+              {
+                id: 'sample-omni',
+                label: 'Baixar Modelo CSV de Exemplo',
+                icon: 'fileText',
+                section: 'Dados & Backup',
+                onPress: () => handleExportCsvBackup('sample_omni_csv'),
+              },
+              {
+                id: 'save-local',
+                label: 'Salvar Base no Sekundo',
+                icon: 'check',
+                section: 'Dados & Backup',
+                onPress: () => handleSaveSeedToAppEvents(),
+              },
+              {
+                id: 'quick-share',
+                label: 'Link Curto de Escopo (Zero Login)',
+                icon: 'link',
+                section: 'Compartilhar',
+                onPress: () => setShowQuickShareModal(true),
+              },
+              {
+                id: 'share-e2ee',
+                label: 'Compartilhar Link Simultâneo E2EE',
+                icon: 'share',
+                section: 'Compartilhar',
+                onPress: handleShareScheduleLive,
+              },
+            ]}
+          />
+          <SekundoButton
+            testID="schedule-btn-auto-assign"
+            size="sm"
+            variant="primary"
+            icon="sparkles"
+            label="Auto-Escalar"
+            onPress={() => handleRunAutoAssign('current_week', true)}
+          />
+        </>
+      }
+    >
+      {/* Clean Filter & Tab Bar */}
       <View
         style={[
           styles.cadSubRibbon,
-          { backgroundColor: theme.bg, borderBottomColor: theme.border },
+          { backgroundColor: theme.panelBg, borderBottomColor: theme.border },
         ]}
       >
-        <View style={styles.compactRow}>
-          <Pressable
-            onPress={() => setActiveTab('schedule')}
-            style={[
-              styles.subTabBtn,
-              activeTab === 'schedule' && {
-                backgroundColor: theme.accent,
-                borderColor: theme.accent,
-              },
+        <View style={[styles.compactRow, { justifyContent: 'space-between' }]}>
+          <SekundoSegmentedTabs
+            value={activeTab}
+            onChange={(next) => setActiveTab(next)}
+            options={[
+              { id: 'schedule', label: 'Designações', icon: 'calendar', count: sessions.length },
+              { id: 'territories', label: 'Territórios', icon: 'map', count: consolidatedTerritorySectors.length },
             ]}
-            accessibilityLabel="Aba Designações"
-            {...({ title: `Designações (${sessions.length} Semanas)` } as any)}
-          >
-            <Text
-              style={[
-                styles.subTabBtnText,
-                { color: activeTab === 'schedule' ? '#090D16' : theme.textPrimary },
-              ]}
-            >
-              📅 {sessions.length}
-            </Text>
-          </Pressable>
+          />
 
-          <Pressable
-            onPress={() => setActiveTab('territories')}
-            style={[
-              styles.subTabBtn,
-              activeTab === 'territories' && {
-                backgroundColor: '#10B981',
-                borderColor: '#34D399',
-              },
-            ]}
-            accessibilityLabel="Aba Territórios"
-            {...({ title: `Territórios (${consolidatedTerritorySectors.length})` } as any)}
-          >
-            <Text
-              style={[
-                styles.subTabBtnText,
-                { color: activeTab === 'territories' ? '#090D16' : theme.textPrimary },
-              ]}
-            >
-              🗺️ {consolidatedTerritorySectors.length}
-            </Text>
-          </Pressable>
-
-          {/* Vertical Combobox Filter Toggles (Grupo + Semana) */}
-          <Pressable
-            testID="schedule-hub-toggle-group-filter"
-            onPress={() => setRibbonFilterOpen((prev) => (prev === 'group' ? 'none' : 'group'))}
-            style={[
-              styles.microChip,
-              (ribbonFilterOpen === 'group' || selectedGroup !== 'ALL') && {
-                backgroundColor: '#0369A1',
-                borderColor: '#38BDF8',
-              },
-            ]}
-            accessibilityLabel="Abrir filtro vertical de Grupo"
-          >
-            <Text style={styles.microChipText}>
-              👥 {selectedGroup === 'ALL' ? 'Grupo' : selectedGroup.replace('Grupo ', 'G')} {ribbonFilterOpen === 'group' ? '▲' : '▼'}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => setShowParticipantPicker(true)}
-            style={[
-              styles.microChip,
-              myParticipantName !== '' && {
-                backgroundColor: '#B45309',
-                borderColor: '#FBBF24',
-              },
-            ]}
-            accessibilityLabel="Filtrar Meu Compromisso"
-            {...({ title: myParticipantName ? `Filtro: ${myParticipantName}` : 'Filtrar Meu Compromisso' } as any)}
-          >
-            <Text style={styles.microChipText}>
-              🎯{myParticipantName ? '•' : ''}
-            </Text>
-          </Pressable>
-
-          {activeTab === 'schedule' && sessions.length > 0 && (
-            <Pressable
-              testID="schedule-hub-toggle-week-filter"
-              onPress={() => setRibbonFilterOpen((prev) => (prev === 'week' ? 'none' : 'week'))}
-              style={[
-                styles.weekMicroBtn,
-                ribbonFilterOpen === 'week' && { backgroundColor: '#38BDF8', borderColor: '#BAE6FD' },
-              ]}
-              accessibilityLabel={`Selecionar Semana (Atual: S${selectedSessionIdx + 1})`}
-            >
-              <Text
-                style={[
-                  styles.weekMicroBtnText,
-                  ribbonFilterOpen === 'week' && { color: '#090D16', fontWeight: '900' },
-                ]}
-              >
-                S{selectedSessionIdx + 1}/{sessions.length} {ribbonFilterOpen === 'week' ? '▲' : '▼'}
-              </Text>
-            </Pressable>
-          )}
+          <View style={styles.compactRow}>
+            <SekundoButton
+              testID="schedule-hub-toggle-group-filter"
+              size="sm"
+              variant={ribbonFilterOpen === 'group' || selectedGroup !== 'ALL' ? 'primary' : 'secondary'}
+              icon="users"
+              label={selectedGroup === 'ALL' ? 'Grupo' : selectedGroup}
+              onPress={() => setRibbonFilterOpen((prev) => (prev === 'group' ? 'none' : 'group'))}
+            />
+            <SekundoButton
+              size="sm"
+              variant={myParticipantName !== '' ? 'primary' : 'secondary'}
+              icon="filter"
+              label={myParticipantName ? myParticipantName : 'Meu nome'}
+              onPress={() => setShowParticipantPicker(true)}
+            />
+            {activeTab === 'schedule' && sessions.length > 0 && (
+              <SekundoButton
+                testID="schedule-hub-toggle-week-filter"
+                size="sm"
+                variant={ribbonFilterOpen === 'week' ? 'primary' : 'secondary'}
+                icon="calendar"
+                label={`Semana ${selectedSessionIdx + 1}/${sessions.length}`}
+                onPress={() => setRibbonFilterOpen((prev) => (prev === 'week' ? 'none' : 'week'))}
+              />
+            )}
+          </View>
         </View>
       </View>
 
       {ribbonFilterOpen !== 'none' && (
-        <View style={{ paddingHorizontal: 10, paddingVertical: 8, backgroundColor: '#0B1120', borderBottomWidth: 1, borderBottomColor: theme.border }}>
+        <View style={{ paddingHorizontal: 14, paddingVertical: 10, backgroundColor: theme.panelBg, borderBottomWidth: 1, borderBottomColor: theme.border }}>
           {ribbonFilterOpen === 'group' ? (
             <SearchableVerticalFilter
               key="group-filter"
               label="Filtrar Grupo Operacional"
               testID="schedule-hub-group-vertical-filter"
               defaultExpanded
-              placeholder="🔍 Digite o grupo ou toque para listar todos..."
+              placeholder="Digite o grupo ou toque para listar todos…"
               selectedId={selectedGroup}
               clearValueId="ALL"
               onSelect={(id) => {
@@ -1529,7 +1423,7 @@ export default function ScheduleHubConsole() {
                 setRibbonFilterOpen('none');
               }}
               options={[
-                { id: 'ALL', label: '👥 Todos os Grupos', pinned: true, keywords: ['todos', 'all'] },
+                { id: 'ALL', label: 'Todos os Grupos', pinned: true, keywords: ['todos', 'all'] },
                 ...operationalGroups.map((grp) => ({
                   id: grp,
                   label: grp,
@@ -1543,7 +1437,7 @@ export default function ScheduleHubConsole() {
               label="Selecionar Semana"
               testID="schedule-hub-week-vertical-filter"
               defaultExpanded
-              placeholder="🔍 Digite o número ou data da semana..."
+              placeholder="Digite o número ou data da semana…"
               selectedId={String(selectedSessionIdx)}
               allowClear={false}
               onSelect={(id) => {
@@ -1568,20 +1462,8 @@ export default function ScheduleHubConsole() {
         </View>
       )}
 
-      {/* Optional Status Toast Strip */}
-      {statusBanner && (
-        <View style={styles.compactStatusBanner}>
-          <Text style={styles.compactStatusText} numberOfLines={1}>
-            {statusBanner}
-          </Text>
-          <Pressable onPress={() => setStatusBanner(null)} accessibilityLabel="Fechar Aviso">
-            <Text style={{ color: '#94A3B8', fontSize: 11, fontWeight: '800' }}>✕</Text>
-          </Pressable>
-        </View>
-      )}
-
       {/* ================================================================= */}
-      {/* MAIN AUTOCAD WORKSPACE (ZERO VERTICAL ROLL-DOWN ON SCREEN!)       */}
+      {/* MAIN MASTER-DETAIL WORKSPACE                                      */}
       {/* ================================================================= */}
       {activeTab === 'schedule' && currentSession ? (
         <View
@@ -1590,42 +1472,31 @@ export default function ScheduleHubConsole() {
             { flexDirection: isDesktop ? 'row' : 'column' },
           ]}
         >
-          {/* LEFT / TOP PANEL: COMPACT BUTTON MATRIX OF ALL DESIGNATIONS */}
-          <View
+          {/* LEFT PANEL: LEGIBLE DESIGNATION CARDS */}
+          <ScrollView
             style={[
               styles.cadMatrixPanel,
               {
                 backgroundColor: theme.panelBg,
                 borderColor: theme.border,
-                flex: isDesktop ? 1.15 : undefined,
+                flex: isDesktop ? 1.25 : 1,
               },
             ]}
+            contentContainerStyle={{ gap: 10, paddingBottom: 16 }}
           >
-            {/* Session Coordination Strip (Chair, Opening, Closing) */}
+            {/* Session Coordination Strip */}
             <View style={styles.sessionCoordStrip}>
               <Text style={[styles.sessionCoordTitle, { color: theme.textPrimary }]} numberOfLines={1}>
-                📅 {currentSession.label.split('|')[0]?.trim() || currentSession.label}
+                {currentSession.label.split('|')[0]?.trim() || currentSession.label}
               </Text>
               <View style={styles.coordPillsRow}>
-                <View style={styles.coordBadge}>
-                  <Text style={styles.coordBadgeText}>
-                    👑 {currentSession.chairPerson || '—'}
-                  </Text>
-                </View>
-                <View style={styles.coordBadge}>
-                  <Text style={styles.coordBadgeText}>
-                    🔹 {currentSession.openingPrayer || '—'}
-                  </Text>
-                </View>
-                <View style={styles.coordBadge}>
-                  <Text style={styles.coordBadgeText}>
-                    🔸 {currentSession.closingPrayer || '—'}
-                  </Text>
-                </View>
+                <SekundoBadge label={`Coord: ${currentSession.chairPerson || '—'}`} icon="shield" tone="accent" />
+                <SekundoBadge label={`Abertura: ${currentSession.openingPrayer || '—'}`} tone="neutral" />
+                <SekundoBadge label={`Encerramento: ${currentSession.closingPrayer || '—'}`} tone="neutral" />
               </View>
             </View>
 
-            {/* All Designation Buttons in a Compact Grid */}
+            {/* Designation Cards — Full Legible Titles (Zero Mid-Word Truncation) */}
             <View style={styles.slotButtonsGrid}>
               {currentSessionSlotsFlat
                 .filter((item) => slotMatchesGroupFilter(item.slot))
@@ -1638,9 +1509,7 @@ export default function ScheduleHubConsole() {
                     (meta.readinessState as ReadinessState) ||
                     (meta.confirmed ? 'ready' : 'pending');
                   const mine = isSlotMine(item.slot);
-                  const shortLabel = item.slot.label
-                    .replace(/^\d+\.\s*/, '')
-                    .slice(0, isDesktop ? 22 : 14);
+                  const cleanTitle = item.slot.label.replace(/^\d+\.\s*/, '');
 
                   return (
                     <Pressable
@@ -1651,64 +1520,67 @@ export default function ScheduleHubConsole() {
                       }}
                       style={[
                         styles.cadSlotButton,
-                        !isDesktop && {
-                          width: '31.5%',
-                          minWidth: 96,
-                          paddingHorizontal: 5,
-                          paddingVertical: 3,
-                        },
                         {
-                          borderLeftColor: item.sectionColor,
-                          backgroundColor: isSelected ? '#1E3A8A' : '#0B1120',
+                          width: isDesktop ? '48.8%' : '100%',
+                          backgroundColor: isSelected
+                            ? globalTheme.colors.rowSelected
+                            : globalTheme.colors.surfaceMuted,
                           borderColor: isSelected
-                            ? '#60A5FA'
+                            ? globalTheme.colors.accent
                             : mine
-                            ? '#FFB800'
-                            : '#1E293B',
+                            ? globalTheme.colors.amber
+                            : globalTheme.colors.border,
                         },
                       ]}
                       accessibilityLabel={`${item.buttonNumber} ${item.slot.label}`}
-                      {...({ title: `${item.slot.label} — ${primary}` } as any)}
                     >
                       <View style={styles.cadSlotBtnHeader}>
-                        <Text style={styles.cadSlotBtnNumber}>[{item.buttonNumber}]</Text>
-                        <Text style={styles.cadSlotBtnDuration}>
-                          {meta.durationMinutes || 5}m{' '}
-                          {readiness === 'ready'
-                            ? '✅'
-                            : readiness === 'preparing'
-                            ? '📖'
-                            : ''}
+                        <Text style={[styles.cadSlotBtnNumber, { color: globalTheme.colors.accent }]}>
+                          #{item.buttonNumber}
                         </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                          <Text style={[styles.cadSlotBtnDuration, { color: globalTheme.colors.inkMuted }]}>
+                            {meta.durationMinutes || 5} min
+                          </Text>
+                          {readiness === 'ready' ? (
+                            <SekundoIcon name="check" size={12} color={globalTheme.colors.emerald} />
+                          ) : null}
+                        </View>
                       </View>
-                      <Text style={styles.cadSlotBtnTitle} numberOfLines={1}>
-                        {shortLabel}
+                      <Text
+                        style={[styles.cadSlotBtnTitle, { color: globalTheme.colors.inkPrimary }]}
+                        numberOfLines={2}
+                      >
+                        {cleanTitle}
                       </Text>
-                      <Text style={styles.cadSlotBtnAssignee} numberOfLines={1}>
+                      <Text
+                        style={[styles.cadSlotBtnAssignee, { color: globalTheme.colors.inkSecondary }]}
+                        numberOfLines={1}
+                      >
                         {primary}
-                        {assistant ? `+${assistant}` : ''}
+                        {assistant ? ` · ${assistant}` : ''}
                       </Text>
                     </Pressable>
                   );
                 })}
             </View>
-          </View>
+          </ScrollView>
 
-          {/* RIGHT / BOTTOM PANEL: ON-DEMAND TECHNICAL INSPECTOR FOR SELECTED SLOT */}
-          <View
+          {/* RIGHT PANEL: STRUCTURED TECHNICAL INSPECTOR */}
+          <ScrollView
             style={[
               styles.cadInspectorPanel,
               {
                 backgroundColor: theme.panelBg,
                 borderColor: theme.border,
-                flex: isDesktop ? 1 : undefined,
+                flex: isDesktop ? 0.95 : undefined,
               },
             ]}
+            contentContainerStyle={{ gap: 12, paddingBottom: 16 }}
           >
             {activeInspectedSlotInfo ? (
               (() => {
-                const { slot, sectionLabel, sectionColor, buttonNumber } =
-                  activeInspectedSlotInfo;
+                const { slot, buttonNumber } = activeInspectedSlotInfo;
                 const meta = (slot.meta || {}) as Record<string, any>;
                 const primary = meta.assignedTo || slot.value || 'A designar';
                 const assistant = meta.assistantTo as string | undefined;
@@ -1727,81 +1599,97 @@ export default function ScheduleHubConsole() {
                 const capMeta = allCols.find(
                   (c) => c.key === inspectedRequirement?.primaryCapability
                 );
+                const readinessLabel =
+                  readiness === 'ready'
+                    ? 'Pronto'
+                    : readiness === 'preparing'
+                    ? 'Preparando'
+                    : 'Recebido';
 
                 return (
                   <View style={styles.inspectorContent}>
                     <View
                       style={[
                         styles.inspectorBanner,
-                        { backgroundColor: sectionColor },
+                        {
+                          backgroundColor: globalTheme.colors.surfaceMuted,
+                          borderColor: globalTheme.colors.border,
+                          borderWidth: 1,
+                        },
                       ]}
                     >
-                      <Text style={styles.inspectorBannerText} numberOfLines={1}>
-                        🔍 [{buttonNumber}] {slot.label}
-                      </Text>
-                      <Text style={styles.inspectorBannerTime}>⏱️ {durMin}m</Text>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={[styles.inspectorBannerText, { color: globalTheme.colors.inkPrimary }]}>
+                          #{buttonNumber} · {slot.label}
+                        </Text>
+                      </View>
+                      <SekundoBadge label={`${durMin} min`} icon="clock" tone="accent" />
                     </View>
 
                     {capMeta && (
-                      <View style={styles.capabilityTagRow}>
-                        <Text style={styles.capabilityTagText} numberOfLines={1}>
-                          🛡️ {capMeta.shortLabel} — {capMeta.fullLabel}
-                        </Text>
-                      </View>
+                      <SekundoBadge
+                        label={`${capMeta.shortLabel} — ${capMeta.fullLabel}`}
+                        icon="shield"
+                        tone="neutral"
+                      />
                     )}
 
                     {/* Assignees Boxes with 1-Click Reassignment */}
                     <View style={styles.inspectorAssigneesRow}>
                       <View style={styles.inspectorPersonBox}>
                         <View style={styles.inspectorPersonFooter}>
-                          <Text style={styles.inspectorPersonName} numberOfLines={1}>
-                            👤 {primary}
-                          </Text>
-                          <Text style={styles.inspectorGroupBadge}>{primaryGroup}</Text>
-                          <Pressable
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={{ fontSize: 11, color: globalTheme.colors.inkMuted, fontWeight: '600' }}>
+                              Titular
+                            </Text>
+                            <Text style={styles.inspectorPersonName} numberOfLines={1}>
+                              {primary}
+                            </Text>
+                          </View>
+                          <SekundoBadge label={primaryGroup} tone="neutral" />
+                          <SekundoButton
+                            size="sm"
+                            variant="secondary"
+                            icon="swap"
+                            label="Trocar"
                             onPress={() =>
                               setShowReassignList((prev) =>
                                 prev === 'primary' ? null : 'primary'
                               )
                             }
-                            style={styles.miniSwapBtn}
-                            accessibilityLabel="Trocar Titular"
-                            {...({ title: 'Trocar Titular' } as any)}
-                          >
-                            <Text style={styles.miniSwapBtnText}>🔄</Text>
-                          </Pressable>
+                          />
                         </View>
                       </View>
 
                       {(assistant || inspectedRequirement?.requiresPartner) && (
                         <View style={styles.inspectorPersonBox}>
                           <View style={styles.inspectorPersonFooter}>
-                            <Text style={styles.inspectorPersonName} numberOfLines={1}>
-                              🤝 {assistant || '—'}
-                            </Text>
-                            {assistantGroup && (
-                              <Text style={styles.inspectorGroupBadge}>
-                                {assistantGroup}
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                              <Text style={{ fontSize: 11, color: globalTheme.colors.inkMuted, fontWeight: '600' }}>
+                                Par / Apoio
                               </Text>
-                            )}
-                            <Pressable
+                              <Text style={styles.inspectorPersonName} numberOfLines={1}>
+                                {assistant || 'A definir'}
+                              </Text>
+                            </View>
+                            {assistantGroup && <SekundoBadge label={assistantGroup} tone="neutral" />}
+                            <SekundoButton
+                              size="sm"
+                              variant="secondary"
+                              icon="swap"
+                              label="Trocar"
                               onPress={() =>
                                 setShowReassignList((prev) =>
                                   prev === 'assistant' ? null : 'assistant'
                                 )
                               }
-                              style={styles.miniSwapBtn}
-                              accessibilityLabel="Trocar Par"
-                              {...({ title: 'Trocar Par / Ajudante' } as any)}
-                            >
-                              <Text style={styles.miniSwapBtnText}>🔄</Text>
-                            </Pressable>
+                            />
                           </View>
                         </View>
                       )}
                     </View>
 
-                    {/* Searchable Vertical Candidate Picker (Combobox Vertical) */}
+                    {/* Searchable Vertical Candidate Picker */}
                     {showReassignList && (
                       <View style={styles.reassignPickerStrip}>
                         <SearchableVerticalFilter
@@ -1812,7 +1700,7 @@ export default function ScheduleHubConsole() {
                           }
                           testID="schedule-hub-reassign-filter"
                           defaultExpanded
-                          placeholder="🔍 Digite nome, grupo ou carga do candidato..."
+                          placeholder="Digite nome, grupo ou carga do candidato…"
                           allowClear={false}
                           onSelect={(id) => {
                             const picked = eligibleCandidatesForInspector.find((c) => c.id === id);
@@ -1831,123 +1719,98 @@ export default function ScheduleHubConsole() {
                       </View>
                     )}
 
-                    {/* Direct Icon-Only Action Buttons in Inspector */}
-                    <View style={styles.inspectorActionsGrid}>
-                      <Pressable
-                        onPress={() => handleCycleReadiness(slot)}
-                        style={[
-                          styles.inspectorActionBtn,
-                          readiness === 'ready'
-                            ? styles.cadBtnEmerald
-                            : readiness === 'preparing'
-                            ? styles.cadBtnAmber
-                            : styles.cadBtnBlue,
-                        ]}
-                        accessibilityLabel="Alternar Status de Prontidão"
-                        {...({ title: 'Alternar Status (Recebido / Preparando / Pronto)' } as any)}
-                      >
-                        <Text
-                          style={[
-                            styles.inspectorActionBtnText,
-                            readiness === 'preparing' && { color: '#090D16' },
-                          ]}
-                        >
-                          {readiness === 'ready'
-                            ? '✨'
-                            : readiness === 'preparing'
-                            ? '📖'
-                            : '📩'}
-                        </Text>
-                      </Pressable>
-
-                      <Pressable
-                        onPress={() => {
-                          setWaTargetSlot(slot);
-                          setWaTargetRole('primary');
-                          setWaMode('individual_card');
-                          setShowWhatsAppModal(true);
-                        }}
-                        style={styles.inspectorActionBtn}
-                        accessibilityLabel="Ficha WhatsApp Individual"
-                        {...({ title: 'Ficha WhatsApp Individual' } as any)}
-                      >
-                        <Text style={styles.inspectorActionBtnText}>📲</Text>
-                      </Pressable>
-
-                      {assistant && (
-                        <Pressable
+                    {/* Clean Labeled Inspector Actions (Zero Mystery Colored Squares) */}
+                    <View style={{ gap: 8, marginTop: 4 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: globalTheme.colors.inkSecondary }}>
+                        Ações desta designação
+                      </Text>
+                      <View style={styles.inspectorActionsGrid}>
+                        <SekundoButton
+                          size="sm"
+                          variant={readiness === 'ready' ? 'success' : 'primary'}
+                          icon={readiness === 'ready' ? 'check' : 'sparkles'}
+                          label={`Status: ${readinessLabel}`}
+                          onPress={() => handleCycleReadiness(slot)}
+                        />
+                        <SekundoButton
+                          size="sm"
+                          variant="secondary"
+                          icon="message"
+                          label="Enviar WhatsApp"
                           onPress={() => {
-                            const dateLabel =
-                              currentSession.label.split('|')[0]?.trim() ||
-                              currentSession.label;
-                            const msg = formatPartnerSyncWhatsAppMessage(
-                              slot,
-                              dateLabel,
-                              myParticipantName || primary
-                            );
-                            handleOpenWhatsAppExternal(msg);
+                            setWaTargetSlot(slot);
+                            setWaTargetRole('primary');
+                            setWaMode('individual_card');
+                            setShowWhatsAppModal(true);
                           }}
-                          style={[styles.inspectorActionBtn, styles.cadBtnEmerald]}
-                          accessibilityLabel="Combinar com Par no WhatsApp"
-                          {...({ title: 'Combinar com Par no WhatsApp' } as any)}
-                        >
-                          <Text style={styles.inspectorActionBtnText}>🤝</Text>
-                        </Pressable>
-                      )}
-
-                      <Pressable
-                        onPress={() => startRehearsal(slot)}
-                        style={styles.inspectorActionBtn}
-                        accessibilityLabel="Cronômetro de Ensaio"
-                        {...({ title: `Ensaiar (${durMin} min)` } as any)}
-                      >
-                        <Text style={styles.inspectorActionBtnText}>⏱️</Text>
-                      </Pressable>
-
-                      <Pressable
-                        onPress={() => handleDownloadICS(slot)}
-                        style={styles.inspectorActionBtn}
-                        accessibilityLabel="Baixar Alerta de Calendário ICS"
-                        {...({ title: 'Baixar Alerta .ics' } as any)}
-                      >
-                        <Text style={styles.inspectorActionBtnText}>📅</Text>
-                      </Pressable>
-
-                      <Pressable
-                        onPress={handlePrintFullEventPdf}
-                        style={[styles.inspectorActionBtn, styles.cadBtnRose]}
-                        accessibilityLabel="Imprimir Evento em PDF"
-                        {...({ title: 'Imprimir Folha PDF Completa' } as any)}
-                      >
-                        <Text style={styles.inspectorActionBtnText}>🖨️</Text>
-                      </Pressable>
+                        />
+                        {assistant && (
+                          <SekundoButton
+                            size="sm"
+                            variant="secondary"
+                            icon="users"
+                            label="Combinar com Par"
+                            onPress={() => {
+                              const dateLabel =
+                                currentSession.label.split('|')[0]?.trim() ||
+                                currentSession.label;
+                              const msg = formatPartnerSyncWhatsAppMessage(
+                                slot,
+                                dateLabel,
+                                myParticipantName || primary
+                              );
+                              handleOpenWhatsAppExternal(msg);
+                            }}
+                          />
+                        )}
+                        <SekundoButton
+                          size="sm"
+                          variant="secondary"
+                          icon="clock"
+                          label={`Ensaiar (${durMin}m)`}
+                          onPress={() => startRehearsal(slot)}
+                        />
+                        <SekundoButton
+                          size="sm"
+                          variant="secondary"
+                          icon="calendar"
+                          label="Calendário .ics"
+                          onPress={() => handleDownloadICS(slot)}
+                        />
+                        <SekundoButton
+                          size="sm"
+                          variant="secondary"
+                          icon="printer"
+                          label="Imprimir PDF"
+                          onPress={handlePrintFullEventPdf}
+                        />
+                      </View>
                     </View>
 
                     {/* Active Rehearsal Timer inside Inspector if running */}
                     {rehearsalSlot && (
                       <View style={styles.inlineRehearsalBox}>
-                        <Text style={styles.inlineRehearsalLabel}>
-                          🎙️ {formatTimerMMSS(rehearsalRemainingSec)}
+                        <SekundoIcon name="clock" size={15} color={globalTheme.colors.accent} />
+                        <Text style={[styles.inlineRehearsalLabel, { fontVariant: ['tabular-nums'] }]}>
+                          {formatTimerMMSS(rehearsalRemainingSec)}
                         </Text>
-                        <Pressable
+                        <SekundoButton
+                          size="sm"
+                          variant="secondary"
+                          icon={rehearsalRunning ? 'pause' : 'play'}
+                          label={rehearsalRunning ? 'Pausar' : 'Retomar'}
                           onPress={() => setRehearsalRunning((r) => !r)}
-                          style={styles.miniSwapBtn}
-                          accessibilityLabel={rehearsalRunning ? 'Pausar' : 'Retomar'}
-                        >
-                          <Text style={styles.miniSwapBtnText}>
-                            {rehearsalRunning ? '⏸' : '▶'}
-                          </Text>
-                        </Pressable>
-                        <Pressable
+                        />
+                        <SekundoButton
+                          size="sm"
+                          variant="ghost"
+                          icon="close"
+                          accessibilityLabel="Encerrar Ensaio"
                           onPress={() => {
                             setRehearsalRunning(false);
                             setRehearsalSlot(null);
                           }}
-                          style={styles.miniSwapBtn}
-                          accessibilityLabel="Encerrar Ensaio"
-                        >
-                          <Text style={styles.miniSwapBtnText}>✕</Text>
-                        </Pressable>
+                        />
                       </View>
                     )}
                   </View>
@@ -1955,10 +1818,10 @@ export default function ScheduleHubConsole() {
               })()
             ) : (
               <Text style={{ color: theme.textMuted, padding: 12 }}>
-                Selecione um botão na matriz.
+                Selecione uma designação na lista ao lado para inspecionar e editar.
               </Text>
             )}
-          </View>
+          </ScrollView>
         </View>
       ) : (
         /* ================================================================= */
@@ -2394,11 +2257,11 @@ export default function ScheduleHubConsole() {
         }}
         onDismiss={importPipeline.dismiss}
       />
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   cadViewport: {
     flex: 1,
     height: Platform.OS === 'web' ? ('100dvh' as any) : '100%',

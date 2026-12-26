@@ -31,6 +31,16 @@ import type {
   TimingConstraint,
   TalentStatus,
 } from '@sekundo/core';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { useSekundoTheme } from '../theme/ThemeContext';
+import { SekundoIcon } from '../components/ui/SekundoIcons';
+import {
+  SekundoAppShell,
+  SekundoBadge,
+  SekundoButton,
+  SekundoEmptyState,
+  SekundoStatStrip,
+} from '../components/ui/kit';
 
 interface CueItem {
   id: string;
@@ -50,6 +60,8 @@ interface CueItem {
 
 export default function RunOfShowConsole() {
   const router = useRouter();
+  const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const eventId = id || '';
 
@@ -311,200 +323,276 @@ export default function RunOfShowConsole() {
     saveCues(updated);
   };
 
+  const handleLoadDemoCues = () => {
+    const demo: CueItem[] = [
+      {
+        id: 'cue-demo-1',
+        pathKey: '01',
+        title: 'Abertura & Boas-Vindas (Vinheta)',
+        plannedSec: 180,
+        status: 'STANDBY',
+        timingConstraint: 'SOFT_START',
+        isPadBuffer: false,
+        talentName: 'Apresentador 01',
+        talentStatus: 'STANDBY_WINGS',
+        audioCue: 'Trilha Abertura + Mic 01',
+        videoCue: 'CAM-01 Wide + Lower Third',
+        lightingCue: 'Cena 01 — Estúdio Quente',
+      },
+      {
+        id: 'cue-demo-2',
+        pathKey: '02',
+        title: 'Bloco Técnico Principal',
+        plannedSec: 900,
+        status: 'PENDING',
+        timingConstraint: 'HARD_OUT',
+        isPadBuffer: false,
+        talentName: 'Coordenação Operacional',
+        talentStatus: 'GREEN_ROOM_CALL',
+        audioCue: 'Mic Lapela 02 + Retorno',
+        videoCue: 'PIP Slides + CAM-02 Close',
+        lightingCue: 'Cena 02 — Foco Palco',
+      },
+      {
+        id: 'cue-demo-3',
+        pathKey: '03',
+        title: 'Interlúdio / Buffer Elástico',
+        plannedSec: 240,
+        status: 'PENDING',
+        timingConstraint: 'SOFT_START',
+        isPadBuffer: true,
+        talentName: 'Moderação',
+        talentStatus: 'GREEN_ROOM_CALL',
+        audioCue: 'Bumper Musical',
+        videoCue: 'Tela de Avisos / QR Code',
+        lightingCue: 'Cena 03 — Transição',
+      },
+    ];
+    saveCues(demo);
+  };
+
+  const handleAddCue = () => {
+    const nextIdx = cues.length + 1;
+    const nextCue: CueItem = {
+      id: `cue-custom-${Date.now()}`,
+      pathKey: String(nextIdx).padStart(2, '0'),
+      title: `Novo Segmento ${nextIdx}`,
+      plannedSec: 300,
+      status: 'PENDING',
+      timingConstraint: 'SOFT_START',
+      isPadBuffer: false,
+      talentName: 'Responsável a definir',
+      talentStatus: 'GREEN_ROOM_CALL',
+      audioCue: 'Mic Principal',
+      videoCue: 'CAM-01',
+      lightingCue: 'Padrão',
+    };
+    saveCues([...cues, nextCue]);
+  };
+
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Studio Header Bar */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <Pressable onPress={() => router.back()} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>← Voltar</Text>
-          </Pressable>
-          <View>
-            <Text style={styles.headerTitle}>Mesa de Corte & Régie (Run-of-Show)</Text>
-            <Text style={styles.headerSubtitle}>
-              {currentEvent ? currentEvent.config.name : 'Sekundo Precision Studio'}
-            </Text>
-          </View>
-        </View>
-
-        {/* Studio Wall Clock */}
-        <View style={styles.clockContainer}>
-          <Text style={styles.clockLabel}>RELÓGIO DE ESTÚDIO (HORA LOCAL)</Text>
-          <Text style={styles.clockValue}>{wallClock}</Text>
-        </View>
-      </View>
-
-      {/* Broadcast Telemetry Strip */}
-      <View style={styles.telemetryBar}>
-        <View style={styles.telemetryItem}>
-          <Text style={styles.telemetryLabel}>TEMPO PLANEJADO</Text>
-          <Text style={styles.telemetryValue}>{formatSeconds(metrics.totalPlanned)}</Text>
-        </View>
-
-        <View style={styles.telemetryItem}>
-          <Text style={styles.telemetryLabel}>TEMPO PROJETADO</Text>
-          <Text style={styles.telemetryValue}>{formatSeconds(metrics.totalActual)}</Text>
-        </View>
-
-        <View style={styles.telemetryItem}>
-          <Text style={styles.telemetryLabel}>DESVIO CUMULATIVO (DRIFT Δ)</Text>
+    <SekundoAppShell
+      activeRoute="run-of-show"
+      variant="canvas"
+      title="Mesa de Corte & Régie"
+      subtitle={currentEvent ? currentEvent.config.name : 'Controle de cues, drift cumulativo e âncoras Hard-Out'}
+      eventId={eventId}
+      headerRight={
+        <>
           <View
             style={[
-              styles.driftBadge,
-              metrics.cumulativeDrift > 0
-                ? styles.driftBadgeLate
-                : metrics.cumulativeDrift < 0
-                ? styles.driftBadgeEarly
-                : styles.driftBadgeExact,
+              styles.clockPill,
+              { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border },
             ]}
           >
-            <Text style={styles.driftBadgeText}>
-              {metrics.cumulativeDrift > 0
-                ? `+${metrics.cumulativeDrift}s ATRASADO`
-                : metrics.cumulativeDrift < 0
-                ? `${metrics.cumulativeDrift}s ADIANTADO`
-                : '0s NO HORÁRIO'}
+            <SekundoIcon name="clock" size={14} color={theme.colors.accent} />
+            <Text style={[styles.clockPillValue, { color: theme.colors.inkPrimary }]}>
+              {wallClock || '00:00:00'}
             </Text>
           </View>
-        </View>
-
-        {/* Active Cue Timer */}
-        {activeCueId && (
-          <View style={styles.activeCueTimerBox}>
-            <Text style={styles.activeCueTimerLabel}>🔴 NO AR (ON AIR):</Text>
-            <Text style={styles.activeCueTimerValue}>{formatSeconds(segmentElapsedSec)}</Text>
-          </View>
-        )}
-      </View>
-
-      {/* Hard Out Warning Banner */}
-      {metrics.hardOutThreatened && (
-        <View style={styles.hardOutBanner}>
-          <Text style={styles.hardOutTitle}>⚠️ ALERTA: ÂNCORA HARD_OUT COMPROMETIDA!</Text>
-          <Text style={styles.hardOutDesc}>
-            O evento está acumulando atraso (+{metrics.cumulativeDrift}s). Sugestão de corte elástico:{' '}
-            <Text style={{ fontWeight: '700' }}>
-              {metrics.cutListKeys.length > 0 ? metrics.cutListKeys.join(', ') : 'Nenhum Pad Buffer configurado.'}
-            </Text>
-          </Text>
-        </View>
-      )}
-
-      {/* Cue Sheet Table */}
+          <SekundoButton
+            size="sm"
+            variant="primary"
+            icon="plus"
+            label="Novo Cue"
+            onPress={handleAddCue}
+          />
+        </>
+      }
+    >
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        <View style={styles.cuesWrapper}>
-          <View style={styles.tableHeader}>
-            <Text style={[styles.thText, { flex: 1.2 }]}>CUE / SEGMENTO</Text>
-            <Text style={[styles.thText, { flex: 0.8 }]}>DURAÇÃO</Text>
-            <Text style={[styles.thText, { flex: 1.2 }]}>TÉCNICA (ÁUDIO/VÍDEO/LUZ)</Text>
-            <Text style={[styles.thText, { flex: 1.2 }]}>TALENTO / STATUS</Text>
-            <Text style={[styles.thText, { flex: 1.2, textAlign: 'right' }]}>DISPARO (RÉGIE)</Text>
-          </View>
+        <View style={{ maxWidth: 1240, width: '100%', alignSelf: 'center', gap: 14 }}>
+          <SekundoStatStrip
+            items={[
+              { label: 'Tempo planejado', value: formatSeconds(metrics.totalPlanned), icon: 'clock' },
+              { label: 'Tempo projetado', value: formatSeconds(metrics.totalActual), icon: 'play' },
+              {
+                label: 'Desvio cumulativo (Drift)',
+                value:
+                  metrics.cumulativeDrift > 0
+                    ? `+${metrics.cumulativeDrift}s atrasado`
+                    : metrics.cumulativeDrift < 0
+                    ? `${metrics.cumulativeDrift}s adiantado`
+                    : '0s no horário',
+                tone:
+                  metrics.cumulativeDrift > 0
+                    ? 'danger'
+                    : metrics.cumulativeDrift < 0
+                    ? 'emerald'
+                    : 'accent',
+                icon: 'sliders',
+              },
+              ...(activeCueId
+                ? [{ label: 'No ar (On Air)', value: formatSeconds(segmentElapsedSec), tone: 'danger' as const, icon: 'radio' as const }]
+                : [{ label: 'Cues cadastrados', value: cues.length, icon: 'layers' as const }]),
+            ]}
+          />
 
-          {cues.map((cue) => {
-            const isCurrentOnAir = cue.id === activeCueId;
-            return (
-              <View
-                key={cue.id}
-                style={[
-                  styles.cueRow,
-                  isCurrentOnAir && styles.cueRowOnAir,
-                  cue.status === 'DONE' && styles.cueRowDone,
-                ]}
-              >
-                {/* Cue Title & Hierarchy */}
-                <View style={{ flex: 1.2 }}>
-                  <View style={styles.keyTagRow}>
-                    <Text style={styles.pathKeyText}>{cue.pathKey}</Text>
-                    {cue.timingConstraint === 'HARD_OUT' && (
-                      <View style={styles.hardBadge}>
-                        <Text style={styles.hardBadgeText}>HARD OUT</Text>
-                      </View>
-                    )}
-                    {cue.isPadBuffer && (
-                      <View style={styles.padBadge}>
-                        <Text style={styles.padBadgeText}>PAD BUFFER</Text>
-                      </View>
-                    )}
-                  </View>
-                  <Text style={styles.cueTitle}>{cue.title}</Text>
-                </View>
+          {metrics.hardOutThreatened && (
+            <View style={styles.hardOutBanner}>
+              <Text style={styles.hardOutTitle}>Alerta: âncora Hard-Out comprometida</Text>
+              <Text style={styles.hardOutDesc}>
+                O evento acumula atraso (+{metrics.cumulativeDrift}s). Sugestão de corte elástico:{' '}
+                <Text style={{ fontWeight: '700' }}>
+                  {metrics.cutListKeys.length > 0 ? metrics.cutListKeys.join(', ') : 'Nenhum Pad Buffer configurado.'}
+                </Text>
+              </Text>
+            </View>
+          )}
 
-                {/* Duration */}
-                <View style={{ flex: 0.8 }}>
-                  <Text style={styles.durationPlanned}>Plano: {formatSeconds(cue.plannedSec)}</Text>
-                  {cue.actualSec !== undefined && (
-                    <Text
-                      style={[
-                        styles.durationActual,
-                        cue.actualSec > cue.plannedSec ? styles.durationLate : styles.durationEarly,
-                      ]}
-                    >
-                      Real: {formatSeconds(cue.actualSec)} ({cue.actualSec - cue.plannedSec > 0 ? `+${cue.actualSec - cue.plannedSec}s` : `${cue.actualSec - cue.plannedSec}s`})
-                    </Text>
-                  )}
-                  {isCurrentOnAir && (
-                    <Text style={styles.durationLive}>Ao Vivo: {formatSeconds(segmentElapsedSec)}</Text>
-                  )}
-                </View>
-
-                {/* Technical Cues */}
-                <View style={{ flex: 1.2 }}>
-                  <Text style={styles.techText}>🔊 {cue.audioCue}</Text>
-                  <Text style={styles.techText}>📺 {cue.videoCue}</Text>
-                  <Text style={styles.techText}>💡 {cue.lightingCue}</Text>
-                </View>
-
-                {/* Talent & Presence */}
-                <View style={{ flex: 1.2 }}>
-                  <Text style={styles.talentName}>{cue.talentName}</Text>
-                  <View style={styles.talentStatusBadge}>
-                    <Text style={styles.talentStatusText}>{cue.talentStatus}</Text>
-                  </View>
-                </View>
-
-                {/* Show Caller Actions */}
-                <View style={{ flex: 1.2, flexDirection: 'row', justifyContent: 'flex-end', gap: 6 }}>
-                  {cue.status !== 'DONE' && !isCurrentOnAir && (
-                    <Pressable
-                      onPress={() => handleStandby(cue.id)}
-                      style={[
-                        styles.standbyBtn,
-                        cue.status === 'STANDBY' && styles.standbyBtnActive,
-                      ]}
-                    >
-                      <Text style={styles.standbyBtnText}>STANDBY</Text>
-                    </Pressable>
-                  )}
-
-                  {!isCurrentOnAir && cue.status !== 'DONE' && (
-                    <Pressable onPress={() => handleGo(cue.id)} style={styles.goBtn}>
-                      <Text style={styles.goBtnText}>GO!</Text>
-                    </Pressable>
-                  )}
-
-                  {isCurrentOnAir && (
-                    <Pressable onPress={handleStopActive} style={styles.stopBtn}>
-                      <Text style={styles.stopBtnText}>WRAP / NEXT</Text>
-                    </Pressable>
-                  )}
-
-                  {cue.status === 'DONE' && (
-                    <View style={styles.doneBadge}>
-                      <Text style={styles.doneBadgeText}>CONCLUÍDO ✅</Text>
-                    </View>
-                  )}
-                </View>
+          {cues.length === 0 ? (
+            <SekundoEmptyState
+              icon="clock"
+              title="Nenhum cue configurado na mesa de corte"
+              description="Carregue um roteiro modelo de broadcast ou adicione o primeiro segmento para acompanhar tempo planejado, drift cumulativo e disparo técnico em tempo real."
+              primaryAction={{
+                label: 'Carregar roteiro modelo',
+                icon: 'play',
+                onPress: handleLoadDemoCues,
+              }}
+              secondaryAction={{
+                label: 'Adicionar primeiro cue',
+                icon: 'plus',
+                onPress: handleAddCue,
+              }}
+            />
+          ) : (
+            <View style={styles.cuesWrapper}>
+              <View style={styles.tableHeader}>
+                <Text style={[styles.thText, { flex: 1.3 }]}>Cue / Segmento</Text>
+                <Text style={[styles.thText, { flex: 0.8 }]}>Duração</Text>
+                <Text style={[styles.thText, { flex: 1.2 }]}>Técnica (Áudio · Vídeo · Luz)</Text>
+                <Text style={[styles.thText, { flex: 1.0 }]}>Talento</Text>
+                <Text style={[styles.thText, { flex: 1.1, textAlign: 'right' }]}>Disparo</Text>
               </View>
-            );
-          })}
+
+              {cues.map((cue) => {
+                const isCurrentOnAir = cue.id === activeCueId;
+                return (
+                  <View
+                    key={cue.id}
+                    style={[
+                      styles.cueRow,
+                      isCurrentOnAir && styles.cueRowOnAir,
+                      cue.status === 'DONE' && styles.cueRowDone,
+                    ]}
+                  >
+                    <View style={{ flex: 1.3, minWidth: 160 }}>
+                      <View style={styles.keyTagRow}>
+                        <Text style={styles.pathKeyText}>{cue.pathKey}</Text>
+                        {cue.timingConstraint === 'HARD_OUT' && (
+                          <SekundoBadge label="HARD OUT" tone="danger" />
+                        )}
+                        {cue.isPadBuffer && <SekundoBadge label="BUFFER" tone="amber" />}
+                      </View>
+                      <Text style={styles.cueTitle}>{cue.title}</Text>
+                    </View>
+
+                    <View style={{ flex: 0.8, minWidth: 95 }}>
+                      <Text style={styles.durationPlanned}>Plano: {formatSeconds(cue.plannedSec)}</Text>
+                      {cue.actualSec !== undefined && (
+                        <Text
+                          style={[
+                            styles.durationActual,
+                            cue.actualSec > cue.plannedSec ? styles.durationLate : styles.durationEarly,
+                          ]}
+                        >
+                          Real: {formatSeconds(cue.actualSec)} ({cue.actualSec - cue.plannedSec > 0 ? `+${cue.actualSec - cue.plannedSec}s` : `${cue.actualSec - cue.plannedSec}s`})
+                        </Text>
+                      )}
+                      {isCurrentOnAir && (
+                        <Text style={styles.durationLive}>Ao vivo: {formatSeconds(segmentElapsedSec)}</Text>
+                      )}
+                    </View>
+
+                    <View style={{ flex: 1.2, minWidth: 140, gap: 2 }}>
+                      <Text style={styles.techText}>Áudio: {cue.audioCue}</Text>
+                      <Text style={styles.techText}>Vídeo: {cue.videoCue}</Text>
+                      <Text style={styles.techText}>Luz: {cue.lightingCue}</Text>
+                    </View>
+
+                    <View style={{ flex: 1.0, minWidth: 110, gap: 4 }}>
+                      <Text style={styles.talentName}>{cue.talentName}</Text>
+                      <SekundoBadge label={cue.talentStatus} tone="neutral" />
+                    </View>
+
+                    <View style={{ flex: 1.1, flexDirection: 'row', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
+                      {cue.status !== 'DONE' && !isCurrentOnAir && (
+                        <SekundoButton
+                          size="sm"
+                          variant={cue.status === 'STANDBY' ? 'secondary' : 'ghost'}
+                          label="Standby"
+                          onPress={() => handleStandby(cue.id)}
+                        />
+                      )}
+                      {!isCurrentOnAir && cue.status !== 'DONE' && (
+                        <SekundoButton
+                          size="sm"
+                          variant="primary"
+                          icon="play"
+                          label="GO"
+                          onPress={() => handleGo(cue.id)}
+                        />
+                      )}
+                      {isCurrentOnAir && (
+                        <SekundoButton
+                          size="sm"
+                          variant="danger"
+                          icon="pause"
+                          label="Encerrar"
+                          onPress={handleStopActive}
+                        />
+                      )}
+                      {cue.status === 'DONE' && (
+                        <SekundoBadge label="Concluído" tone="emerald" icon="check" />
+                      )}
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
+  clockPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  clockPillValue: {
+    fontSize: 13,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
   container: {
     flex: 1,
     backgroundColor: '#0B0F17',

@@ -5,6 +5,7 @@ import {
   type SymbologyDimension,
   type SymbologyLegendItem,
 } from './mapSymbologyEngine';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 export interface TerritoryFloatingLegendProps {
   dimension: SymbologyDimension;
@@ -27,6 +28,7 @@ export function TerritoryFloatingLegend({
   items,
   onResetToUnified,
 }: TerritoryFloatingLegendProps) {
+  const styles = useThemedStyles(rawStyles);
   const [collapsed, setCollapsed] = useState(false);
 
   if (dimension === 'none' || items.length === 0) {
@@ -82,7 +84,7 @@ export function TerritoryFloatingLegend({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   floatingContainer: {
     position: 'absolute',
     bottom: 14,

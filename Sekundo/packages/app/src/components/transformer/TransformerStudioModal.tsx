@@ -30,6 +30,7 @@ import {
   calculateTransformerMetrics,
   exportGranularCSV,
 } from '@sekundo/core';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 interface TransformerStudioModalProps {
   visible: boolean;
@@ -46,6 +47,7 @@ export function TransformerStudioModal({
   onUpdateEventState,
   nodes,
 }: TransformerStudioModalProps) {
+  const styles = useThemedStyles(rawStyles);
   // Current config from event or default
   const initialConfig = useMemo<TransformerConfig>(() => {
     return event.config.transformerConfig || DEFAULT_TRANSFORMER_CONFIG;
@@ -431,7 +433,7 @@ export function TransformerStudioModal({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.75)',

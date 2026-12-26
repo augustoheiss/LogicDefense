@@ -16,12 +16,10 @@ import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
+  ScrollView,
   StyleSheet,
   Platform,
-  useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   DEFAULT_SEKUNDO_APP_YAML,
@@ -39,7 +37,6 @@ import {
 import { loadAppManifestYaml, saveAppManifestYaml } from '../storage/localStorage';
 import { deliverFile } from '../utils/deliverFile';
 import { useLocalEvent } from '../hooks/useLocalEvent';
-import { MultiEngineSwitcherBar } from '../components/ui/MultiEngineSwitcherBar';
 import {
   exportFullSiteOmniCsvFromStorage,
   commitOmniCsvBundleToStorage,
@@ -52,6 +49,19 @@ import {
   useSekundoImportPipeline,
 } from '../hooks/useSekundoImportPipeline';
 import { SekundoImportModal } from '../components/csv/SekundoImportModal';
+import { useSekundoTheme } from '../theme/ThemeContext';
+import {
+  SekundoAppShell,
+  SekundoButton,
+  SekundoBadge,
+  SekundoCard,
+  SekundoDataRow,
+  SekundoEmptyState,
+  SekundoOverflowMenu,
+  SekundoSectionHeader,
+  SekundoSegmentedTabs,
+  SekundoStatStrip,
+} from '../components/ui/kit';
 
 type HojeCadToolId =
   | 'compromissos'
@@ -63,8 +73,6 @@ type HojeCadToolId =
 
 export default function HojeCockpitScreen() {
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const isDesktop = width >= 860;
   const { events, addEvent } = useLocalEvent();
 
   const [manifestYaml, setManifestYaml] = useState<string>(DEFAULT_SEKUNDO_APP_YAML);
@@ -330,272 +338,270 @@ export default function HojeCockpitScreen() {
     }
   };
 
-  const cadTools: Array<{
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
+
+  const hojeTabs: Array<{
     id: HojeCadToolId;
-    code: string;
     label: string;
-    count: string;
-    color: string;
+    icon: 'calendar' | 'message' | 'studio' | 'map' | 'shield' | 'code';
+    count?: number;
   }> = [
-    {
-      id: 'compromissos',
-      code: '01',
-      label: '📅 Dia',
-      count: `${summary.compromissosDoDia.length}`,
-      color: '#2563EB',
-    },
-    {
-      id: 'mensagens',
-      code: '02',
-      label: '💬 WhatsApp',
-      count: `${summary.mensagensAEnviar.length}`,
-      color: '#10B981',
-    },
-    {
-      id: 'documentos',
-      code: '03',
-      label: '📄 PDF',
-      count: `${summary.documentosAImprimir.length}`,
-      color: '#D97706',
-    },
-    {
-      id: 'territorios',
-      code: '04',
-      label: '🗺️ Setores',
-      count: `${summary.territoriosVencendo.length}`,
-      color: '#0D9488',
-    },
-    {
-      id: 'rituais',
-      code: '05',
-      label: '🛡️ Rituais',
-      count: `${manifest.rituais.length}`,
-      color: '#7C3AED',
-    },
-    {
-      id: 'compositor',
-      code: '06',
-      label: '🧩 YAML',
-      count: 'app.yaml',
-      color: '#BE123C',
-    },
+    { id: 'compromissos', label: 'Compromissos', icon: 'calendar', count: summary.compromissosDoDia.length },
+    { id: 'mensagens', label: 'WhatsApp', icon: 'message', count: summary.mensagensAEnviar.length },
+    { id: 'documentos', label: 'Documentos PDF', icon: 'studio', count: summary.documentosAImprimir.length },
+    { id: 'territorios', label: 'Territórios', icon: 'map', count: summary.territoriosVencendo.length },
+    { id: 'rituais', label: 'Rituais HITL', icon: 'shield', count: manifest.rituais.length },
+    { id: 'compositor', label: 'app.yaml', icon: 'code' },
   ];
 
   return (
-    <SafeAreaView style={styles.cadViewport}>
-      {/* Top AutoCAD Icon-Only Ribbon (Zero Horizontal Overflow on 390px Mobile!) */}
-      <View style={styles.topRibbon}>
-        <MultiEngineSwitcherBar activeRoute="hoje" />
-
-        <View style={styles.headerActions}>
-          <TouchableOpacity
-            testID="hoje-export-omni-btn"
-            style={[styles.cadBtn, styles.cadBtnPurple]}
-            onPress={handleExportOmniCsv}
-            accessibilityLabel="Baixar CSV Geral"
-            {...({ title: 'Baixar CSV Geral (Estado Salvo no Site)' } as any)}
-          >
-            <Text style={styles.cadBtnText}>🌐</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            testID="hoje-sample-omni-btn"
-            style={styles.cadBtn}
-            onPress={handleExportSampleOmniCsv}
-            accessibilityLabel="Baixar CSV Geral de Exemplo"
-            {...({ title: 'Baixar CSV Geral de Exemplo' } as any)}
-          >
-            <Text style={styles.cadBtnText}>🧪</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            testID="hoje-import-omni-btn"
-            style={[styles.cadBtn, styles.cadBtnBlue]}
-            onPress={handleImportOmniCsv}
-            accessibilityLabel="Importar CSV Geral"
-            {...({ title: 'Importar CSV Geral' } as any)}
-          >
-            <Text style={styles.cadBtnText}>📥</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            testID="hoje-quick-any-pdf-btn"
-            style={styles.cadBtn}
-            onPress={() => router.push('/pdf-forms' as any)}
-            accessibilityLabel="Central de Formulários PDF"
-            {...({ title: 'Central de Formulários PDF' } as any)}
-          >
-            <Text style={styles.cadBtnText}>📄</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
+    <SekundoAppShell
+      activeRoute="hoje"
+      title="Cockpit Hoje & Rituais"
+      subtitle="Agenda operacional, saídas determinísticas e rituais sob confirmação humana"
+      toastMessage={parseErr ? parseErr : statusMsg}
+      headerRight={
+        <>
+          <SekundoOverflowMenu
+            triggerLabel="Dados & CSV"
+            triggerIcon="upload"
+            menuTitle="Backup & Importação Geral"
+            actions={[
+              {
+                id: 'import-omni',
+                label: 'Importar CSV Geral',
+                description: 'Carregar backup unificado Omni-CSV',
+                icon: 'upload',
+                onPress: handleImportOmniCsv,
+              },
+              {
+                id: 'export-omni',
+                label: 'Baixar Backup CSV Geral',
+                description: 'Exportar todo o estado salvo no navegador',
+                icon: 'download',
+                onPress: handleExportOmniCsv,
+              },
+              {
+                id: 'sample-omni',
+                label: 'Baixar Modelo CSV de Exemplo',
+                description: 'Planilha sintética pronta para testes',
+                icon: 'fileText',
+                onPress: handleExportSampleOmniCsv,
+              },
+              {
+                id: 'pdf-forms',
+                label: 'Formulários Oficiais PDF',
+                description: 'Preenchimento 4-Up e AcroForms',
+                icon: 'printer',
+                section: 'Documentos',
+                onPress: () => router.push('/pdf-forms' as any),
+              },
+            ]}
+          />
+          <SekundoButton
             testID="hoje-open-studio-btn"
-            style={[styles.cadBtn, styles.cadBtnEmerald]}
+            variant="primary"
+            size="sm"
+            icon="studio"
+            label="Estúdio PDF"
             onPress={() => router.push('/studio' as any)}
-            accessibilityLabel="Estúdio YAML PDF"
-            {...({ title: 'Estúdio YAML ⇄ PDF' } as any)}
-          >
-            <Text style={styles.cadBtnText}>🖋️</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
+          />
+        </>
+      }
+    >
+      <ScrollView contentContainerStyle={styles.pageScroll}>
+        <View style={styles.pageInner}>
+          <SekundoStatStrip
+            items={[
+              { label: 'Compromissos', value: summary.compromissosDoDia.length, icon: 'calendar', tone: 'accent' },
+              { label: 'Mensagens WhatsApp', value: summary.mensagensAEnviar.length, icon: 'message', tone: 'emerald' },
+              { label: 'Documentos PDF', value: summary.documentosAImprimir.length, icon: 'printer', tone: 'amber' },
+              { label: 'Territórios em atenção', value: summary.territoriosVencendo.length, icon: 'map', tone: 'violet' },
+            ]}
+          />
 
-      {(statusMsg || parseErr) && (
-        <View style={styles.banner} testID="hoje-status-banner">
-          <Text style={styles.bannerText} numberOfLines={1}>
-            {parseErr ? `⚠️ ${parseErr}` : statusMsg}
-          </Text>
-        </View>
-      )}
+          <SekundoSegmentedTabs
+            options={hojeTabs}
+            value={activeTool}
+            onChange={(next) => setActiveTool(next)}
+          />
 
-      {/* Main Split Workspace (Zero Vertical Roll-Down!) */}
-      <View
-        style={[
-          styles.workspaceSplit,
-          { flexDirection: isDesktop ? 'row' : 'column' },
-        ]}
-      >
-        {/* Left: Compact Matrix of 6 CAD Buttons */}
-        <View style={[styles.matrixPanel, { flex: isDesktop ? 1 : undefined }]}>
-          <View style={styles.toolsGrid}>
-            {cadTools.map((tool) => {
-              const active = activeTool === tool.id;
-              return (
-                <TouchableOpacity
-                  key={tool.id}
-                  onPress={() => setActiveTool(tool.id)}
-                  style={[
-                    styles.toolButton,
-                    { borderLeftColor: tool.color },
-                    active && styles.toolButtonActive,
-                  ]}
-                >
-                  <View style={styles.toolHeaderRow}>
-                    <Text style={styles.toolCode}>[{tool.code}]</Text>
-                    <Text style={styles.toolCount}>{tool.count}</Text>
-                  </View>
-                  <Text style={styles.toolLabel} numberOfLines={1}>
-                    {tool.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Right: On-Demand Technical Inspector */}
-        <View style={[styles.inspectorPanel, { flex: isDesktop ? 1.35 : 1 }]}>
           {activeTool === 'compromissos' && (
-            <View style={{ gap: 6 }}>
-              <Text style={styles.inspectorTitle}>
-                📅 COMPROMISSOS DO DIA ({summary.compromissosDoDia.length})
-              </Text>
-              <View style={styles.compactItemsGrid}>
-                {summary.compromissosDoDia.slice(0, 6).map((item) => (
-                  <View key={item.key} style={styles.compactItemCard}>
-                    <Text style={styles.compactItemWho} numberOfLines={1}>
-                      👤 {item.assignee}
-                    </Text>
-                    <Text style={styles.compactItemSub} numberOfLines={1}>
-                      [{item.key}] {item.partTitle}
-                    </Text>
-                  </View>
-                ))}
-              </View>
+            <View style={styles.sectionBlock}>
+              <SekundoSectionHeader
+                title={`Compromissos do dia (${summary.compromissosDoDia.length})`}
+                meta="Designações ativas carregadas da programação local"
+                right={
+                  <SekundoButton
+                    size="sm"
+                    variant="secondary"
+                    icon="calendar"
+                    label="Abrir Escalas"
+                    onPress={() => router.push('/schedule-hub' as any)}
+                  />
+                }
+              />
+              {summary.compromissosDoDia.length === 0 ? (
+                <SekundoEmptyState
+                  icon="calendar"
+                  title="Nenhum compromisso agendado"
+                  description="Abra o módulo de Escalas & Agenda ou importe um CSV Geral para listar as designações do período."
+                  primaryAction={{
+                    label: 'Abrir Escalas',
+                    icon: 'calendar',
+                    onPress: () => router.push('/schedule-hub' as any),
+                  }}
+                />
+              ) : (
+                <View style={styles.rowsList}>
+                  {summary.compromissosDoDia.slice(0, 12).map((item) => (
+                    <SekundoDataRow
+                      key={item.key}
+                      code={item.key}
+                      title={item.partTitle}
+                      subtitle={`${item.assignee}${item.assistant ? ` + ${item.assistant}` : ''} · ${item.room || 'Auditório Principal'}`}
+                      status={{ label: item.date || 'Ativo', tone: 'accent' }}
+                    />
+                  ))}
+                </View>
+              )}
             </View>
           )}
 
           {activeTool === 'mensagens' && (
-            <View style={{ gap: 6 }}>
-              <Text style={styles.inspectorTitle}>
-                💬 MENSAGENS A ENVIAR ({summary.mensagensAEnviar.length})
-              </Text>
-              <View style={styles.compactItemsGrid}>
-                {summary.mensagensAEnviar.slice(0, 6).map((msg, idx) => (
-                  <TouchableOpacity
-                    key={idx}
-                    onPress={() => handleRunOutput('whatsapp', 'quadro_semanal')}
-                    style={styles.compactItemCard}
-                  >
-                    <Text style={styles.compactItemWho} numberOfLines={1}>
-                      📲 {msg.recipient}
-                    </Text>
-                    <Text style={styles.compactItemSub} numberOfLines={1}>
-                      {msg.summary}
-                    </Text>
-                  </TouchableOpacity>
+            <View style={styles.sectionBlock}>
+              <SekundoSectionHeader
+                title={`Mensagens a enviar (${summary.mensagensAEnviar.length})`}
+                meta="Disparo formatado para WhatsApp com zero edição manual"
+              />
+              <View style={styles.rowsList}>
+                {summary.mensagensAEnviar.slice(0, 12).map((msg, idx) => (
+                  <SekundoDataRow
+                    key={`${msg.recipient}-${idx}`}
+                    icon="message"
+                    title={msg.recipient}
+                    subtitle={msg.summary}
+                    primaryAction={{
+                      label: 'Gerar WhatsApp',
+                      icon: 'share',
+                      variant: 'secondary',
+                      onPress: () => handleRunOutput('whatsapp', 'quadro_semanal'),
+                    }}
+                  />
                 ))}
               </View>
             </View>
           )}
 
           {activeTool === 'documentos' && (
-            <View style={{ gap: 6 }}>
-              <Text style={styles.inspectorTitle}>
-                📄 SAÍDAS & IMPRESSÃO PDF COMPLETA ({summary.documentosAImprimir.length})
-              </Text>
-              <View style={styles.compactItemsGrid}>
+            <View style={styles.sectionBlock}>
+              <SekundoSectionHeader
+                title={`Saídas e impressão PDF (${summary.documentosAImprimir.length})`}
+                meta="Compilação vetorial offline diretamente no navegador"
+              />
+              <View style={styles.rowsList}>
                 {summary.documentosAImprimir.map((doc, idx) => (
-                  <TouchableOpacity
-                    key={idx}
-                    onPress={() => handleRunOutput(doc.kind, doc.template)}
-                    style={styles.compactItemCard}
-                  >
-                    <Text style={styles.compactItemWho} numberOfLines={1}>
-                      🖨️ {doc.kind.toUpperCase()}: {doc.template || doc.pranchetaNome}
-                    </Text>
-                    <Text style={styles.compactItemSub} numberOfLines={1}>
-                      Clique para gerar/baixar folha completa
-                    </Text>
-                  </TouchableOpacity>
+                  <SekundoDataRow
+                    key={`${doc.pranchetaId}-${idx}`}
+                    icon="printer"
+                    title={doc.template || doc.pranchetaNome}
+                    subtitle={`Origem: ${doc.pranchetaNome} · Formato ${doc.kind.toUpperCase()}`}
+                    status={{ label: doc.kind.toUpperCase(), tone: 'violet' }}
+                    primaryAction={{
+                      label: 'Baixar',
+                      icon: 'download',
+                      variant: 'primary',
+                      onPress: () => handleRunOutput(doc.kind, doc.template),
+                    }}
+                    overflowActions={[
+                      {
+                        id: 'open-studio',
+                        label: 'Abrir no Estúdio PDF',
+                        icon: 'studio',
+                        onPress: () => router.push('/studio' as any),
+                      },
+                    ]}
+                  />
                 ))}
               </View>
             </View>
           )}
 
           {activeTool === 'territorios' && (
-            <View style={{ gap: 6 }}>
-              <Text style={styles.inspectorTitle}>
-                🗺️ TERRITÓRIOS VENCENDO ({summary.territoriosVencendo.length})
-              </Text>
-              <View style={styles.compactItemsGrid}>
-                {summary.territoriosVencendo.slice(0, 6).map((t) => (
-                  <View key={t.territoryNumber} style={styles.compactItemCard}>
-                    <Text style={styles.compactItemWho} numberOfLines={1}>
-                      Setor {t.territoryNumber} — {t.label}
-                    </Text>
-                    <Text style={styles.compactItemSub}>
-                      {t.daysSinceCompleted} dias desde conclusão ({t.percent}%)
-                    </Text>
-                  </View>
+            <View style={styles.sectionBlock}>
+              <SekundoSectionHeader
+                title={`Territórios em atenção (${summary.territoriosVencendo.length})`}
+                meta="Ordenados por recência desde a última conclusão"
+                right={
+                  <SekundoButton
+                    size="sm"
+                    variant="secondary"
+                    icon="map"
+                    label="Abrir Mapa CAD"
+                    onPress={() => router.push('/territory-map' as any)}
+                  />
+                }
+              />
+              <View style={styles.rowsList}>
+                {summary.territoriosVencendo.slice(0, 12).map((t) => (
+                  <SekundoDataRow
+                    key={t.territoryNumber}
+                    code={String(t.territoryNumber)}
+                    title={`Setor ${t.territoryNumber} — ${t.label}`}
+                    subtitle={`${t.daysSinceCompleted} dias desde a última conclusão`}
+                    status={{
+                      label: `${t.percent}% concluído`,
+                      tone: t.percent >= 100 ? 'emerald' : 'amber',
+                    }}
+                    primaryAction={{
+                      label: 'Abrir Prancheta',
+                      icon: 'checklist',
+                      onPress: () => router.push('/territory-checklist' as any),
+                    }}
+                  />
                 ))}
               </View>
             </View>
           )}
 
           {activeTool === 'rituais' && (
-            <View style={{ gap: 6 }} testID="hoje-rituais-section">
-              <Text style={styles.inspectorTitle}>
-                🛡️ RITUAIS GOVERNADOS (Human-in-the-Loop)
-              </Text>
-              <View style={styles.compactItemsGrid}>
+            <View style={styles.sectionBlock} testID="hoje-rituais-section">
+              <SekundoSectionHeader
+                title={`Rituais governados (${manifest.rituais.length})`}
+                meta="Nenhuma ação executa sem confirmação humana explícita (HITL)"
+                right={
+                  <SekundoButton
+                    size="sm"
+                    variant="secondary"
+                    icon="bot"
+                    label="Agent Hub A2A"
+                    onPress={() => router.push('/agent-hub' as any)}
+                  />
+                }
+              />
+              <View style={styles.rowsList}>
                 {manifest.rituais.map((r, i) => {
                   const rId = r.id || `ritual_${i}`;
                   const isArmed = confirmedRitualId === rId;
                   return (
-                    <View key={rId} style={styles.compactItemCard}>
-                      <Text style={styles.compactItemWho}>⏰ {r.quando}</Text>
-                      <Text style={styles.compactItemSub}>⚡ {r.fazer}</Text>
-                      <TouchableOpacity
-                        testID={`ritual-exec-btn-${i}`}
-                        style={[
-                          styles.cadBtn,
-                          isArmed ? styles.cadBtnEmerald : styles.cadBtnBlue,
-                          { marginTop: 4 },
-                        ]}
-                        onPress={() => handleExecuteRitual(r.fazer, rId)}
-                      >
-                        <Text style={styles.cadBtnText}>
-                          {isArmed ? '✅ Confirmar Agora' : '▶ Executar Ritual'}
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
+                    <SekundoDataRow
+                      key={rId}
+                      icon="shield"
+                      title={r.fazer}
+                      subtitle={`Cadência: ${r.quando}`}
+                      status={
+                        isArmed
+                          ? { label: 'Aguardando confirmação', tone: 'amber', icon: 'alert' }
+                          : { label: 'HITL ativo', tone: 'emerald', icon: 'shield' }
+                      }
+                      primaryAction={{
+                        label: isArmed ? 'Confirmar agora' : 'Executar ritual',
+                        icon: isArmed ? 'check' : 'play',
+                        variant: isArmed ? 'success' : 'primary',
+                        onPress: () => handleExecuteRitual(r.fazer, rId),
+                      }}
+                    />
                   );
                 })}
               </View>
@@ -603,31 +609,44 @@ export default function HojeCockpitScreen() {
           )}
 
           {activeTool === 'compositor' && (
-            <View style={{ flex: 1, gap: 6 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text style={styles.inspectorTitle}>
-                  🧩 COMPOSITOR DECLARATIVO (sekundo.app.yaml)
-                </Text>
-                <TouchableOpacity
-                  style={styles.cadBtn}
-                  onPress={() => handleYamlChange(DEFAULT_SEKUNDO_APP_YAML)}
-                >
-                  <Text style={styles.cadBtnText}>↺ Restaurar</Text>
-                </TouchableOpacity>
-              </View>
+            <SekundoCard style={{ gap: 12 }}>
+              <SekundoSectionHeader
+                title="Compositor declarativo (sekundo.app.yaml)"
+                meta="Define pranchetas, rituais HITL e saídas automatizadas em formato YAML versionável"
+                right={
+                  <SekundoButton
+                    size="sm"
+                    variant="secondary"
+                    icon="undo"
+                    label="Restaurar padrão"
+                    onPress={() => handleYamlChange(DEFAULT_SEKUNDO_APP_YAML)}
+                  />
+                }
+              />
               <TextInput
                 testID="hoje-manifest-editor"
-                style={styles.yamlEditor}
+                style={[
+                  styles.yamlEditor,
+                  {
+                    backgroundColor: c.inputBg,
+                    borderColor: c.inputBorder,
+                    color: c.inkPrimary,
+                  },
+                ]}
                 multiline
                 value={manifestYaml}
                 onChangeText={handleYamlChange}
                 autoCapitalize="none"
                 autoCorrect={false}
               />
-            </View>
+              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                <SekundoBadge label="Zero tokens LLM" tone="emerald" icon="check" />
+                <SekundoBadge label="Compatível com MCP & A2A v1.0" tone="accent" icon="bot" />
+              </View>
+            </SekundoCard>
           )}
         </View>
-      </View>
+      </ScrollView>
 
       <SekundoImportModal
         state={importPipeline.state}
@@ -640,190 +659,35 @@ export default function HojeCockpitScreen() {
         }}
         onDismiss={importPipeline.dismiss}
       />
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 
 const styles = StyleSheet.create({
-  cadViewport: {
-    flex: 1,
-    height: Platform.OS === 'web' ? ('100dvh' as any) : '100%',
-    maxHeight: Platform.OS === 'web' ? ('100dvh' as any) : '100%',
-    backgroundColor: '#060A12',
-    overflow: 'hidden',
+  pageScroll: {
+    padding: 20,
+    paddingBottom: 40,
   },
-  topRibbon: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    backgroundColor: '#0F172A',
-    borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
-    gap: 6,
+  pageInner: {
+    width: '100%',
+    maxWidth: 1180,
+    alignSelf: 'center',
+    gap: 16,
   },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  sectionBlock: {
+    gap: 12,
+  },
+  rowsList: {
     gap: 8,
-    flexShrink: 1,
-  },
-  title: {
-    fontSize: 12,
-    fontWeight: '900',
-    color: '#F8FAFC',
-    flexShrink: 1,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 5,
-  },
-  cadBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 5,
-    backgroundColor: '#1E293B',
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  cadBtnBlue: {
-    backgroundColor: '#1D4ED8',
-    borderColor: '#60A5FA',
-  },
-  cadBtnPurple: {
-    backgroundColor: '#6D28D9',
-    borderColor: '#A78BFA',
-  },
-  cadBtnEmerald: {
-    backgroundColor: '#059669',
-    borderColor: '#34D399',
-  },
-  cadBtnText: {
-    color: '#F8FAFC',
-    fontSize: 10.5,
-    fontWeight: '800',
-  },
-  banner: {
-    backgroundColor: '#1E3A8A',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderBottomWidth: 1,
-    borderBottomColor: '#3B82F6',
-  },
-  bannerText: {
-    color: '#E0F2FE',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  workspaceSplit: {
-    flex: 1,
-    padding: 8,
-    gap: 8,
-    overflow: 'hidden',
-  },
-  matrixPanel: {
-    backgroundColor: '#0F172A',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#1E293B',
-    padding: 8,
-    overflow: 'hidden',
-  },
-  panelHint: {
-    color: '#94A3B8',
-    fontSize: 10,
-    fontWeight: '800',
-    marginBottom: 6,
-  },
-  toolsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  toolButton: {
-    width: '48.5%',
-    minWidth: 140,
-    backgroundColor: '#0B1120',
-    borderRadius: 6,
-    borderWidth: 1,
-    borderLeftWidth: 4,
-    borderColor: '#1E293B',
-    padding: 7,
-  },
-  toolButtonActive: {
-    backgroundColor: '#1E3A8A',
-    borderColor: '#60A5FA',
-  },
-  toolHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  toolCode: {
-    color: '#38BDF8',
-    fontSize: 9.5,
-    fontWeight: '900',
-  },
-  toolCount: {
-    color: '#94A3B8',
-    fontSize: 9.5,
-    fontWeight: '700',
-  },
-  toolLabel: {
-    color: '#F8FAFC',
-    fontSize: 11,
-    fontWeight: '800',
-    marginTop: 2,
-  },
-  inspectorPanel: {
-    backgroundColor: '#0F172A',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#1E293B',
-    padding: 8,
-    overflow: 'hidden',
-  },
-  inspectorTitle: {
-    color: '#F8FAFC',
-    fontSize: 12,
-    fontWeight: '900',
-  },
-  compactItemsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  compactItemCard: {
-    width: '48.5%',
-    minWidth: 140,
-    backgroundColor: '#0B1120',
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#1E293B',
-    padding: 7,
-  },
-  compactItemWho: {
-    color: '#F8FAFC',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  compactItemSub: {
-    color: '#94A3B8',
-    fontSize: 10,
-    marginTop: 2,
   },
   yamlEditor: {
-    flex: 1,
-    backgroundColor: '#020617',
-    color: '#A7F3D0',
-    fontFamily: Platform.OS === 'web' ? 'monospace' : undefined,
-    fontSize: 11,
-    padding: 8,
-    borderRadius: 6,
+    minHeight: 380,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderRadius: 10,
+    padding: 14,
+    fontFamily: Platform.OS === 'web' ? 'monospace' : undefined,
+    fontSize: 12,
+    lineHeight: 19,
     textAlignVertical: 'top',
   },
 });

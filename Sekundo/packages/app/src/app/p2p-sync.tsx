@@ -7,7 +7,7 @@
  */
 
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, Pressable, TextInput, ActivityIndicator } from 'react-native';
+import { StyleSheet, Text, View, Pressable, TextInput, ActivityIndicator, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { usePeerChat } from '../hooks/usePeerChat';
@@ -15,9 +15,23 @@ import { useLocalEvent } from '../hooks/useLocalEvent';
 import { useSkeleton } from '../hooks/useSkeleton';
 import { ChatRoom } from '../components/chat/ChatRoom';
 import * as Clipboard from 'expo-clipboard';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { useSekundoTheme } from '../theme/ThemeContext';
+import {
+  SekundoAppShell,
+  SekundoBadge,
+  SekundoButton,
+  SekundoCard,
+  SekundoDataRow,
+  SekundoEmptyState,
+  SekundoSectionHeader,
+} from '../components/ui/kit';
 
 export default function P2PSyncPage() {
   const router = useRouter();
+  const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
   const { id, role } = useLocalSearchParams();
   const eventId = typeof id === 'string' ? id : '';
   const isWebAdmin = role === 'admin';
@@ -87,196 +101,210 @@ export default function P2PSyncPage() {
 
   if (!event) {
     return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.card}>
-          <View style={styles.header}>
-            <Pressable
-              onPress={() => router.replace('/')}
-              style={styles.backBtn}
-            >
-              <Text style={styles.backBtnText}>← Voltar ao Painel</Text>
-            </Pressable>
-            <Text style={styles.title}>Sincronização P2P (WebRTC)</Text>
-            <Text style={styles.subtitle}>
-              {eventId
-                ? `O evento "${eventId}" não foi encontrado no armazenamento local deste dispositivo.`
-                : 'Selecione um evento local abaixo para iniciar uma sala P2P efêmera Zero-Knowledge.'}
-            </Text>
+      <SekundoAppShell
+        activeRoute="p2p-sync"
+        title="Sincronização P2P (WebRTC)"
+        subtitle="Túnel direto cliente-a-cliente sem banco de dados intermediário"
+      >
+        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+          <View style={{ width: '100%', maxWidth: 820, alignSelf: 'center', gap: 16 }}>
+            {events.length > 0 ? (
+              <SekundoCard style={{ gap: 12 }}>
+                <SekundoSectionHeader
+                  title="Selecione um evento local para abrir sala P2P"
+                  meta={
+                    eventId
+                      ? `O evento "${eventId}" não foi encontrado neste dispositivo.`
+                      : 'Escolha um workspace local para iniciar uma ponte efêmera Zero-Knowledge'
+                  }
+                />
+                <View style={{ gap: 8 }}>
+                  {events.map((ev) => (
+                    <SekundoDataRow
+                      key={ev.config.id}
+                      icon="radio"
+                      title={ev.config.name}
+                      subtitle={`Frequência: ${ev.config.frequency} · ID ${ev.config.id}`}
+                      primaryAction={{
+                        label: 'Abrir P2P Host',
+                        icon: 'play',
+                        variant: 'primary',
+                        onPress: () =>
+                          router.replace(`/p2p-sync?id=${encodeURIComponent(ev.config.id)}&role=admin`),
+                      }}
+                    />
+                  ))}
+                </View>
+              </SekundoCard>
+            ) : (
+              <SekundoEmptyState
+                icon="radio"
+                title="Nenhum evento salvo neste dispositivo"
+                description="Crie ou importe um evento primeiro para estabelecer sincronização descentralizada via WebRTC."
+                primaryAction={{
+                  label: 'Criar Novo Evento',
+                  icon: 'plus',
+                  onPress: () => router.replace('/create-event'),
+                }}
+              />
+            )}
           </View>
-
-          {events.length > 0 ? (
-            <View style={{ gap: 10, marginTop: 12 }}>
-              {events.map((ev) => (
-                <Pressable
-                  key={ev.config.id}
-                  onPress={() => router.replace(`/p2p-sync?id=${encodeURIComponent(ev.config.id)}&role=admin`)}
-                  style={[styles.backBtn, { paddingVertical: 12, paddingHorizontal: 14 }]}
-                >
-                  <Text style={[styles.backBtnText, { fontSize: 14 }]}>
-                    ⚡ {ev.config.name} ({ev.config.frequency}) → Abrir P2P Host
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : (
-            <View style={{ gap: 10, marginTop: 12 }}>
-              <Text style={styles.subtitle}>
-                Nenhum evento salvo neste dispositivo ainda. Crie ou importe um evento primeiro para sincronizar via WebRTC.
-              </Text>
-              <Pressable
-                onPress={() => router.replace('/create-event')}
-                style={[styles.backBtn, { paddingVertical: 12, paddingHorizontal: 14 }]}
-              >
-                <Text style={styles.backBtnText}>+ Criar Novo Evento</Text>
-              </Pressable>
-            </View>
-          )}
-        </View>
-      </SafeAreaView>
+        </ScrollView>
+      </SekundoAppShell>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.card}>
-        {/* Header */}
-        <View style={styles.header}>
-          <Pressable
-            onPress={() => {
-              closeConnection();
-              router.replace(`/skeleton-editor?id=${eventId}`);
-            }}
-            style={styles.backBtn}
-          >
-            <Text style={styles.backBtnText}>← Voltar ao Editor</Text>
-          </Pressable>
-          <Text style={styles.title}>Decentralized P2P Sync</Text>
-          <Text style={styles.subtitle}>
-            Evento: {event.config.name} • Perfil: {isWebAdmin ? 'HOST (Admin)' : 'GUEST (Convidado)'}
-          </Text>
-        </View>
-
-        {/* Error Notification Banner */}
-        {error ? (
-          <View style={styles.errorBanner}>
-            <Text style={styles.errorBannerText}>⚠️ {error}</Text>
-            <Pressable
-              onPress={() => {
-                setError(null);
-                closeConnection();
-              }}
-              style={styles.errorDismissBtn}
-            >
-              <Text style={styles.errorDismissText}>Fechar</Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        {/* Connection Setup Dashboard */}
-        {connectionState === 'disconnected' ? (
-          <View style={styles.setupDeck}>
-            <Text style={styles.sectionLabel}>ESTABELECER CONEXÃO P2P DESCENTRALIZADA</Text>
-            {isWebAdmin ? (
-              <View style={styles.setupCard}>
-                <Text style={styles.cardHelp}>
-                  Iniciar como Host cria uma sala efêmera de sinalização. Compartilhe o código de 8 dígitos
-                  com seu convidado para abrir o túnel P2P direto no navegador.
-                </Text>
-                <Pressable onPress={handleStartHost} style={styles.primaryBtn}>
-                  <Text style={styles.primaryBtnText}>Start Hosting Room</Text>
-                </Pressable>
-              </View>
-            ) : (
-              <View style={styles.setupCard}>
-                <Text style={styles.cardHelp}>
-                  Insira o código de 8 dígitos da sala fornecido pelo Host para conectar a ponte de sinalização.
-                </Text>
-                <TextInput
-                  style={styles.input}
-                  value={joinRoomId}
-                  onChangeText={setJoinRoomId}
-                  placeholder="Código da Sala (ex: e4a5c6d7)"
-                  placeholderTextColor="#4F5E74"
-                  maxLength={8}
-                />
-                <Pressable
-                  disabled={!joinRoomId.trim()}
-                  onPress={handleJoin}
-                  style={[styles.primaryBtn, !joinRoomId.trim() && styles.btnDisabled]}
-                >
-                  <Text style={styles.primaryBtnText}>Entrar na Sala Peer</Text>
-                </Pressable>
-              </View>
-            )}
-          </View>
-        ) : null}
-
-        {/* Handshake Connecting State */}
-        {connectionState === 'connecting' ? (
-          <View style={styles.connectingDeck}>
-            <ActivityIndicator size="large" color="#8B5CF6" style={{ marginBottom: 16 }} />
-            <Text style={styles.connectingTitle}>Estabelecendo Handshake WebRTC P2P</Text>
-            {roomId ? (
-              <View style={styles.roomIdCard}>
-                <Text style={styles.roomIdLabel}>Código da Sala (Room ID):</Text>
-                <View style={styles.roomIdRow}>
-                  <Text style={styles.roomIdVal}>{roomId}</Text>
-                  <Pressable onPress={handleCopyLink} style={styles.copyBtn}>
-                    <Text style={styles.copyBtnText}>{copied ? '✓ Copiado' : 'Copiar'}</Text>
-                  </Pressable>
-                </View>
-              </View>
-            ) : null}
-            <Text style={styles.connectingSub}>Aguardando conexão do peer remoto...</Text>
-            <Pressable
-              onPress={() => {
-                closeConnection();
-              }}
-              style={styles.cancelBtn}
-            >
-              <Text style={styles.cancelBtnText}>Cancelar Conexão</Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        {/* Connection Open: Ephemeral Workspace */}
-        {connectionState === 'connected' ? (
-          <View style={styles.connectedWorkspace}>
-            {/* Control Bar */}
-            <View style={styles.controlBar}>
-              <View style={styles.statusBadge}>
-                <View style={styles.statusDot} />
-                <Text style={styles.statusText}>PONTE P2P CONECTADA</Text>
-              </View>
-
-              {isWebAdmin ? (
-                <Pressable
-                  onPress={() => streamHistory(event.archive)}
-                  style={styles.syncHistoryBtn}
-                >
-                  <Text style={styles.syncHistoryBtnText}>Transmitir Histórico</Text>
-                </Pressable>
-              ) : (
-                <Text style={styles.viewerSyncText}>Aguardando transmissão do host...</Text>
-              )}
-            </View>
-
-            {/* Chat Room */}
-            <View style={styles.chatWrapper}>
-              <ChatRoom
-                messages={messages}
-                onSendMessage={(text) => sendMessage(text, currentUser)}
-                currentUser={currentUser}
+    <SekundoAppShell
+      activeRoute="p2p-sync"
+      title="Sincronização P2P (WebRTC)"
+      subtitle={`${event.config.name} · Perfil: ${isWebAdmin ? 'Host (Admin)' : 'Convidado'}`}
+      eventId={eventId}
+      headerRight={
+        <SekundoBadge
+          label={
+            connectionState === 'connected'
+              ? 'P2P Conectado'
+              : connectionState === 'connecting'
+              ? 'Handshake...'
+              : 'Pronto'
+          }
+          tone={
+            connectionState === 'connected'
+              ? 'emerald'
+              : connectionState === 'connecting'
+              ? 'amber'
+              : 'neutral'
+          }
+          icon="radio"
+        />
+      }
+    >
+      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40, flexGrow: 1 }}>
+        <View style={{ width: '100%', maxWidth: 760, alignSelf: 'center', gap: 16, flex: 1 }}>
+          {error ? (
+            <View style={styles.errorBanner}>
+              <Text style={styles.errorBannerText}>{error}</Text>
+              <SekundoButton
+                size="sm"
+                variant="danger"
+                label="Fechar"
+                onPress={() => {
+                  setError(null);
+                  closeConnection();
+                }}
               />
             </View>
-          </View>
-        ) : null}
-      </View>
-    </SafeAreaView>
+          ) : null}
+
+          {connectionState === 'disconnected' ? (
+            <SekundoCard style={{ gap: 14 }}>
+              <SekundoSectionHeader
+                title="Estabelecer conexão P2P descentralizada"
+                meta="Transmissão direta via WebRTC DataChannel sem armazenar dados em nuvem"
+              />
+              {isWebAdmin ? (
+                <View style={{ gap: 12 }}>
+                  <Text style={{ color: c.inkSecondary, fontSize: 13.5, lineHeight: 20 }}>
+                    Iniciar como Host cria uma sala efêmera de sinalização. Compartilhe o código de 8 dígitos com seu convidado para abrir o túnel P2P direto no navegador.
+                  </Text>
+                  <SekundoButton
+                    size="md"
+                    variant="primary"
+                    icon="radio"
+                    label="Iniciar Sala Host (WebRTC)"
+                    onPress={handleStartHost}
+                  />
+                </View>
+              ) : (
+                <View style={{ gap: 12 }}>
+                  <Text style={{ color: c.inkSecondary, fontSize: 13.5, lineHeight: 20 }}>
+                    Insira o código de 8 dígitos da sala fornecido pelo Host para conectar a ponte de sinalização.
+                  </Text>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      { backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+                    ]}
+                    value={joinRoomId}
+                    onChangeText={setJoinRoomId}
+                    placeholder="Código da Sala (ex: e4a5c6d7)"
+                    placeholderTextColor={c.inkMuted}
+                    maxLength={8}
+                  />
+                  <SekundoButton
+                    size="md"
+                    variant="primary"
+                    icon="link"
+                    label="Entrar na Sala Peer"
+                    disabled={!joinRoomId.trim()}
+                    onPress={handleJoin}
+                  />
+                </View>
+              )}
+            </SekundoCard>
+          ) : null}
+
+          {connectionState === 'connecting' ? (
+            <SekundoCard style={{ alignItems: 'center', gap: 14, paddingVertical: 28 }}>
+              <ActivityIndicator size="large" color={c.accent} />
+              <Text style={[styles.connectingTitle, { marginBottom: 0 }]}>
+                Estabelecendo Handshake WebRTC P2P
+              </Text>
+              {roomId ? (
+                <View style={styles.roomIdCard}>
+                  <Text style={styles.roomIdLabel}>Código da Sala (Room ID)</Text>
+                  <View style={[styles.roomIdRow, { gap: 10 }]}>
+                    <Text style={styles.roomIdVal}>{roomId}</Text>
+                    <SekundoButton
+                      size="sm"
+                      variant="secondary"
+                      icon={copied ? 'check' : 'copy'}
+                      label={copied ? 'Copiado' : 'Copiar'}
+                      onPress={handleCopyLink}
+                    />
+                  </View>
+                </View>
+              ) : null}
+              <Text style={styles.connectingSub}>Aguardando conexão do peer remoto...</Text>
+              <SekundoButton size="sm" variant="ghost" label="Cancelar Conexão" onPress={closeConnection} />
+            </SekundoCard>
+          ) : null}
+
+          {connectionState === 'connected' ? (
+            <SekundoCard style={{ flex: 1, minHeight: 420, gap: 12 }}>
+              <View style={styles.controlBar}>
+                <SekundoBadge label="Ponte P2P Conectada" tone="emerald" icon="check" />
+                {isWebAdmin ? (
+                  <SekundoButton
+                    size="sm"
+                    variant="primary"
+                    icon="sync"
+                    label="Transmitir Histórico"
+                    onPress={() => streamHistory(event.archive)}
+                  />
+                ) : (
+                  <Text style={{ color: c.inkSecondary, fontSize: 12 }}>
+                    Aguardando transmissão do host...
+                  </Text>
+                )}
+              </View>
+              <View style={styles.chatWrapper}>
+                <ChatRoom
+                  messages={messages}
+                  onSendMessage={(text) => sendMessage(text, currentUser)}
+                  currentUser={currentUser}
+                />
+              </View>
+            </SekundoCard>
+          ) : null}
+        </View>
+      </ScrollView>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#12151C',

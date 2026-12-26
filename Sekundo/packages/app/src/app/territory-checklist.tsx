@@ -77,6 +77,18 @@ import { TerritoryLeafletMap } from '../components/map/TerritoryLeafletMap';
 import type { MapPin } from '../components/map/mapTypes';
 import { useLiveGpsLocation, openExternalGoogleMaps } from '../hooks/useLiveGpsLocation';
 import { SearchableVerticalFilter } from '../components/ui/SearchableVerticalFilter';
+import { deliverTerritoryMultiFormatPreset, type TerritoryExportPresetId } from '../utils/territoryExportDelivery';
+import { useThemedStyles } from '../theme/useThemedStyles';
+import { useSekundoTheme } from '../theme/ThemeContext';
+import { SekundoIcon } from '../components/ui/SekundoIcons';
+import {
+  SekundoAppShell,
+  SekundoButton,
+  SekundoEmptyState,
+  SekundoOverflowMenu,
+  SekundoSegmentedTabs,
+  SekundoStatStrip,
+} from '../components/ui/kit';
 
 interface ChecklistGroup {
   groupKey: string;
@@ -92,6 +104,9 @@ interface ChecklistGroup {
 
 export default function TerritoryChecklistScreen() {
   const router = useRouter();
+  const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
   const { id, territory } = useLocalSearchParams();
   const rawEventId = typeof id === 'string' ? id : '';
   const focusTerritory = typeof territory === 'string' ? territory : '';
@@ -738,231 +753,253 @@ export default function TerritoryChecklistScreen() {
     setActiveNoteKey(null);
   };
 
+  const triggerExportPreset = async (preset: TerritoryExportPresetId) => {
+    try {
+      const result = await deliverTerritoryMultiFormatPreset(flatRegistry, preset, {
+        privacySafeMode: true,
+        includeKmlPoints: false,
+      });
+      setActionToast(result.message);
+      setTimeout(() => setActionToast(null), 4000);
+    } catch (err: any) {
+      setActionToast(`Erro ao exportar: ${err?.message || 'Falha desconhecida'}`);
+      setTimeout(() => setActionToast(null), 4000);
+    }
+  };
+
   if (loading && flatRegistry.length === 0) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#FFB800" />
-      </View>
+      <SekundoAppShell activeRoute="territory-checklist" title="Prancheta de Territórios">
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={c.accent} />
+        </View>
+      </SekundoAppShell>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Top Header (Icon-Only Click-to-Reveal) */}
-      <View style={styles.header}>
-        <View style={styles.headerTopRow}>
-          <MultiEngineSwitcherBar activeRoute="territory-checklist" eventId={eventId} />
-          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-            <Pressable
-              testID="checklist-new-territory-btn"
-              onPress={() => openTerritoryManager('new_territory')}
-              style={[
-                styles.mapLinkBtn,
-                { borderColor: '#10B981', backgroundColor: 'rgba(16, 185, 129, 0.16)' },
-              ]}
-              accessibilityLabel="Adicionar Novo Território"
-            >
-              <Text style={[styles.mapLinkBtnText, { color: '#34D399' }]}>➕ Novo Território</Text>
-            </Pressable>
-            <Pressable
-              testID="checklist-edit-territory-btn"
-              onPress={() => openTerritoryManager('edit')}
-              style={[
-                styles.mapLinkBtn,
-                { borderColor: '#FFB800', backgroundColor: 'rgba(255, 184, 0, 0.16)' },
-              ]}
-              accessibilityLabel="Alterar Nome e Número de Território"
-            >
-              <Text style={[styles.mapLinkBtnText, { color: '#FFB800' }]}>✏️ Nome / Nº</Text>
-            </Pressable>
-            <Pressable
-              testID="checklist-transfer-addresses-btn"
-              onPress={() => openTerritoryManager('transfer_addresses')}
-              style={[
-                styles.mapLinkBtn,
-                { borderColor: '#C084FC', backgroundColor: 'rgba(192, 132, 252, 0.16)' },
-              ]}
-              accessibilityLabel="Transferir Endereço ou Território"
-            >
-              <Text style={[styles.mapLinkBtnText, { color: '#C084FC' }]}>🔀 Transferir</Text>
-            </Pressable>
-            <Pressable
-              testID="checklist-export-csv-btn"
-              onPress={async () => {
-                const { csvText, filename } = await exportUpdatedTerritoryModelCsvFromStorage(
-                  flatRegistry,
-                  'flat_s13'
-                );
-                const res = await triggerCsvFileDownloadOrCopy(csvText, filename);
-                setActionToast(
-                  res === 'downloaded'
-                    ? `📥 Novo modelo "${filename}" exportado com as alterações!`
-                    : `📋 Novo modelo "${filename}" copiado!`
-                );
-                setTimeout(() => setActionToast(null), 4000);
-              }}
-              style={[
-                styles.mapLinkBtn,
-                { borderColor: '#38BDF8', backgroundColor: 'rgba(56, 189, 248, 0.16)' },
-              ]}
-              accessibilityLabel="Exportar Novo Modelo CSV Atualizado"
-            >
-              <Text style={[styles.mapLinkBtnText, { color: '#38BDF8' }]}>📤 Exportar CSV</Text>
-            </Pressable>
-            <Pressable
-              testID="checklist-quick-share-btn"
-              onPress={() => {
-                setQuickShareTerritories(focusTerritory ? [focusTerritory] : []);
-                setQuickShareOpen(true);
-              }}
-              style={[
-                styles.mapLinkBtn,
-                { borderColor: '#10B981', backgroundColor: 'rgba(16, 185, 129, 0.22)' },
-              ]}
-              accessibilityLabel="Gerar Link Curto de Territórios"
-            >
-              <Text style={[styles.mapLinkBtnText, { color: '#34D399' }]}>🔗 Link Curto</Text>
-            </Pressable>
-            <Pressable
-              testID="checklist-share-btn"
-              onPress={() => openTerritoryManager('share_export')}
-              style={[
-                styles.mapLinkBtn,
-                { borderColor: '#22C55E', backgroundColor: 'rgba(34, 197, 94, 0.16)' },
-              ]}
-              accessibilityLabel="Compartilhar Localizações sem Burocracia"
-            >
-              <Text style={[styles.mapLinkBtnText, { color: '#4ADE80' }]}>📲 Compartilhar</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setShowFiltersPanel((prev) => !prev)}
-              style={[
-                styles.mapLinkBtn,
-                (showFiltersPanel || searchQuery.trim().length > 0 || filterMode !== 'all') && {
-                  borderColor: '#FFB800',
-                  backgroundColor: 'rgba(255, 184, 0, 0.16)',
+    <SekundoAppShell
+      activeRoute="territory-checklist"
+      title="Prancheta de Territórios"
+      subtitle="Cobertura por quadra, registro de campo e mapa sincronizado"
+      eventId={eventId}
+      toastMessage={actionToast}
+      headerRight={
+        <>
+          <SekundoOverflowMenu
+            triggerLabel="Importar / Exportar"
+            triggerIcon="download"
+            menuTitle="Intercâmbio GIS & Compartilhamento"
+            actions={[
+              {
+                id: 'import-multi',
+                label: 'Importar (.XLSX / .KML / .GeoJSON / .CSV)',
+                icon: 'upload',
+                section: 'Importação',
+                onPress: () => router.push(`/csv-import?id=${eventId}` as any),
+              },
+              {
+                id: 'export-zip',
+                label: 'Pacote GIS (.ZIP Individual + Consolidado)',
+                icon: 'download',
+                section: 'Exportação GIS & Planilhas',
+                onPress: () => triggerExportPreset('zip_gis'),
+              },
+              {
+                id: 'export-kml-num',
+                label: 'Polígonos Numerados (.KML)',
+                icon: 'map',
+                section: 'Exportação GIS & Planilhas',
+                onPress: () => triggerExportPreset('kml_numbered'),
+              },
+              {
+                id: 'export-kml-full',
+                label: 'Bairros & Quadras (.KML Completo)',
+                icon: 'layers',
+                section: 'Exportação GIS & Planilhas',
+                onPress: () => triggerExportPreset('kml_full'),
+              },
+              {
+                id: 'export-geojson',
+                label: 'Polígonos GeoJSON (.geojson)',
+                icon: 'compass',
+                section: 'Exportação GIS & Planilhas',
+                onPress: () => triggerExportPreset('geojson_gis'),
+              },
+              {
+                id: 'export-xlsx',
+                label: 'Planilha Excel (.XLSX 18 colunas)',
+                icon: 'fileText',
+                section: 'Exportação GIS & Planilhas',
+                onPress: () => triggerExportPreset('xlsx_18col'),
+              },
+              {
+                id: 'export-csv',
+                label: 'Modelo CSV Atualizado (Territórios)',
+                icon: 'fileText',
+                section: 'Exportação GIS & Planilhas',
+                onPress: async () => {
+                  const { csvText, filename } = await exportUpdatedTerritoryModelCsvFromStorage(
+                    flatRegistry,
+                    'flat_s13'
+                  );
+                  const res = await triggerCsvFileDownloadOrCopy(csvText, filename);
+                  setActionToast(
+                    res === 'downloaded'
+                      ? `Modelo "${filename}" exportado com sucesso.`
+                      : `Modelo "${filename}" copiado para a área de transferência.`
+                  );
+                  setTimeout(() => setActionToast(null), 4000);
                 },
-              ]}
-              accessibilityLabel="Filtrar e Ordenar Territórios"
-              {...({ title: 'Filtrar e Ordenar Territórios' } as any)}
-            >
-              <Text style={styles.mapLinkBtnText}>🔍</Text>
-            </Pressable>
-            <Pressable
-              onPress={expandAll}
-              style={styles.mapLinkBtn}
-              accessibilityLabel="Expandir Todos os Territórios"
-              {...({ title: 'Expandir Todos os Territórios' } as any)}
-            >
-              <Text style={styles.mapLinkBtnText}>▾</Text>
-            </Pressable>
-            <Pressable
-              onPress={collapseAll}
-              style={styles.mapLinkBtn}
-              accessibilityLabel="Recolher Todos os Territórios"
-              {...({ title: 'Recolher Todos os Territórios' } as any)}
-            >
-              <Text style={styles.mapLinkBtnText}>▸</Text>
-            </Pressable>
-            <Pressable
-              onPress={() =>
-                router.push(
-                  `/publisher?id=${eventId}${focusTerritory ? `&territory=${encodeURIComponent(focusTerritory)}` : ''}`
-                )
-              }
-              style={styles.mapLinkBtn}
-              accessibilityLabel="Modo Operador de Campo"
-              {...({ title: 'Modo Operador de Campo' } as any)}
-            >
-              <Text style={styles.mapLinkBtnText}>📱</Text>
-            </Pressable>
-            <Pressable
-              onPress={() =>
-                router.push(
-                  `/territory-map?id=${eventId}${focusTerritory ? `&territory=${encodeURIComponent(focusTerritory)}` : ''}`
-                )
-              }
-              style={styles.mapLinkBtn}
-              accessibilityLabel="Ver no Mapa"
-              {...({ title: 'Ver no Mapa' } as any)}
-            >
-              <Text style={styles.mapLinkBtnText}>🗺️</Text>
-            </Pressable>
-          </View>
-        </View>
-
-        <View
-          style={{
-            backgroundColor: 'rgba(15, 23, 42, 0.72)',
-            borderWidth: 1,
-            borderColor: 'rgba(148, 163, 184, 0.18)',
-            borderRadius: 8,
-            paddingHorizontal: 8,
-            paddingVertical: 6,
-            marginBottom: 4,
-          }}
-        >
-          <TerritoryMultiFormatButtons
-            nodes={flatRegistry}
-            compact
-            presets={['zip_gis', 'kml_numbered', 'xlsx_18col', 'kml_full', 'geojson_gis', 'csv_18col']}
-            showImportButton
-            onPressImport={() => router.push(`/csv-import?id=${eventId}` as any)}
-            onFeedback={(msg) => {
-              setActionToast(msg);
-              setTimeout(() => setActionToast(null), 4000);
-            }}
-            testIdPrefix="checklist-multi"
+              },
+              {
+                id: 'edit-terr',
+                label: 'Renomear / Renumerar Território',
+                icon: 'edit',
+                section: 'Gestão & Compartilhamento',
+                onPress: () => openTerritoryManager('edit'),
+              },
+              {
+                id: 'transfer',
+                label: 'Transferir Endereços',
+                icon: 'swap',
+                section: 'Gestão & Compartilhamento',
+                onPress: () => openTerritoryManager('transfer_addresses'),
+              },
+              {
+                id: 'quick-share',
+                label: 'Gerar Link Curto E2EE',
+                icon: 'link',
+                section: 'Gestão & Compartilhamento',
+                onPress: () => {
+                  setQuickShareTerritories(focusTerritory ? [focusTerritory] : []);
+                  setQuickShareOpen(true);
+                },
+              },
+              {
+                id: 'share-locs',
+                label: 'Compartilhar Localizações (WhatsApp)',
+                icon: 'share',
+                section: 'Gestão & Compartilhamento',
+                onPress: () => openTerritoryManager('share_export'),
+              },
+            ]}
           />
-        </View>
-
-        {actionToast ? (
-          <View
-            testID="checklist-action-toast"
-            style={{
-              backgroundColor: 'rgba(16, 185, 129, 0.18)',
-              borderWidth: 1,
-              borderColor: '#10B981',
-              borderRadius: 8,
-              paddingVertical: 6,
-              paddingHorizontal: 10,
-            }}
-          >
-            <Text style={{ color: '#34D399', fontSize: 12, fontWeight: '800' }}>{actionToast}</Text>
-          </View>
-        ) : null}
-
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={styles.title}>📋 {territorySections.length} Territórios</Text>
-          <Text style={styles.progressText}>
-            {overallStats.worked}/{overallStats.total} ({overallStats.percent}%)
-          </Text>
-        </View>
+          <SekundoButton
+            size="sm"
+            variant="secondary"
+            icon="compass"
+            label="Campo"
+            onPress={() =>
+              router.push(
+                `/publisher?id=${eventId}${focusTerritory ? `&territory=${encodeURIComponent(focusTerritory)}` : ''}`
+              )
+            }
+          />
+          <SekundoButton
+            size="sm"
+            variant="secondary"
+            icon="map"
+            label="Mapa CAD"
+            onPress={() =>
+              router.push(
+                `/territory-map?id=${eventId}${focusTerritory ? `&territory=${encodeURIComponent(focusTerritory)}` : ''}`
+              )
+            }
+          />
+          <SekundoButton
+            testID="checklist-new-territory-btn"
+            size="sm"
+            variant="primary"
+            icon="plus"
+            label="Novo Território"
+            onPress={() => openTerritoryManager('new_territory')}
+          />
+        </>
+      }
+    >
+      {/* Unified Summary & Clean Inline Filter Bar */}
+      <View style={styles.header}>
+        <SekundoStatStrip
+          items={[
+            { label: 'Territórios', value: territorySections.length, icon: 'map', tone: 'accent' },
+            { label: 'Cobertura', value: `${overallStats.percent}%`, icon: 'check', tone: 'emerald' },
+            { label: 'Concluídos', value: overallStats.worked, icon: 'checklist', tone: 'emerald' },
+            { label: 'Pendentes', value: overallStats.pending, icon: 'clock', tone: 'amber' },
+          ]}
+        />
 
         {/* Progress Bar */}
         <View style={styles.progressBarWrapper}>
           <View style={styles.progressBarTrack}>
             <View
-              style={[styles.progressBarFill, { width: `${overallStats.percent}%` }]}
+              style={[styles.progressBarFill, { width: `${overallStats.percent}%`, backgroundColor: c.emerald }]}
+            />
+          </View>
+        </View>
+
+        {/* Clean Single-Row Operational Filter Controls */}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 10 }}>
+          <View style={{ flex: 1, minWidth: 220 }}>
+            <TextInput
+              style={styles.searchInput}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Buscar rua, número, território ou anotação..."
+              placeholderTextColor={c.inkMuted}
+            />
+          </View>
+
+          <SekundoSegmentedTabs
+            value={filterMode}
+            onChange={(next) => setFilterMode(next)}
+            options={[
+              { id: 'all', label: 'Todos', count: overallStats.total },
+              { id: 'pending', label: 'Pendentes', count: overallStats.pending },
+              { id: 'worked', label: 'Concluídos', count: overallStats.worked },
+            ]}
+          />
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <SekundoButton
+              size="sm"
+              variant={showFiltersPanel ? 'primary' : 'secondary'}
+              icon="filter"
+              label="Filtros"
+              onPress={() => setShowFiltersPanel((prev) => !prev)}
+            />
+            <SekundoButton
+              size="sm"
+              variant="ghost"
+              icon="chevronDown"
+              label="Expandir"
+              onPress={expandAll}
+            />
+            <SekundoButton
+              size="sm"
+              variant="ghost"
+              icon="chevronRight"
+              label="Recolher"
+              onPress={collapseAll}
             />
           </View>
         </View>
       </View>
 
-      {/* Search and Filters (Click-to-Reveal via 🔍) */}
+      {/* Advanced Filters & Sorting Drawer (Click-to-Reveal) */}
       {showFiltersPanel ? (
         <View style={styles.filterSection}>
           <SearchableVerticalFilter
             label="Filtrar por Território"
             testID="checklist-territory-vertical-filter"
-            placeholder="🔍 Digite nº do território ou toque para abrir todos..."
+            placeholder="Digite nº do território ou toque para listar..."
             selectedId={selectedTerritoryFilter}
             clearValueId="all"
             onSelect={(id) => setSelectedTerritoryFilter(id || 'all')}
             options={[
               {
                 id: 'all',
-                label: `🌐 Todos os Territórios (${territorySections.length})`,
+                label: `Todos os Territórios (${territorySections.length})`,
                 pinned: true,
                 keywords: ['todos', 'all'],
               },
@@ -974,71 +1011,17 @@ export default function TerritoryChecklistScreen() {
               })),
             ]}
           />
-          <TextInput
-            style={styles.searchInput}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="🔍 Rua, número ou anotação..."
-            placeholderTextColor="#6F7E94"
-          />
-
-          <View style={styles.filterTabs}>
-            <Pressable
-              onPress={() => setFilterMode('all')}
-              style={[styles.tabBtn, filterMode === 'all' && styles.tabBtnActive]}
-            >
-              <Text style={[styles.tabText, filterMode === 'all' && styles.tabTextActive]}>
-                🌐 ({overallStats.total})
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setFilterMode('pending')}
-              style={[styles.tabBtn, filterMode === 'pending' && styles.tabBtnActive]}
-            >
-              <Text style={[styles.tabText, filterMode === 'pending' && styles.tabTextActive]}>
-                ⬜ ({overallStats.pending})
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setFilterMode('worked')}
-              style={[styles.tabBtn, filterMode === 'worked' && styles.tabBtnActive]}
-            >
-              <Text style={[styles.tabText, filterMode === 'worked' && styles.tabTextActive]}>
-                ✅ ({overallStats.worked})
-              </Text>
-            </Pressable>
-          </View>
 
           <View style={styles.sortRow}>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              <Pressable
-                onPress={() => setSortOrder('hierarchical')}
-                style={[styles.sortChip, sortOrder === 'hierarchical' && styles.sortChipActive]}
-                accessibilityLabel="Ordenar por Código"
-              >
-                <Text style={[styles.sortChipText, sortOrder === 'hierarchical' && styles.sortChipTextActive]}>
-                  📌 Código
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setSortOrder('priority_oldest_first')}
-                style={[styles.sortChip, sortOrder === 'priority_oldest_first' && styles.sortChipActive]}
-                accessibilityLabel="Ordenar por Prioridade"
-              >
-                <Text style={[styles.sortChipText, sortOrder === 'priority_oldest_first' && styles.sortChipTextActive]}>
-                  ⏳ Prioridade
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setSortOrder('recent_first')}
-                style={[styles.sortChip, sortOrder === 'recent_first' && styles.sortChipActive]}
-                accessibilityLabel="Ordenar por Mais Recentes"
-              >
-                <Text style={[styles.sortChipText, sortOrder === 'recent_first' && styles.sortChipTextActive]}>
-                  ⚡ Recentes
-                </Text>
-              </Pressable>
-            </View>
+            <SekundoSegmentedTabs
+              value={sortOrder}
+              onChange={(next) => setSortOrder(next)}
+              options={[
+                { id: 'hierarchical', label: 'Por Código' },
+                { id: 'priority_oldest_first', label: 'Prioridade (Mais Antigos)' },
+                { id: 'recent_first', label: 'Mais Recentes' },
+              ]}
+            />
           </View>
         </View>
       ) : null}
@@ -2131,11 +2114,11 @@ export default function TerritoryChecklistScreen() {
         initialScopeKind="territories"
         initialSelectedTerritoryNumbers={quickShareTerritories}
       />
-    </SafeAreaView>
+    </SekundoAppShell>
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#12151C',

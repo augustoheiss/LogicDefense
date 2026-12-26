@@ -26,6 +26,7 @@ import {
 import { formatShareAddressLocationText, type FlatSkeletonEntry } from '@sekundo/core';
 import { openExternalGoogleMaps } from '../../hooks/useLiveGpsLocation';
 import { shareLocationPayload } from '../../storage/omniStorageBridge';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 interface AddressEditModalProps {
   visible: boolean;
@@ -42,6 +43,7 @@ interface AddressEditModalProps {
 }
 
 export function AddressEditModal({ visible, item, onClose, onSave }: AddressEditModalProps) {
+  const styles = useThemedStyles(rawStyles);
   if (!item) return null;
 
   const rawMeta = (item.meta || {}) as Record<string, any>;
@@ -610,7 +612,7 @@ export function AddressEditModal({ visible, item, onClose, onSave }: AddressEdit
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.75)',

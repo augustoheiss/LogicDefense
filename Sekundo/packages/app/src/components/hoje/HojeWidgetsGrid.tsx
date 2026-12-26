@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { HojeCockpitSummary } from '@sekundo/core';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 export interface HojeWidgetsGridProps {
   summary: HojeCockpitSummary;
@@ -17,6 +18,7 @@ export function HojeWidgetsGrid({
   onOpenStudioPreset,
 }: HojeWidgetsGridProps) {
   const router = useRouter();
+  const styles = useThemedStyles(rawStyles);
   return (
     <View style={styles.widgetsGrid}>
       {showWidget('compromissos_do_dia') && (
@@ -152,7 +154,7 @@ export function HojeWidgetsGrid({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   widgetsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

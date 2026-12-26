@@ -4,6 +4,7 @@
  * Wraps the entire Expo Router Stack with:
  * - `SekundoThemeProvider` (3 global themes: Claro Editorial, Escuro Studio, Alto Contraste Campo)
  * - Global `CommandPaletteModal` (`Ctrl+K` / `⌘K` across ALL 22 Sekundo routes)
+ * - Clean neutral canvas surfaces (zero legacy CosmicBackground `#0C0E15 !important` hijack)
  * - Dynamic Web `document.title` and `RootErrorBoundary`
  */
 
@@ -13,7 +14,6 @@ import { Stack, usePathname } from 'expo-router';
 import { Platform, View, Text, Pressable, StyleSheet } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import * as NavigationBar from 'expo-navigation-bar';
-import { CosmicBackground } from '../components/ui/CosmicBackground';
 import { SekundoThemeProvider, useSekundoTheme } from '../theme/ThemeContext';
 import { CommandPaletteModal } from '../components/ui/CommandPaletteModal';
 
@@ -64,15 +64,23 @@ function SekundoShellContent() {
       const routeTitles: Record<string, string> = {
         '/': 'Sekundo — Workspace Soberano & Agentes',
         '/agent-hub': 'Sekundo — Agent Hub · A2A v1.0 & Passaporte did:key',
-        '/schedule-hub': 'Sekundo — Programação, Escala & WhatsApp',
+        '/schedule-hub': 'Sekundo — Programação, Escalas & WhatsApp',
+        '/roster-swap': 'Sekundo — Banco de Reservas & Trocas',
         '/territory-checklist': 'Sekundo — Prancheta de Territórios',
         '/territory-map': 'Sekundo — Mapa de Territórios CAD 2D',
+        '/publisher': 'Sekundo — Operação de Campo (Territórios)',
         '/share': 'Sekundo — Compartilhamento Seguro E2EE',
         '/view': 'Sekundo — Visualizador Colaborativo',
         '/studio': 'Sekundo — Estúdio Documental YAML ⇄ PDF',
-        '/hoje': 'Sekundo — Cockpit Hoje',
-        '/csv-import': 'Sekundo — Central Omni-CSV',
-        '/create-event': 'Sekundo — Novo Evento Multi-Engine',
+        '/pdf-forms': 'Sekundo — Formulários Oficiais PDF',
+        '/pdf-mapper': 'Sekundo — Mapeador de Campos PDF',
+        '/skeleton-editor': 'Sekundo — Editor Estrutural (Árvore)',
+        '/hoje': 'Sekundo — Cockpit Hoje & Rituais',
+        '/ics-command': 'Sekundo — Comando de Incidentes (ICS / NIMS)',
+        '/run-of-show': 'Sekundo — Mesa de Corte & Régie',
+        '/tournament-bracket': 'Sekundo — Chaves & Emparceiramento Suíço',
+        '/csv-import': 'Sekundo — Central Omni-CSV & GIS',
+        '/create-event': 'Sekundo — Nova Base Multi-Engine',
         '/p2p-sync': 'Sekundo — Sincronização P2P WebRTC',
       };
       const cleanPath = (pathname || '/').replace(/\/+$/, '') || '/';
@@ -109,11 +117,10 @@ function SekundoShellContent() {
   return (
     <View style={[styles.rootWrapper, { backgroundColor: theme.colors.canvas }]}>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
-      {theme.isDark && <CosmicBackground />}
       <Stack
         screenOptions={{
           headerShown: false,
-          contentStyle: { backgroundColor: 'transparent' },
+          contentStyle: { backgroundColor: theme.colors.canvas },
         }}
       >
         <Stack.Screen name="index" />

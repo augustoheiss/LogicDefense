@@ -8,6 +8,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SdocDocument, SdocPrimitive } from '@sekundo/core';
+import { useThemedStyles } from '../../theme/useThemedStyles';
 
 export interface StudioInspectorProps {
   sdoc: SdocDocument | null;
@@ -53,6 +54,7 @@ export function StudioInspectorPanel({
   onUpdatePrimitive,
   onAddPrimitive,
 }: StudioInspectorProps) {
+  const styles = useThemedStyles(rawStyles);
   const primitives = collectAllPrimitives(sdoc);
   const selectedPrim = primitives.find((p) => p.id === selectedId) || null;
 
@@ -318,7 +320,7 @@ export function StudioInspectorPanel({
   );
 }
 
-const styles = StyleSheet.create({
+const rawStyles = StyleSheet.create({
   container: { flex: 1, padding: 10, backgroundColor: '#0F172A' },
   sectionTitle: { color: '#94A3B8', fontSize: 11, fontWeight: '700', textTransform: 'uppercase', marginVertical: 6 },
   addRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
