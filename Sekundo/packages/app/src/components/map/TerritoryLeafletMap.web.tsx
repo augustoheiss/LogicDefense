@@ -29,30 +29,44 @@ import type { SekundoThemeMode } from '../../theme/tokens';
 
 type LeafletNS = typeof Leaflet;
 
-const BASEMAP_CONFIG: Record<
-  SekundoThemeMode,
-  { url: string; attribution: string; subdomains?: string; maxZoom: number }
-> = {
-  light: {
-    url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-    subdomains: 'abcd',
-    maxZoom: 20,
-  },
-  dark: {
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-    subdomains: 'abcd',
-    maxZoom: 20,
-  },
-  field: {
-    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    maxZoom: 19,
-  },
-};
+const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+
+let mapFilterStyleInjected = false;
+function ensureMapThemeFilterCss(): void {
+  if (mapFilterStyleInjected || typeof document === 'undefined') return;
+  if (document.getElementById('sekundo-leaflet-theme-css')) {
+    mapFilterStyleInjected = true;
+    return;
+  }
+  const style = document.createElement('style');
+  style.id = 'sekundo-leaflet-theme-css';
+  style.textContent = `
+    .sekundo-leaflet-wrap[data-map-theme="dark"] .leaflet-tile-pane {
+      filter: invert(100%) hue-rotate(180deg) brightness(0.92) contrast(0.9) saturate(0.75);
+    }
+    .sekundo-leaflet-wrap[data-map-theme="light"] .leaflet-tile-pane {
+      filter: saturate(0.72) contrast(0.96) brightness(1.02);
+    }
+    .sekundo-leaflet-wrap[data-map-theme="field"] .leaflet-tile-pane {
+      filter: contrast(1.06) saturate(1.08);
+    }
+    .sekundo-leaflet-wrap[data-map-theme="dark"] .leaflet-control-attribution {
+      background: rgba(11, 15, 25, 0.78) !important;
+      color: #94A3B8 !important;
+    }
+    .sekundo-leaflet-wrap[data-map-theme="dark"] .leaflet-control-attribution a {
+      color: #60A5FA !important;
+    }
+    .sekundo-leaflet-wrap[data-map-theme="dark"] .leaflet-bar a {
+      background-color: #161D2C !important;
+      color: #E2E8F0 !important;
+      border-bottom-color: rgba(255, 255, 255, 0.1) !important;
+    }
+  `;
+  document.head.appendChild(style);
+  mapFilterStyleInjected = true;
+}
 
 const SHAPE_CSS: Record<string, Partial<CSSStyleDeclaration>> = {
   circle: { width: '24px', height: '24px', borderRadius: '50%' },
@@ -155,12 +169,11 @@ function TerritoryLeafletDomMap(props: TerritoryLeafletMapProps) {
       await import('@geoman-io/leaflet-geoman-free');
       if (cancelled || !containerRef.current) return;
       LRef.current = L;
+      ensureMapThemeFilterCss();
       const map = L.map(containerRef.current, { zoomControl: true, attributionControl: true }).setView([0, 0], 2);
-      const cfg = BASEMAP_CONFIG[themeMode] || BASEMAP_CONFIG.dark;
-      tileLayerRef.current = L.tileLayer(cfg.url, {
-        maxZoom: cfg.maxZoom,
-        attribution: cfg.attribution,
-        ...(cfg.subdomains ? { subdomains: cfg.subdomains } : {}),
+      tileLayerRef.current = L.tileLayer(OSM_TILE_URL, {
+        maxZoom: 19,
+        attribution: OSM_ATTRIBUTION,
       }).addTo(map);
       dataLayerRef.current = L.featureGroup().addTo(map);
       routeLayerRef.current = L.layerGroup().addTo(map);
@@ -193,22 +206,11 @@ function TerritoryLeafletDomMap(props: TerritoryLeafletMapProps) {
     };
   }, []);
 
-  // 1b. Seamlessly swap cartographic basemap tiles when Sekundo theme changes (Positron / Dark Matter / OSM)
+  // 1b. Refresh layout cleanly when theme changes (tiles stay 100% sovereign OSM with CSS theme filter)
   useEffect(() => {
-    const L = LRef.current;
     const map = mapRef.current;
-    if (!ready || !L || !map) return;
-    if (tileLayerRef.current) {
-      map.removeLayer(tileLayerRef.current);
-      tileLayerRef.current = null;
-    }
-    const cfg = BASEMAP_CONFIG[themeMode] || BASEMAP_CONFIG.dark;
-    tileLayerRef.current = L.tileLayer(cfg.url, {
-      maxZoom: cfg.maxZoom,
-      attribution: cfg.attribution,
-      ...(cfg.subdomains ? { subdomains: cfg.subdomains } : {}),
-    }).addTo(map);
-    tileLayerRef.current.bringToBack();
+    if (!ready || !map) return;
+    ensureMapThemeFilterCss();
     map.invalidateSize({ animate: false });
   }, [ready, themeMode]);
 
@@ -819,7 +821,11 @@ function TerritoryLeafletDomMap(props: TerritoryLeafletMapProps) {
   }, [ready, props.editSession?.quadraKey, props.editSession?.unitsOutside]);
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+    <div
+      className="sekundo-leaflet-wrap"
+      data-map-theme={themeMode}
+      style={{ position: 'relative', width: '100%', height: '100%' }}
+    >
       <div
         ref={containerRef}
         style={{

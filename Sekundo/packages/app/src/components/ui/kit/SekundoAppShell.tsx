@@ -705,6 +705,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     flexWrap: 'wrap',
+    maxWidth: '100%',
   },
   cmdChip: {
     flexDirection: 'row',
