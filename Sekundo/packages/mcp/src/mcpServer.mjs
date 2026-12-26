@@ -560,14 +560,27 @@ function loadBoardSource(args) {
   }
   if (args.filePath && typeof args.filePath === 'string') {
     const safePath = resolveSafeWorkspacePath(args.filePath);
-    if (!fs.existsSync(safePath)) {
-      throw new Error(`Board file not found: ${args.filePath}`);
+    let fd;
+    try {
+      fd = fs.openSync(safePath, fs.constants.O_RDONLY);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        throw new Error(`Board file not found: ${args.filePath}`);
+      }
+      throw err;
     }
-    const stat = fs.statSync(safePath);
-    if (stat.size > MAX_RESPONSE_BYTES) {
-      throw new Error('Board file exceeds 2 MB safety limit.');
+    try {
+      const stat = fs.fstatSync(fd);
+      if (!stat.isFile()) {
+        throw new Error(`Path Guard: target is not a regular file: ${args.filePath}`);
+      }
+      if (stat.size > MAX_RESPONSE_BYTES) {
+        throw new Error('Board file exceeds 2 MB safety limit.');
+      }
+      return { yamlText: fs.readFileSync(fd, 'utf8'), resolvedPath: safePath };
+    } finally {
+      fs.closeSync(fd);
     }
-    return { yamlText: fs.readFileSync(safePath, 'utf8'), resolvedPath: safePath };
   }
   return { yamlText: null, resolvedPath: null };
 }

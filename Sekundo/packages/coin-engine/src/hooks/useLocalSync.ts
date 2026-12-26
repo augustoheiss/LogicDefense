@@ -32,7 +32,10 @@ export async function exchangeSseStreamTicket(
   fetchFn: typeof fetch = fetch
 ): Promise<{ ticket: string; streamUrl: string } | null> {
   const cleanKey = (apiKey || '').trim();
-  const cleanBase = (apiBaseUrl || '').replace(/\/+$/, '');
+  let cleanBase = (apiBaseUrl || '').trim();
+  while (cleanBase.endsWith('/')) {
+    cleanBase = cleanBase.slice(0, -1);
+  }
   if (!cleanKey || !cleanBase) return null;
   try {
     const res = await fetchFn(`${cleanBase}/sync/stream-ticket`, {
