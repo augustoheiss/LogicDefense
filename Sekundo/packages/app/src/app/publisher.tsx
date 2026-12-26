@@ -1137,109 +1137,72 @@ export default function PublisherModeScreen() {
                   </Text>
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', flexShrink: 1, maxWidth: '100%' }}>
-                  <Pressable
-                    testID={`field-quadra-edit-${quadra.key}`}
-                    onPress={() => openTerritoryManager('edit', quadra.key, quadra.label)}
-                    style={[
-                      styles.gmapsHeaderChip,
-                      {
-                        backgroundColor: 'rgba(255, 184, 0, 0.14)',
-                        borderColor: 'rgba(255, 184, 0, 0.45)',
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.gmapsHeaderChipText, { color: '#FFB800' }]}>
-                      ✏️ Nome/Nº
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    testID={`field-quadra-add-address-${quadra.key}`}
-                    onPress={() => openTerritoryManager('new_address', quadra.key, quadra.label)}
-                    style={[
-                      styles.gmapsHeaderChip,
-                      {
-                        backgroundColor: 'rgba(16, 185, 129, 0.14)',
-                        borderColor: 'rgba(16, 185, 129, 0.45)',
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.gmapsHeaderChipText, { color: '#34D399' }]}>
-                      ➕ Endereço
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    testID={`field-quadra-share-${quadra.key}`}
-                    onPress={() => handleQuickShareQuadra(quadra.key, quadra.label)}
-                    style={[
-                      styles.gmapsHeaderChip,
-                      {
-                        backgroundColor: 'rgba(16, 185, 129, 0.22)',
-                        borderColor: '#10B981',
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.gmapsHeaderChipText, { color: '#34D399' }]}>
-                      📲 Compartilhar
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    testID={`field-quadra-gmaps-${quadra.key}`}
-                    onPress={() =>
-                      openExternalGoogleMaps({
-                        lat: quadra.centerLat,
-                        lng: quadra.centerLng,
-                        streetName: quadra.perimeterStreets[0] || quadra.label,
-                        label: quadra.label,
-                        city: defaultCity,
-                        originLat: userLocation?.lat,
-                        originLng: userLocation?.lng,
-                        mode: 'directions',
-                      })
-                    }
-                    style={styles.gmapsHeaderChip}
-                  >
-                    <Text style={styles.gmapsHeaderChipText}>🗺️ Google Maps</Text>
-                  </Pressable>
-                  <Pressable
-                    testID={`field-quadra-route-${quadra.key}`}
-                    disabled={routingBusy}
-                    onPress={() =>
-                      handleTraceRouteInMap({
-                        lat: quadra.centerLat,
-                        lng: quadra.centerLng,
-                        label: quadra.label,
-                        city: defaultCity,
-                        streetName: quadra.perimeterStreets[0],
-                      })
-                    }
-                    style={[
-                      styles.gmapsHeaderChip,
-                      {
-                        backgroundColor: 'rgba(16, 185, 129, 0.16)',
-                        borderColor: 'rgba(16, 185, 129, 0.45)',
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.gmapsHeaderChipText, { color: '#34D399' }]}>
-                      🧭 Rota no Mapa
-                    </Text>
-                  </Pressable>
-                  <Pressable
+                  <SekundoButton
+                    size="sm"
+                    variant={quadra.isCompleted ? 'secondary' : 'success'}
+                    icon={quadra.isCompleted ? 'undo' : 'check'}
+                    label={quadra.isCompleted ? 'Reabrir' : 'Concluir Quadra'}
                     onPress={() => handleToggleQuadra(quadra)}
-                    style={[
-                      styles.quadraToggleBtn,
-                      quadra.isCompleted && styles.quadraToggleBtnDone,
+                  />
+                  <SekundoOverflowMenu
+                    triggerIcon="moreHorizontal"
+                    menuTitle={quadra.label}
+                    actions={[
+                      {
+                        id: 'route',
+                        label: 'Rota no Mapa',
+                        icon: 'route',
+                        section: 'Navegação',
+                        disabled: routingBusy,
+                        onPress: () =>
+                          handleTraceRouteInMap({
+                            lat: quadra.centerLat,
+                            lng: quadra.centerLng,
+                            label: quadra.label,
+                            city: defaultCity,
+                            streetName: quadra.perimeterStreets[0],
+                          }),
+                      },
+                      {
+                        id: 'gmaps',
+                        label: 'Abrir no Google Maps',
+                        icon: 'mapPin',
+                        section: 'Navegação',
+                        onPress: () =>
+                          openExternalGoogleMaps({
+                            lat: quadra.centerLat,
+                            lng: quadra.centerLng,
+                            streetName: quadra.perimeterStreets[0] || quadra.label,
+                            label: quadra.label,
+                            city: defaultCity,
+                            originLat: userLocation?.lat,
+                            originLng: userLocation?.lng,
+                            mode: 'directions',
+                          }),
+                      },
+                      {
+                        id: 'share',
+                        label: 'Compartilhar Localizações',
+                        icon: 'share',
+                        section: 'Navegação',
+                        onPress: () => handleQuickShareQuadra(quadra.key, quadra.label),
+                      },
+                      {
+                        id: 'edit',
+                        label: 'Editar Nome / Número',
+                        icon: 'edit',
+                        section: 'Gestão',
+                        onPress: () => openTerritoryManager('edit', quadra.key, quadra.label),
+                      },
+                      {
+                        id: 'add-addr',
+                        label: 'Adicionar Endereço',
+                        icon: 'plus',
+                        section: 'Gestão',
+                        onPress: () => openTerritoryManager('new_address', quadra.key, quadra.label),
+                      },
                     ]}
-                  >
-                    <Text
-                      style={[
-                        styles.quadraToggleText,
-                        quadra.isCompleted && styles.quadraToggleTextDone,
-                      ]}
-                    >
-                      {quadra.isCompleted ? '↺ Reabrir' : '✓ Concluir Quadra'}
-                    </Text>
-                  </Pressable>
+                  />
                 </View>
               </View>
 

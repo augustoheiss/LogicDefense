@@ -83,6 +83,7 @@ import { useSekundoTheme } from '../theme/ThemeContext';
 import { SekundoIcon } from '../components/ui/SekundoIcons';
 import {
   SekundoAppShell,
+  SekundoBadge,
   SekundoButton,
   SekundoEmptyState,
   SekundoOverflowMenu,
@@ -888,17 +889,6 @@ export default function TerritoryChecklistScreen() {
           <SekundoButton
             size="sm"
             variant="secondary"
-            icon="compass"
-            label="Campo"
-            onPress={() =>
-              router.push(
-                `/publisher?id=${eventId}${focusTerritory ? `&territory=${encodeURIComponent(focusTerritory)}` : ''}`
-              )
-            }
-          />
-          <SekundoButton
-            size="sm"
-            variant="secondary"
             icon="map"
             label="Mapa CAD"
             onPress={() =>
@@ -1437,7 +1427,7 @@ export default function TerritoryChecklistScreen() {
 
             return (
             <View key={group.groupKey} style={[styles.groupCard, !single && styles.groupCardNested]}>
-              {/* Group Header */}
+              {/* Clean Group Header (2 inline controls + Overflow Menu — zero rainbow clutter) */}
               <View style={styles.groupHeader}>
                 <Pressable
                   testID={`checklist-group-header-${group.groupKey}`}
@@ -1446,168 +1436,140 @@ export default function TerritoryChecklistScreen() {
                   accessibilityRole="button"
                   accessibilityState={{ expanded: groupOpen }}
                 >
-                  <Text style={styles.groupChevron}>{groupOpen ? '▾' : '▸'}</Text>
-                  <Text style={styles.groupKeyBadge}>{group.groupKey}</Text>
-                  <Text style={styles.groupTitle} numberOfLines={groupOpen ? undefined : 1}>{group.groupLabel}</Text>
+                  <View
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: 7,
+                      backgroundColor: groupOpen ? c.accentSoft : c.surfaceMuted,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <SekundoIcon
+                      name={groupOpen ? 'chevronDown' : 'chevronRight'}
+                      size={14}
+                      color={groupOpen ? c.accent : c.inkSecondary}
+                    />
+                  </View>
+                  <SekundoBadge label={group.groupKey} tone={group.isAllWorked ? 'emerald' : 'accent'} />
+                  <Text style={styles.groupTitle} numberOfLines={groupOpen ? undefined : 1}>
+                    {group.groupLabel}
+                  </Text>
                 </Pressable>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <Pressable
-                    testID={`checklist-group-edit-${group.groupKey}`}
-                    onPress={() =>
-                      openTerritoryManager(
-                        'edit',
-                        section.territory,
-                        group.groupKey,
-                        group.groupLabel
-                      )
-                    }
-                    style={[
-                      styles.inlineGmapsChip,
-                      {
-                        backgroundColor: 'rgba(255, 184, 0, 0.16)',
-                        borderColor: 'rgba(255, 184, 0, 0.45)',
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.inlineGmapsChipText, { color: '#FFB800', fontWeight: '800' }]}>
-                      ✏️ Nome/Nº
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    testID={`checklist-group-add-addr-${group.groupKey}`}
-                    onPress={() =>
-                      openTerritoryManager(
-                        'new_address',
-                        section.territory,
-                        group.groupKey,
-                        group.groupLabel
-                      )
-                    }
-                    style={[
-                      styles.inlineGmapsChip,
-                      {
-                        backgroundColor: 'rgba(16, 185, 129, 0.16)',
-                        borderColor: 'rgba(16, 185, 129, 0.45)',
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.inlineGmapsChipText, { color: '#34D399', fontWeight: '800' }]}>
-                      ➕ Endereço
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    testID={`checklist-group-transfer-${group.groupKey}`}
-                    onPress={() =>
-                      openTerritoryManager(
-                        'transfer_addresses',
-                        section.territory,
-                        group.groupKey,
-                        group.groupLabel
-                      )
-                    }
-                    style={[
-                      styles.inlineGmapsChip,
-                      {
-                        backgroundColor: 'rgba(192, 132, 252, 0.16)',
-                        borderColor: 'rgba(192, 132, 252, 0.45)',
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.inlineGmapsChipText, { color: '#C084FC', fontWeight: '800' }]}>
-                      🔀 Transferir
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    testID={`checklist-group-share-${group.groupKey}`}
-                    onPress={() => {
-                      const payload = formatShareTerritoryOrQuadraLocationsText({
-                        territoryNumber: section.territory,
-                        territoryName: resolveTerritoryNameFromNodes(flatRegistry, section.territory),
-                        quadraKey: group.groupKey,
-                        quadraLabel: group.groupLabel,
-                        items: group.items,
-                        city: String(firstGroupMeta.city || firstGroupMeta.cidade || sectionCity),
-                      });
-                      shareLocationPayload(payload, 'whatsapp');
-                    }}
-                    style={[
-                      styles.inlineGmapsChip,
-                      {
-                        backgroundColor: 'rgba(34, 197, 94, 0.16)',
-                        borderColor: 'rgba(34, 197, 94, 0.45)',
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.inlineGmapsChipText, { color: '#4ADE80', fontWeight: '800' }]}>
-                      📲 Compartilhar
-                    </Text>
-                  </Pressable>
-                  <Pressable
+                  <SekundoButton
                     testID={`checklist-group-map-btn-${group.groupKey}`}
+                    size="sm"
+                    variant={isMapOpenForSection ? 'primary' : 'secondary'}
+                    icon="map"
+                    label={isMapOpenForSection ? 'Ocultar Mapa' : 'Mapa'}
                     onPress={() => toggleInlineMapForTerritory(section.territory)}
-                    style={[
-                      styles.inlineGmapsChip,
-                      isMapOpenForSection && {
-                        backgroundColor: 'rgba(56, 189, 248, 0.28)',
-                        borderColor: '#38BDF8',
+                  />
+                  <SekundoButton
+                    testID={`checklist-group-batch-toggle-${group.groupKey}`}
+                    size="sm"
+                    variant={group.isAllWorked ? 'secondary' : 'success'}
+                    icon={group.isAllWorked ? 'undo' : 'check'}
+                    label={group.isAllWorked ? 'Reabrir' : 'Concluir'}
+                    onPress={() => handleToggleQuadra(group)}
+                  />
+                  <SekundoOverflowMenu
+                    triggerIcon="moreHorizontal"
+                    menuTitle={group.groupLabel}
+                    actions={[
+                      ...(single
+                        ? [
+                            {
+                              id: 'campo',
+                              label: 'Modo Operador de Campo',
+                              icon: 'compass' as const,
+                              section: 'Campo & Navegação',
+                              onPress: () =>
+                                router.push(
+                                  `/publisher?id=${eventId}&territory=${encodeURIComponent(section.territory)}`
+                                ),
+                            },
+                          ]
+                        : []),
+                      {
+                        id: 'gmaps',
+                        label: 'Abrir no Google Maps',
+                        icon: 'mapPin',
+                        section: 'Campo & Navegação',
+                        onPress: () =>
+                          openExternalGoogleMaps({
+                            lat: groupQuadra?.centerLat ?? firstGroupCoords?.lat,
+                            lng: groupQuadra?.centerLng ?? firstGroupCoords?.lng,
+                            streetName:
+                              groupQuadra?.perimeterStreets[0] ||
+                              firstGroupMeta.line ||
+                              group.groupLabel,
+                            label: group.groupLabel,
+                            city: String(firstGroupMeta.city || firstGroupMeta.cidade || sectionCity),
+                            originLat: userLocation?.lat,
+                            originLng: userLocation?.lng,
+                            mode: 'directions',
+                          }),
+                      },
+                      {
+                        id: 'share',
+                        label: 'Compartilhar Localizações (WhatsApp)',
+                        icon: 'share',
+                        section: 'Campo & Navegação',
+                        onPress: () => {
+                          const payload = formatShareTerritoryOrQuadraLocationsText({
+                            territoryNumber: section.territory,
+                            territoryName: resolveTerritoryNameFromNodes(flatRegistry, section.territory),
+                            quadraKey: group.groupKey,
+                            quadraLabel: group.groupLabel,
+                            items: group.items,
+                            city: String(firstGroupMeta.city || firstGroupMeta.cidade || sectionCity),
+                          });
+                          shareLocationPayload(payload, 'whatsapp');
+                        },
+                      },
+                      {
+                        id: 'edit',
+                        label: 'Editar Nome / Número',
+                        icon: 'edit',
+                        section: 'Gestão',
+                        onPress: () =>
+                          openTerritoryManager(
+                            'edit',
+                            section.territory,
+                            group.groupKey,
+                            group.groupLabel
+                          ),
+                      },
+                      {
+                        id: 'add-addr',
+                        label: 'Adicionar Endereço',
+                        icon: 'plus',
+                        section: 'Gestão',
+                        onPress: () =>
+                          openTerritoryManager(
+                            'new_address',
+                            section.territory,
+                            group.groupKey,
+                            group.groupLabel
+                          ),
+                      },
+                      {
+                        id: 'transfer',
+                        label: 'Transferir Endereços',
+                        icon: 'swap',
+                        section: 'Gestão',
+                        onPress: () =>
+                          openTerritoryManager(
+                            'transfer_addresses',
+                            section.territory,
+                            group.groupKey,
+                            group.groupLabel
+                          ),
                       },
                     ]}
-                  >
-                    <Text
-                      style={[
-                        styles.inlineGmapsChipText,
-                        isMapOpenForSection && { color: '#38BDF8', fontWeight: '900' },
-                      ]}
-                    >
-                      {isMapOpenForSection ? '🗺️ Ocultar Mapa' : '🗺️ Mapa'}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    testID={`checklist-group-gmaps-${group.groupKey}`}
-                    onPress={() =>
-                      openExternalGoogleMaps({
-                        lat: groupQuadra?.centerLat ?? firstGroupCoords?.lat,
-                        lng: groupQuadra?.centerLng ?? firstGroupCoords?.lng,
-                        streetName:
-                          groupQuadra?.perimeterStreets[0] ||
-                          firstGroupMeta.line ||
-                          group.groupLabel,
-                        label: group.groupLabel,
-                        city: String(firstGroupMeta.city || firstGroupMeta.cidade || sectionCity),
-                        originLat: userLocation?.lat,
-                        originLng: userLocation?.lng,
-                        mode: 'directions',
-                      })
-                    }
-                    style={styles.inlineGmapsChip}
-                  >
-                    <Text style={styles.inlineGmapsChipText}>🗺️ Google Maps</Text>
-                  </Pressable>
-                  {single ? (
-                    <Pressable
-                      testID={`checklist-group-campo-${group.groupKey}`}
-                      onPress={() =>
-                        router.push(
-                          `/publisher?id=${eventId}&territory=${encodeURIComponent(section.territory)}`
-                        )
-                      }
-                      style={styles.inlineGmapsChip}
-                    >
-                      <Text style={styles.inlineGmapsChipText}>📱 Campo</Text>
-                    </Pressable>
-                  ) : null}
-                  <Pressable
-                    testID={`checklist-group-batch-toggle-${group.groupKey}`}
-                    onPress={() => handleToggleQuadra(group)}
-                    style={[
-                      styles.batchToggleBtn,
-                      group.isAllWorked ? styles.batchBtnReset : styles.batchBtnComplete,
-                    ]}
-                  >
-                    <Text style={styles.batchBtnText}>
-                      {group.isAllWorked ? 'Desmarcar Quadra' : '✓ Concluir Quadra'}
-                    </Text>
-                  </Pressable>
+                  />
                 </View>
               </View>
 
@@ -1615,25 +1577,27 @@ export default function TerritoryChecklistScreen() {
               <View style={styles.groupMetaBar}>
                 <Text style={styles.groupProgressText}>
                   {group.items.length === 1 && group.items[0].type === 'header'
-                    ? `🗺️ Polígono KML sem casas (${group.worked}/${group.total} concluído)`
+                    ? `Polígono GIS (${group.worked}/${group.total} concluído)`
                     : `${group.worked}/${group.total} casas concluídas`}
                 </Text>
                 {group.isAllWorked ? (
-                  <View style={styles.groupCompletedBadge}>
-                    <Text style={styles.groupCompletedBadgeText}>
-                      🏆 Concluído {group.daysSinceCompleted === 0 ? 'hoje' : (group.daysSinceCompleted === 1 ? 'ontem (1d)' : `há ${group.daysSinceCompleted} dias`)} ({group.completedAt})
-                    </Text>
-                  </View>
+                  <SekundoBadge
+                    icon="check"
+                    tone="emerald"
+                    label={`Concluído ${
+                      group.daysSinceCompleted === 0
+                        ? 'hoje'
+                        : group.daysSinceCompleted === 1
+                        ? 'ontem'
+                        : `há ${group.daysSinceCompleted}d`
+                    }`}
+                  />
                 ) : (
-                  <View style={styles.groupPendingBadge}>
-                    <Text style={styles.groupPendingBadgeText}>
-                      ⏳ Em andamento
-                    </Text>
-                  </View>
+                  <SekundoBadge icon="clock" tone="amber" label="Em andamento" />
                 )}
                 {group.assignedAt ? (
                   <Text style={styles.groupAssignedText}>
-                    📅 Designado: {group.assignedAt}
+                    Designado: {group.assignedAt}
                   </Text>
                 ) : null}
               </View>
