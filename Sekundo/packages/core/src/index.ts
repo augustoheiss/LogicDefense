@@ -120,7 +120,11 @@ export {
 } from './pdf/unicodeFont';
 export type { WinAnsiSanitizeResult } from './pdf/unicodeFont';
 
-export { generateTerritoryS13AndCardsPDF, chunkCyclesBy4 } from './pdf/s13Generator';
+export {
+  generateTerritoryS13AndCardsPDF,
+  chunkCyclesBy4,
+  formatDeduplicatedQuadraTitle,
+} from './pdf/s13Generator';
 export type { TerritoryPDFResult } from './pdf/s13Generator';
 
 export * as templateMatcher from './pdf/templateMatcher';
@@ -780,6 +784,7 @@ export {
   deleteTerritoryOrQuadra,
   transferAddressesBetweenTerritories,
   mergeTerritoryPartitionIntoRawRegistry,
+  sanitizeAddressLine2ForLgpd,
   sanitizeTerritoryNodeForPrivacy,
   buildTerritoryModelCsvText,
   formatShareAddressLocationText,
@@ -906,6 +911,61 @@ export type {
   VerticalFilterConfig,
   VerticalFilterResult,
 } from './filters/verticalFilterEngine';
+
+// Territory Storage Compaction (M7), Dispatch Hub Extraction & GIS Quality Preflight (M8)
+export {
+  compactTerritoryRegistryForStorage,
+  extractDispatchHubAndOrder,
+  runTerritoryQualityPreflight,
+} from './geo/territoryQualityPreflight';
+export type {
+  DispatchHubExtraction,
+  PreflightMissingGpsItem,
+  PreflightOutlierItem,
+  PreflightDuplicateCoordItem,
+  PreflightOverdueItem,
+  PreflightHubSummary,
+  TerritoryQualityPreflightReport,
+} from './geo/territoryQualityPreflight';
+
+// Compartmentalized Workspace Spaces, Private Google Drive Guards & Bidirectional Sheets Codec (Phase D1)
+export {
+  SEKUNDO_WORKSPACE_SPACES,
+  SHAREABLE_WORKSPACE_SPACES,
+  assertSpaceShareAllowed,
+  assertPrivateDrivePermissionOnly,
+} from './sync/workspaceSpaces';
+export type {
+  SekundoSpaceId,
+  SekundoSpaceModule,
+  PrivateDriveRole,
+  PrivateDrivePermissionRequest,
+  SekundoSpaceDefinition,
+} from './sync/workspaceSpaces';
+
+export {
+  SEKUNDO_SHEETS_SCHEMA_VERSION,
+  SHEET_TAB_NAMES,
+  encodeWorkspaceSpaceToSheets,
+  decodeSheetsToWorkspaceState,
+} from './sync/sheetTableCodec';
+export type {
+  WorkspaceSheetTab,
+  EncodedWorkspaceSpreadsheet,
+  EncodeWorkspaceSpaceInput,
+  DecodedWorkspaceSpreadsheet,
+} from './sync/sheetTableCodec';
+
+export {
+  mergeFlatEntriesThreeWay,
+  mergeParticipantsThreeWay,
+} from './sync/sheetMergeEngine';
+export type {
+  MergeConflictPolicy,
+  MergeConflictRecord,
+  SheetMergeStats,
+  MergeEntriesResult,
+} from './sync/sheetMergeEngine';
 
 
 

@@ -91,6 +91,7 @@ import type { LatLngTuple, MapEditSession, MapPin } from '../components/map/mapT
 import { CadToolDock, type CadToolDefinition } from '../components/ui/CadToolDock';
 import { TerritoryMultiFormatButtons } from '../components/territory/TerritoryMultiFormatButtons';
 import { TerritoryFloatingLegend } from '../components/territory/TerritoryFloatingLegend';
+import { TerritoryPreflightDrawer } from '../components/territory/TerritoryPreflightDrawer';
 import {
   DEFAULT_MAP_SYMBOLOGY_CONFIG,
   SYMBOLOGY_DIMENSION_OPTIONS,
@@ -187,6 +188,7 @@ export default function TerritoryMapScreen() {
   const styles = useThemedStyles(rawStyles);
   const { theme } = useSekundoTheme();
   const c = theme.colors;
+  const [preflightDrawerOpen, setPreflightDrawerOpen] = useState(false);
   const { width: viewportWidth } = useWindowDimensions();
   const isMobile = viewportWidth < 768;
   const { id, territory } = useLocalSearchParams();
@@ -1580,6 +1582,7 @@ export default function TerritoryMapScreen() {
       {
         id: 'mode',
         iconName: mapViewMode === 'quadras' ? 'grid' : 'mapPin',
+        shortLabel: mapViewMode === 'quadras' ? 'Quadras' : 'Pontos',
         label:
           mapViewMode === 'quadras'
             ? `Modo Cartográfico: Quadras (${allQuadras.length})`
@@ -1679,6 +1682,7 @@ export default function TerritoryMapScreen() {
       {
         id: 'symbology',
         iconName: 'sliders',
+        shortLabel: 'Estilo',
         label: 'Simbologia & Hierarquia de Ícones',
         shortcut: 'S',
         accentColor: '#A855F7',
@@ -1794,6 +1798,7 @@ export default function TerritoryMapScreen() {
       {
         id: 'filter',
         iconName: 'search',
+        shortLabel: 'Filtrar',
         label: 'Filtro Tático, Território & Busca',
         shortcut: 'F',
         accentColor: '#FFB800',
@@ -1887,6 +1892,7 @@ export default function TerritoryMapScreen() {
       {
         id: 'fit',
         iconName: 'gps',
+        shortLabel: 'Ajustar',
         label: 'Enquadrar Camadas no Mapa (Zoom Fit)',
         shortcut: 'Z',
         accentColor: '#38BDF8',
@@ -1900,6 +1906,7 @@ export default function TerritoryMapScreen() {
       {
         id: 'layers',
         iconName: 'layers',
+        shortLabel: 'Camadas',
         label: 'Camadas Auxiliares & Mapa Offline',
         shortcut: 'L',
         accentColor: '#10B981',
@@ -2046,6 +2053,7 @@ export default function TerritoryMapScreen() {
       {
         id: 'manage',
         iconName: 'folder',
+        shortLabel: 'Gerir',
         label: 'Gerenciar Territórios, Endereços, Importar & Exportar Multi-Formato',
         shortcut: 'E',
         accentColor: '#10B981',
@@ -2135,6 +2143,7 @@ export default function TerritoryMapScreen() {
       {
         id: 'recency',
         iconName: 'clock',
+        shortLabel: 'Recência',
         label: 'Painel de Recência e Prioridade',
         shortcut: 'R',
         accentColor: '#FFB800',
@@ -2148,6 +2157,7 @@ export default function TerritoryMapScreen() {
       {
         id: 'sync',
         iconName: 'sync',
+        shortLabel: 'Sync',
         label: 'Sincronizar Progresso em Equipe (Delta Sync)',
         shortcut: 'D',
         accentColor: '#3B82F6',
@@ -2184,6 +2194,7 @@ export default function TerritoryMapScreen() {
       {
         id: 'operator',
         iconName: 'compass',
+        shortLabel: 'Campo',
         label: 'Modo Operador de Campo (Visão de Rua)',
         shortcut: 'O',
         accentColor: '#10B981',
@@ -2201,8 +2212,21 @@ export default function TerritoryMapScreen() {
         },
       },
       {
+        id: 'preflight',
+        iconName: 'shield',
+        shortLabel: 'Auditar',
+        label: 'Auditoria GIS & Preflight de Qualidade',
+        shortcut: 'Q',
+        accentColor: '#F59E0B',
+        description:
+          'Inspeciona endereços sem GPS, pontos fora da área (outliers), coordenadas duplicadas, atrasos >60d e agrupamento por pontos de saída.',
+        confirmLabel: '🛡️ Abrir Auditoria GIS',
+        onConfirm: () => setPreflightDrawerOpen(true),
+      },
+      {
         id: 'checklist',
         iconName: 'checklist',
+        shortLabel: 'Lista',
         label: 'Modo Checklist Linear de Territórios',
         shortcut: 'C',
         accentColor: '#38BDF8',
@@ -3796,6 +3820,20 @@ export default function TerritoryMapScreen() {
         flatRegistry={flatRegistry}
         onClose={() => setShowDeltaSyncModal(false)}
         onSyncApplied={handleDeltaSyncApplied}
+      />
+
+      <TerritoryPreflightDrawer
+        visible={preflightDrawerOpen}
+        onClose={() => setPreflightDrawerOpen(false)}
+        nodes={flatRegistry}
+        onSelectTerritory={(tNum) => {
+          setSelectedTerritory(tNum);
+        }}
+        onFocusOutlier={(_lat, _lng, tNum) => {
+          setSelectedTerritory(tNum);
+          setMapViewMode('pins');
+          requestFit();
+        }}
       />
 
       <SekundoImportModal

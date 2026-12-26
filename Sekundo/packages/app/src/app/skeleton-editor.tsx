@@ -250,7 +250,9 @@ export default function SkeletonEditor() {
   const skeletonCadTools: CadToolDefinition[] = [
     {
       id: 'add-root',
+      iconName: 'plus',
       icon: '➕',
+      shortLabel: 'Novo',
       label: 'Adicionar Nó Raiz (+ Add Root)',
       shortcut: 'N',
       accentColor: '#FFB800',
@@ -260,7 +262,9 @@ export default function SkeletonEditor() {
     },
     {
       id: 'pdf-forms',
+      iconName: 'fileText',
       icon: '📄',
+      shortLabel: 'PDF',
       label: 'Central de Formulários PDF (4-Up & Multi-Ciclo)',
       shortcut: 'P',
       accentColor: '#FFB800',
@@ -271,7 +275,9 @@ export default function SkeletonEditor() {
     },
     {
       id: 'pdf-mapper',
+      iconName: 'grid',
       icon: '📐',
+      shortLabel: 'Mapear',
       label: 'Mapeador Visual de Coordenadas PDF',
       shortcut: 'M',
       accentColor: '#38BDF8',
@@ -282,7 +288,9 @@ export default function SkeletonEditor() {
     },
     {
       id: 'p2p-sync',
+      iconName: 'sync',
       icon: '🔗',
+      shortLabel: 'Sync',
       label: 'Sincronização P2P & Chat Soberano',
       shortcut: 'S',
       accentColor: '#38BDF8',
@@ -293,7 +301,9 @@ export default function SkeletonEditor() {
     },
     {
       id: 'csv-import',
+      iconName: 'upload',
       icon: '📥',
+      shortLabel: 'Importar',
       label: 'Importar Planilha / GIS (.CSV, .XLSX, .KML, .GeoJSON, .JSON)',
       shortcut: 'I',
       accentColor: '#10B981',
@@ -304,7 +314,9 @@ export default function SkeletonEditor() {
     },
     {
       id: 'csv-export',
+      iconName: 'download',
       icon: '📤',
+      shortLabel: 'Exportar',
       label: 'Exportar Multi-Formato (LEGO: .ZIP GIS, .XLSX, .KML, .GeoJSON, .CSV)',
       shortcut: 'E',
       accentColor: '#10B981',
@@ -329,7 +341,9 @@ export default function SkeletonEditor() {
     },
     {
       id: 'transformer',
+      iconName: 'sliders',
       icon: '🎛️',
+      shortLabel: 'Leis',
       label: 'Transformer Studio (Leis & Colunas)',
       shortcut: 'T',
       accentColor: '#8B5CF6',

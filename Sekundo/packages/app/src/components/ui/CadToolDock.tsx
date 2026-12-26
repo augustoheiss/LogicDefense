@@ -18,6 +18,8 @@ export interface CadToolDefinition {
   iconName?: SekundoIconName;
   /** Ícone textual/fallback exibido quando `iconName` não for especificado */
   icon?: string;
+  /** Palavra única curta exibida diretamente no botão junto ao ícone */
+  shortLabel?: string;
   /** Nome completo da ferramenta (exibido apenas dentro do Popover no 1º clique) */
   label: string;
   /** Atalho de teclado opcional exibido como badge no Popover */
@@ -157,15 +159,25 @@ export function CadToolDock({
   const maxLeft = Math.max(8, viewportWidth - popoverWidth - 8);
   const clampedLeft = Math.min(maxLeft, Math.max(minLeft, anchorX - popoverWidth / 2));
 
+  const deriveOneWordLabel = (tool: CadToolDefinition): string => {
+    if (tool.shortLabel && tool.shortLabel.trim()) return tool.shortLabel.trim();
+    const cleaned = (tool.label || tool.id)
+      .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+      .trim()
+      .split(/\s+/)[0];
+    return cleaned || tool.id;
+  };
+
   return (
-    <View style={styles.dockWrapper} testID={testID}>
+    <View style={[styles.dockWrapper, { backgroundColor: theme.colors.surface, borderBottomColor: theme.colors.border }]} testID={testID}>
       <View style={[styles.dockBar, isMobile && styles.dockBarMobile]}>
         {leftSlot ? <View style={styles.slotContainer}>{leftSlot}</View> : null}
 
         <View style={styles.iconsRow}>
           {tools.map((tool, index) => {
             const isPopoverOpen = activeToolId === tool.id;
-            const accent = tool.accentColor || '#38BDF8';
+            const accent = tool.accentColor || theme.colors.accent;
+            const oneWord = deriveOneWordLabel(tool);
             const webTitleProps =
               Platform.OS === 'web' ? ({ title: tool.label } as any) : {};
             return (
@@ -179,9 +191,13 @@ export function CadToolDock({
                 style={[
                   styles.iconBtn,
                   isMobile && styles.iconBtnMobile,
+                  {
+                    backgroundColor: theme.colors.surfaceMuted,
+                    borderColor: theme.colors.border,
+                  },
                   tool.isActive && {
                     borderColor: accent,
-                    backgroundColor: 'rgba(56, 189, 248, 0.16)',
+                    backgroundColor: theme.colors.accentSoft,
                   },
                   isPopoverOpen && {
                     borderColor: theme.colors.accent,
@@ -194,7 +210,7 @@ export function CadToolDock({
                 {tool.iconName ? (
                   <SekundoIcon
                     name={tool.iconName}
-                    size={18}
+                    size={16}
                     color={
                       tool.isActive || isPopoverOpen ? accent : theme.colors.inkPrimary
                     }
@@ -202,6 +218,20 @@ export function CadToolDock({
                 ) : (
                   <Text style={styles.iconGlyph}>{tool.icon}</Text>
                 )}
+                <Text
+                  style={[
+                    styles.iconShortLabel,
+                    {
+                      color:
+                        tool.isActive || isPopoverOpen
+                          ? accent
+                          : theme.colors.inkSecondary,
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {oneWord}
+                </Text>
                 {tool.isActive ? (
                   <View style={[styles.activeDot, { backgroundColor: accent }]} />
                 ) : null}
@@ -364,8 +394,11 @@ const rawStyles = StyleSheet.create({
     maxWidth: '100%',
   },
   iconBtn: {
-    width: 38,
-    height: 38,
+    minWidth: 56,
+    height: 46,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    gap: 2,
     borderRadius: 9,
     backgroundColor: 'rgba(15, 23, 42, 0.9)',
     borderWidth: 1,
@@ -375,14 +408,21 @@ const rawStyles = StyleSheet.create({
     position: 'relative',
   },
   iconBtnMobile: {
-    width: 35,
-    height: 35,
+    minWidth: 48,
+    height: 42,
+    paddingHorizontal: 5,
   },
   iconBtnDisabled: {
     opacity: 0.55,
   },
   iconGlyph: {
-    fontSize: 17,
+    fontSize: 15,
+    textAlign: 'center',
+  },
+  iconShortLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: -0.1,
     textAlign: 'center',
   },
   activeDot: {

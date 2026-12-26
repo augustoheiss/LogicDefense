@@ -223,4 +223,54 @@ describe('Quadra & Perimeter Streets GIS Engine', () => {
     const merged = computeMergedTerritoryPolygon(mockQuadras);
     expect(merged.length).toBeGreaterThanOrEqual(3);
   });
+
+  it('never promotes territory locality labels into fake streets when meta.line is blank (M2)', () => {
+    const registryWithBlankLine: FlatSkeletonEntry[] = [
+      {
+        key: '01-01-01',
+        type: 'header',
+        label: 'T01.01.01 — Zona Norte - Ponto: Hub Alpha (1°)',
+        value: '',
+        meta: {
+          territory_number: 'T01.01.01',
+          locality: 'Zona Norte - Ponto: Hub Alpha (1°)',
+        },
+      },
+      {
+        key: '01-01-01-01',
+        type: 'territory',
+        label: 'Zona Norte - Ponto: Hub Alpha (1°)',
+        value: '',
+        meta: {
+          territory_number: 'T01.01.01',
+          locality: 'Zona Norte - Ponto: Hub Alpha (1°)',
+          line: '',
+          lat: -23.5501,
+          lng: -46.6331,
+          worked: 0,
+        },
+      },
+      {
+        key: '01-01-01-02',
+        type: 'territory',
+        label: 'Rua Exemplo, 100',
+        value: '',
+        meta: {
+          territory_number: 'T01.01.01',
+          locality: 'Zona Norte - Ponto: Hub Alpha (1°)',
+          line: 'Rua Exemplo, 100',
+          lat: -23.5502,
+          lng: -46.6332,
+          worked: 0,
+        },
+      },
+    ];
+
+    const quadras = extractQuadrasFromRegistry(registryWithBlankLine);
+    expect(quadras).toHaveLength(1);
+    const streetNames = quadras[0].streets.map((s) => s.streetName);
+    expect(streetNames).toContain('Rua Exemplo');
+    expect(streetNames).toContain('Logradouro não informado');
+    expect(streetNames).not.toContain('Zona Norte - Ponto: Hub Alpha (1°)');
+  });
 });

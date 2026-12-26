@@ -211,7 +211,7 @@ export function SekundoAppShell({
           style={[
             styles.rail,
             {
-              width: isCompactRail ? 62 : 228,
+              width: isCompactRail ? 76 : 228,
               backgroundColor: colors.rail,
               borderRightColor: colors.border,
             },
@@ -240,7 +240,10 @@ export function SekundoAppShell({
                 {...(Platform.OS === 'web' ? ({ title: 'Recolher menu lateral' } as any) : {})}
                 style={[styles.railCollapseBtn, { borderColor: colors.border }]}
               >
-                <SekundoIcon name="panelLeft" size={14} color={colors.inkMuted} />
+                <SekundoIcon name="panelLeft" size={13} color={colors.inkMuted} />
+                <Text style={[styles.railCollapseText, { color: colors.inkMuted }]} numberOfLines={1}>
+                  Recolher
+                </Text>
               </Pressable>
             )}
           </View>
@@ -269,7 +272,18 @@ export function SekundoAppShell({
                     size={16}
                     color={active ? colors.accent : colors.inkSecondary}
                   />
-                  {!isCompactRail && (
+                  {isCompactRail ? (
+                    <Text
+                      style={[
+                        styles.railItemCompactText,
+                        { color: active ? colors.accent : colors.inkSecondary },
+                        active && { fontWeight: '700' },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {item.shortLabel}
+                    </Text>
+                  ) : (
                     <Text
                       style={[
                         styles.railItemText,
@@ -296,6 +310,9 @@ export function SekundoAppShell({
                 style={[styles.railItem, styles.railItemCompact]}
               >
                 <SekundoIcon name="panelLeft" size={15} color={colors.inkMuted} />
+                <Text style={[styles.railItemCompactText, { color: colors.inkMuted }]} numberOfLines={1}>
+                  Menu
+                </Text>
               </Pressable>
             )}
             <Pressable
@@ -312,7 +329,11 @@ export function SekundoAppShell({
               style={[styles.railItem, isCompactRail && styles.railItemCompact]}
             >
               <SekundoIcon name="shield" size={15} color={colors.inkMuted} />
-              {!isCompactRail && (
+              {isCompactRail ? (
+                <Text style={[styles.railItemCompactText, { color: colors.inkSecondary }]} numberOfLines={1}>
+                  Equipe
+                </Text>
+              ) : (
                 <Text style={[styles.railFooterText, { color: colors.inkSecondary }]}>Privilégios</Text>
               )}
             </Pressable>
@@ -332,7 +353,17 @@ export function SekundoAppShell({
                 size={15}
                 color={activeRoute === 'csv-import' ? colors.accent : colors.inkMuted}
               />
-              {!isCompactRail && (
+              {isCompactRail ? (
+                <Text
+                  style={[
+                    styles.railItemCompactText,
+                    { color: activeRoute === 'csv-import' ? colors.accent : colors.inkSecondary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  Importar
+                </Text>
+              ) : (
                 <Text
                   style={[
                     styles.railFooterText,
@@ -365,7 +396,22 @@ export function SekundoAppShell({
                     : colors.inkMuted
                 }
               />
-              {!isCompactRail && (
+              {isCompactRail ? (
+                <Text
+                  style={[
+                    styles.railItemCompactText,
+                    {
+                      color:
+                        activeRoute === 'share' || activeRoute === 'p2p-sync'
+                          ? colors.accent
+                          : colors.inkSecondary,
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  Enviar
+                </Text>
+              ) : (
                 <Text
                   style={[
                     styles.railFooterText,
@@ -407,7 +453,8 @@ export function SekundoAppShell({
                 accessibilityLabel="Voltar ao Início"
                 style={[styles.mobileHomeBtn, { borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}
               >
-                <SekundoIcon name="home" size={15} color={colors.inkPrimary} />
+                <SekundoIcon name="home" size={14} color={colors.inkPrimary} />
+                <Text style={[styles.mobileHomeBtnText, { color: colors.inkPrimary }]}>Início</Text>
               </Pressable>
             )}
             <View style={{ minWidth: 0, flexShrink: 1 }}>
@@ -506,9 +553,12 @@ export function SekundoAppShell({
               >
                 <SekundoIcon
                   name={mode === 'light' ? 'sun' : mode === 'dark' ? 'moon' : 'contrast'}
-                  size={15}
+                  size={14}
                   color={colors.inkPrimary}
                 />
+                <Text style={[styles.themePillText, { color: colors.inkPrimary }]} numberOfLines={1}>
+                  {mode === 'light' ? 'Claro' : mode === 'dark' ? 'Escuro' : 'Campo'}
+                </Text>
               </Pressable>
             )}
           </View>
@@ -614,12 +664,18 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   railCollapseBtn: {
-    width: 28,
+    flexDirection: 'row',
+    gap: 4,
+    paddingHorizontal: 7,
     height: 28,
     borderRadius: 6,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  railCollapseText: {
+    fontSize: 10,
+    fontWeight: '600',
   },
   railNavGroup: {
     flex: 1,
@@ -637,8 +693,17 @@ const styles = StyleSheet.create({
     minHeight: 38,
   },
   railItemCompact: {
+    flexDirection: 'column',
     justifyContent: 'center',
-    paddingHorizontal: 0,
+    alignItems: 'center',
+    paddingHorizontal: 4,
+    paddingVertical: 6,
+    gap: 3,
+  },
+  railItemCompactText: {
+    fontSize: 10,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   railItemText: {
     fontSize: 13,
@@ -677,12 +742,18 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   mobileHomeBtn: {
-    width: 34,
+    flexDirection: 'row',
+    gap: 5,
+    paddingHorizontal: 9,
     height: 34,
     borderRadius: 8,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  mobileHomeBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   topTitle: {
     fontSize: 15,
@@ -754,7 +825,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   iconSquareBtn: {
-    width: 34,
+    flexDirection: 'row',
+    gap: 5,
+    paddingHorizontal: 9,
     height: 34,
     borderRadius: 8,
     borderWidth: 1,

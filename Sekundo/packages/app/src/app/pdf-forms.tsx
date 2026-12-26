@@ -106,6 +106,7 @@ export default function PDFFormsConsole() {
     `${PROGRAMACAO_UNIT_NAME} — Folha Unica para Quadro de Avisos`
   );
   const [boardPeriod, setBoardPeriod] = useState<string>('');
+  const [boardPeriodDirty, setBoardPeriodDirty] = useState<boolean>(false);
   const [boardFooter, setBoardFooter] = useState<string>(
     'Quadro Geral — Editavel via Sekundo App & MCP'
   );
@@ -176,15 +177,25 @@ export default function PDFFormsConsole() {
 
   const activeBoardItems = customBoardItems ?? baseBoardItems;
 
+  const computedBoardPeriod = useMemo(() => {
+    const parseSortKey = (d: string): string => {
+      const m = d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+      return d;
+    };
+    const dates = Array.from(
+      new Set(baseBoardItems.map((it) => it.sessionDate || it.date || '').filter(Boolean))
+    ).sort((a, b) => parseSortKey(a).localeCompare(parseSortKey(b)));
+    if (dates.length === 1) return dates[0];
+    if (dates.length > 1) return `${dates[0]} a ${dates[dates.length - 1]}`;
+    return '';
+  }, [baseBoardItems]);
+
   useEffect(() => {
-    if (!boardPeriod && baseBoardItems.length > 0) {
-      const dates = Array.from(
-        new Set(baseBoardItems.map((it) => it.sessionDate || it.date || '').filter(Boolean))
-      );
-      if (dates.length === 1) setBoardPeriod(dates[0]);
-      else if (dates.length > 1) setBoardPeriod(`${dates[0]} a ${dates[dates.length - 1]}`);
+    if (!boardPeriodDirty && computedBoardPeriod) {
+      setBoardPeriod(computedBoardPeriod);
     }
-  }, [baseBoardItems, boardPeriod]);
+  }, [computedBoardPeriod, boardPeriodDirty]);
 
   const extractedAssignments: S89Assignment[] = useMemo(
     () =>
@@ -267,6 +278,7 @@ export default function PDFFormsConsole() {
   const handleSelectSessionScope = (key: string) => {
     setSelectedSessionKey(key);
     setCustomBoardItems(null);
+    setBoardPeriodDirty(false);
     setBoardPeriod('');
   };
 
@@ -608,7 +620,10 @@ export default function PDFFormsConsole() {
             onChangeHeader={(patch) => {
               if (patch.title !== undefined) setBoardTitle(patch.title);
               if (patch.subtitle !== undefined) setBoardSubtitle(patch.subtitle);
-              if (patch.period !== undefined) setBoardPeriod(patch.period);
+              if (patch.period !== undefined) {
+                setBoardPeriodDirty(true);
+                setBoardPeriod(patch.period);
+              }
               if (patch.footer !== undefined) setBoardFooter(patch.footer);
             }}
             onChangeOrientation={setBoardOrientation}
@@ -619,6 +634,7 @@ export default function PDFFormsConsole() {
             onRemoveItem={handleRemoveBoardItem}
             onResetFromSchedule={() => {
               setCustomBoardItems(null);
+              setBoardPeriodDirty(false);
               setStatusMessage('↻ Quadro recarregado a partir da escala ativa.');
             }}
             onGenerateBoardPdf={handleGenerateAssignmentBoard}

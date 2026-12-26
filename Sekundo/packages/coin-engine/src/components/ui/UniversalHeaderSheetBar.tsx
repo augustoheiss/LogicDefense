@@ -75,7 +75,7 @@ export function UniversalHeaderSheetBar() {
                 accessibilityRole="button"
                 accessibilityLabel={db.lastUndoDescription ? `Desfazer: ${db.lastUndoDescription}` : 'Desfazer'}
               >
-                <Text style={[styles.iconActionText, !db.canUndo && styles.iconActionTextDisabled]}>↩</Text>
+                <Text style={[styles.iconActionText, !db.canUndo && styles.iconActionTextDisabled]}>↩ Desfazer</Text>
               </Pressable>
               <Pressable
                 style={({ pressed }) => [
@@ -88,7 +88,7 @@ export function UniversalHeaderSheetBar() {
                 accessibilityRole="button"
                 accessibilityLabel="Refazer"
               >
-                <Text style={[styles.iconActionText, !db.canRedo && styles.iconActionTextDisabled]}>↪</Text>
+                <Text style={[styles.iconActionText, !db.canRedo && styles.iconActionTextDisabled]}>↪ Refazer</Text>
               </Pressable>
             </View>
           )}
@@ -109,9 +109,9 @@ export function UniversalHeaderSheetBar() {
                 <Text style={styles.actionPillTimeText}>
                   {db.cutoffDate.slice(8, 10)}/{db.cutoffDate.slice(5, 7)}
                 </Text>
-              ) : isDesktop ? (
+              ) : (
                 <Text style={styles.actionPillText}>Data</Text>
-              ) : null}
+              )}
             </Pressable>
           )}
 
@@ -127,11 +127,9 @@ export function UniversalHeaderSheetBar() {
             accessibilityLabel={db.isPrivacyMode ? 'Desativar Modo Rua (Mostrar valores)' : 'Ativar Modo Rua (Ocultar valores)'}
           >
             <Text style={styles.actionPillEmoji}>{db.isPrivacyMode ? '🙈' : '👁️'}</Text>
-            {isDesktop && (
-              <Text style={[styles.actionPillText, db.isPrivacyMode && styles.actionPillPrivacyText]}>
-                {db.isPrivacyMode ? 'Modo Rua ON' : 'Modo Rua'}
-              </Text>
-            )}
+            <Text style={[styles.actionPillText, db.isPrivacyMode && styles.actionPillPrivacyText]}>
+              {db.isPrivacyMode ? 'Oculto' : 'Privado'}
+            </Text>
           </Pressable>
         </View>
       </View>

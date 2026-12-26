@@ -1813,6 +1813,7 @@ export default function ScheduleHubConsole() {
                           size="sm"
                           variant="ghost"
                           icon="close"
+                          label="Fechar"
                           accessibilityLabel="Encerrar Ensaio"
                           onPress={() => {
                             setRehearsalRunning(false);
@@ -2011,27 +2012,27 @@ export default function ScheduleHubConsole() {
                     </View>
 
                     <View style={styles.inspectorActionsGrid}>
-                      <Pressable
+                      <SekundoButton
+                        size="sm"
+                        variant="success"
+                        icon="message"
+                        label="WhatsApp"
+                        accessibilityLabel="Enviar Cartão WhatsApp"
                         onPress={() => {
                           setWaTargetTerritoryIdx(selectedTerritoryIdx);
                           setWaMode('territory_assignment');
                           setShowWhatsAppModal(true);
                         }}
-                        style={[styles.inspectorActionBtn, styles.cadBtnEmerald]}
-                        accessibilityLabel="Enviar Cartão WhatsApp"
-                        {...({ title: 'Enviar Cartão WhatsApp' } as any)}
-                      >
-                        <Text style={styles.inspectorActionBtnText}>📲</Text>
-                      </Pressable>
+                      />
 
-                      <Pressable
-                        onPress={handleDownloadS13PDF}
-                        style={[styles.inspectorActionBtn, styles.cadBtnRose]}
+                      <SekundoButton
+                        size="sm"
+                        variant="primary"
+                        icon="printer"
+                        label="PDF"
                         accessibilityLabel="Folha PDF 4 Colunas"
-                        {...({ title: 'Folha PDF 4 Colunas' } as any)}
-                      >
-                        <Text style={styles.inspectorActionBtnText}>🖨️</Text>
-                      </Pressable>
+                        onPress={handleDownloadS13PDF}
+                      />
                     </View>
                   </View>
                 );
@@ -2084,7 +2085,7 @@ export default function ScheduleHubConsole() {
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>📲 Exportador WhatsApp (5 Modos)</Text>
               <Pressable onPress={() => setShowWhatsAppModal(false)}>
-                <Text style={{ color: '#94A3B8', fontSize: 16, fontWeight: '800' }}>✕</Text>
+                <Text style={{ color: '#94A3B8', fontSize: 13, fontWeight: '800' }}>✕ Fechar</Text>
               </Pressable>
             </View>
 
@@ -2151,7 +2152,7 @@ export default function ScheduleHubConsole() {
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>🎯 Filtrar Meu Compromisso</Text>
               <Pressable onPress={() => setShowParticipantPicker(false)}>
-                <Text style={{ color: '#94A3B8', fontSize: 16, fontWeight: '800' }}>✕</Text>
+                <Text style={{ color: '#94A3B8', fontSize: 13, fontWeight: '800' }}>✕ Fechar</Text>
               </Pressable>
             </View>
             <TextInput
@@ -2216,7 +2217,7 @@ export default function ScheduleHubConsole() {
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>📥 Colar CSV ou Texto de Programação</Text>
               <Pressable onPress={() => setShowImportModal(false)}>
-                <Text style={{ color: '#94A3B8', fontSize: 16, fontWeight: '800' }}>✕</Text>
+                <Text style={{ color: '#94A3B8', fontSize: 13, fontWeight: '800' }}>✕ Fechar</Text>
               </Pressable>
             </View>
             <TextInput

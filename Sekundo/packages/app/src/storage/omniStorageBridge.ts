@@ -39,6 +39,7 @@ import {
   getActiveEngines,
   eventContainer,
   mergeTerritoryPartitionIntoRawRegistry,
+  compactTerritoryRegistryForStorage,
   buildTerritoryModelCsvText,
   IMPORT_STAGE_LABELS_PT,
   throwIfImportAborted,
@@ -210,12 +211,12 @@ export async function loadSavedTerritoryRegistry(): Promise<FlatSkeletonEntry[] 
     if (raw) {
       const parsed = JSON.parse(raw) as FlatSkeletonEntry[];
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
+        return compactTerritoryRegistryForStorage(parsed);
       }
     }
     const idbMirror = await readTerritoryIndexedDbMirror(TERRITORY_HUB_REGISTRY_STORAGE_KEY);
     if (idbMirror && idbMirror.length > 0) {
-      return idbMirror;
+      return compactTerritoryRegistryForStorage(idbMirror);
     }
   } catch {
     // ignore
@@ -227,10 +228,11 @@ export async function loadSavedTerritoryRegistry(): Promise<FlatSkeletonEntry[] 
  * Saves the Territory Registry to BOTH localStorage/AsyncStorage and IndexedDB.
  */
 export async function saveTerritoryRegistry(registry: FlatSkeletonEntry[]): Promise<void> {
-  const serialized = JSON.stringify(registry);
+  const compacted = compactTerritoryRegistryForStorage(registry);
+  const serialized = JSON.stringify(compacted);
   writeWebLocalStorage(TERRITORY_HUB_REGISTRY_STORAGE_KEY, serialized);
   await localStore.storage.setItem(TERRITORY_HUB_REGISTRY_STORAGE_KEY, serialized);
-  await writeTerritoryIndexedDbMirror(TERRITORY_HUB_REGISTRY_STORAGE_KEY, registry);
+  await writeTerritoryIndexedDbMirror(TERRITORY_HUB_REGISTRY_STORAGE_KEY, compacted);
 }
 
 /**

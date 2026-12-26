@@ -63,6 +63,7 @@ import {
 import { QuickShareSheet } from '../components/share/QuickShareSheet';
 import { MultiEngineSwitcherBar } from '../components/ui/MultiEngineSwitcherBar';
 import { TerritoryMultiFormatButtons } from '../components/territory/TerritoryMultiFormatButtons';
+import { TerritoryPreflightDrawer } from '../components/territory/TerritoryPreflightDrawer';
 import {
   loadSavedTerritoryRegistry,
   saveTerritoryRegistry,
@@ -108,6 +109,7 @@ export default function TerritoryChecklistScreen() {
   const styles = useThemedStyles(rawStyles);
   const { theme } = useSekundoTheme();
   const c = theme.colors;
+  const [preflightDrawerOpen, setPreflightDrawerOpen] = useState(false);
   const { id, territory } = useLocalSearchParams();
   const rawEventId = typeof id === 'string' ? id : '';
   const focusTerritory = typeof territory === 'string' ? territory : '';
@@ -885,6 +887,14 @@ export default function TerritoryChecklistScreen() {
                 onPress: () => openTerritoryManager('share_export'),
               },
             ]}
+          />
+          <SekundoButton
+            testID="checklist-preflight-btn"
+            size="sm"
+            variant="secondary"
+            icon="shield"
+            label="Auditar"
+            onPress={() => setPreflightDrawerOpen(true)}
           />
           <SekundoButton
             size="sm"
@@ -2068,6 +2078,15 @@ export default function TerritoryChecklistScreen() {
           </View>
         </View>
       </Modal>
+
+      <TerritoryPreflightDrawer
+        visible={preflightDrawerOpen}
+        onClose={() => setPreflightDrawerOpen(false)}
+        nodes={flatRegistry}
+        onSelectTerritory={(tNum) => {
+          setSearchQuery(tNum);
+        }}
+      />
 
       <QuickShareSheet
         visible={quickShareOpen}

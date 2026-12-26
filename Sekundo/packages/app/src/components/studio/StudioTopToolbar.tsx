@@ -170,6 +170,7 @@ export function StudioTopToolbar({
             size="sm"
             variant="ghost"
             icon="undo"
+            label="Desfazer"
             disabled={!canUndo}
             onPress={onUndo}
             accessibilityLabel="Desfazer"
@@ -179,6 +180,7 @@ export function StudioTopToolbar({
             size="sm"
             variant="ghost"
             icon="redo"
+            label="Refazer"
             disabled={!canRedo}
             onPress={onRedo}
             accessibilityLabel="Refazer"

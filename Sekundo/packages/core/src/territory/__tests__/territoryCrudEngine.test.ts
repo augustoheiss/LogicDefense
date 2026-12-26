@@ -9,6 +9,8 @@ import {
   transferAddressesBetweenTerritories,
   mergeTerritoryPartitionIntoRawRegistry,
   buildTerritoryModelCsvText,
+  sanitizeAddressLine2ForLgpd,
+  sanitizeTerritoryNodeForPrivacy,
   formatShareAddressLocationText,
   formatShareTerritoryOrQuadraLocationsText,
 } from '../territoryCrudEngine';
@@ -305,5 +307,28 @@ describe('territoryCrudEngine', () => {
       'T02.01.01',
       'T03.01.01',
     ]);
+  });
+
+  it('sanitizes observational line2 remarks under LGPD while preserving structural complements (M2)', () => {
+    expect(sanitizeAddressLine2ForLgpd('Apto 42 Bloco B')).toBe('Apto 42 Bloco B');
+    expect(sanitizeAddressLine2ForLgpd('Casa 2 Fundos')).toBe('Casa 2 Fundos');
+    expect(sanitizeAddressLine2ForLgpd('Jardim Central')).toBe('Jardim Central');
+    expect(sanitizeAddressLine2ForLgpd('Morador se mudou em março - investigar')).toBe('');
+    expect(sanitizeAddressLine2ForLgpd('Falar com vizinho 99888-7766')).toBe('');
+    expect(sanitizeAddressLine2ForLgpd('Recusou visita / DNC')).toBe('');
+
+    const sanitized = sanitizeTerritoryNodeForPrivacy({
+      key: '01-01-01-01',
+      type: 'territory',
+      label: 'Rua Exemplo, 100',
+      value: 'Participante 01',
+      meta: {
+        line: 'Rua Exemplo, 100',
+        line2: 'Se mudou - verificar com portaria',
+        notes: 'Observação sensível',
+      },
+    });
+    expect(sanitized.meta?.notes).toBeUndefined();
+    expect(sanitized.meta?.line2).toBeUndefined();
   });
 });

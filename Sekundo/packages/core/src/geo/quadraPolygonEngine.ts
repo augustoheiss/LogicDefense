@@ -309,8 +309,21 @@ export function extractQuadrasFromRegistry(flatRegistry: FlatSkeletonEntry[]): Q
       ((Array.isArray(meta.boundaryPolygon) && meta.boundaryPolygon.length >= 3) ||
         meta.is_quadra === true);
     if (parentKeys.has(entry.key) || isPolygonContainerOnly) return; // Skip intermediate or polygon-only containers
-    const rawLine = meta.line || entry.label || '';
-    const { street, number } = parseAddressLine(rawLine);
+    const explicitLine = String(meta.line || '').trim();
+    const fallbackLabel = String(entry.label || '').trim();
+    const localityStr = String(meta.locality || '').trim();
+    const tNumHint = resolveTerritoryNumber(entry);
+    const labelLooksLikeSectorHeader =
+      !fallbackLabel ||
+      (localityStr !== '' && fallbackLabel.toLowerCase() === localityStr.toLowerCase()) ||
+      (tNumHint !== '' && fallbackLabel.toUpperCase().startsWith(tNumHint.toUpperCase())) ||
+      /\bponto\s*:/i.test(fallbackLabel) ||
+      /^setor\s+/i.test(fallbackLabel);
+    const { street, number } = explicitLine
+      ? parseAddressLine(explicitLine)
+      : labelLooksLikeSectorHeader
+        ? { street: 'Logradouro não informado', number: String(meta.number || '').trim() || 'S/N' }
+        : parseAddressLine(fallbackLabel);
 
     const coords = parseLatLng(meta);
     const lat = coords?.lat;

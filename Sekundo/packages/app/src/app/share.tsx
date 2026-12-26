@@ -44,6 +44,7 @@ import {
   recordPersistedActivityEvent,
 } from '../storage/activityLogStore';
 import { PrivilegeMatrixModal } from '../components/PrivilegeMatrixModal';
+import { GoogleDrivePrivateSharePanel } from '../components/share/GoogleDrivePrivateSharePanel';
 import { API } from '../config/api';
 import * as Clipboard from 'expo-clipboard';
 import { useThemedStyles } from '../theme/useThemedStyles';
@@ -53,6 +54,7 @@ import {
   SekundoButton,
   SekundoCard,
   SekundoSectionHeader,
+  SekundoSegmentedTabs,
   SekundoStatStrip,
 } from '../components/ui/kit';
 
@@ -114,6 +116,7 @@ export default function ShareEvent() {
     });
   }, [flatRegistry, savedScheduleRegistry, savedTerritoryRegistry]);
 
+  const [shareChannel, setShareChannel] = useState<'google_drive' | 'e2ee_room'>('google_drive');
   const [passphrase, setPassphrase] = useState('');
   const [generating, setGenerating] = useState(false);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
@@ -309,106 +312,138 @@ export default function ShareEvent() {
   return (
     <SekundoAppShell
       activeRoute="share"
-      title="Compartilhamento Seguro E2EE"
-      subtitle={`Evento: ${event.config.name} · AES-256-GCM Zero-Knowledge`}
+      title="Compartilhar Espaços Privados"
+      subtitle="Google Drive / Planilhas privado por e-mail ou link criptografado E2EE"
       eventId={effectiveEventId}
       headerRight={
         <SekundoButton
           size="sm"
           variant="secondary"
           icon="shield"
-          label="Privilégios & PINs"
+          label="Privilégios"
           onPress={() => setShowPrivilegeModal(true)}
         />
       }
     >
       <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
-        <View style={{ width: '100%', maxWidth: 820, alignSelf: 'center', gap: 16 }}>
-          <SekundoStatStrip
-            items={[
-              { label: 'Selo Admin (Editar/Exportar)', value: governanceStats.adminCount, icon: 'shield', tone: 'amber' },
-              {
-                label: 'Somente Consulta',
-                value: Math.max(0, governanceStats.authorizedViewers - governanceStats.adminCount),
-                icon: 'eye',
-                tone: 'accent',
-              },
-              { label: 'Sem Privilégio (Bloqueados)', value: governanceStats.blockedCount, icon: 'lock', tone: 'danger' },
+        <View style={{ width: '100%', maxWidth: 880, alignSelf: 'center', gap: 16 }}>
+          <SekundoSegmentedTabs
+            value={shareChannel}
+            onChange={(v) => setShareChannel(v as 'google_drive' | 'e2ee_room')}
+            options={[
+              { id: 'google_drive', label: 'Google Drive (Privado)' },
+              { id: 'e2ee_room', label: 'Link E2EE (Sala)' },
             ]}
           />
 
-          <SekundoCard style={{ gap: 10 }}>
-            <SekundoSectionHeader
-              title="Política Zero-Knowledge + Lista de Privilégios"
-              meta="A senha nunca trafega na URL; pessoas não cadastradas são bloqueadas localmente"
+          {shareChannel === 'google_drive' ? (
+            <GoogleDrivePrivateSharePanel
+              scheduleRegistry={
+                savedScheduleRegistry && savedScheduleRegistry.length > 0
+                  ? savedScheduleRegistry
+                  : buildProgramacaoReuniaoRegistry(undefined, privilegeRoster)
+              }
+              territoryRegistry={
+                savedTerritoryRegistry && savedTerritoryRegistry.length > 0
+                  ? savedTerritoryRegistry
+                  : buildTerritoriosS13HistoricalRegistry()
+              }
+              participants={privilegeRoster}
+              onWorkspaceHydratedFromDrive={(payload) => {
+                if (payload.scheduleRegistry) setSavedScheduleRegistry(payload.scheduleRegistry);
+                if (payload.territoryRegistry) setSavedTerritoryRegistry(payload.territoryRegistry);
+                if (payload.participants) setPrivilegeRoster(payload.participants);
+              }}
             />
-            <Text style={{ color: c.inkSecondary, fontSize: 13, lineHeight: 19 }}>
-              Ao abrir o link, cada pessoa confirma no primeiro acesso seu Nome Completo, Grupo e PIN. Somente quem possuir o Selo Admin pode editar e exportar planilhas.
-            </Text>
-            {governanceStats.adminNames.length > 0 ? (
-              <Text style={{ color: c.accent, fontSize: 12, fontWeight: '600' }}>
-                Admins ativos: {governanceStats.adminNames.join(' · ')}
-              </Text>
-            ) : null}
-          </SekundoCard>
+          ) : (
+            <>
+              <SekundoStatStrip
+                items={[
+                  { label: 'Selo Admin (Editar/Exportar)', value: governanceStats.adminCount, icon: 'shield', tone: 'amber' },
+                  {
+                    label: 'Somente Consulta',
+                    value: Math.max(0, governanceStats.authorizedViewers - governanceStats.adminCount),
+                    icon: 'eye',
+                    tone: 'accent',
+                  },
+                  { label: 'Sem Privilégio (Bloqueados)', value: governanceStats.blockedCount, icon: 'lock', tone: 'danger' },
+                ]}
+              />
 
-          <SekundoCard style={{ gap: 14 }}>
-            {!shareUrl ? (
-              <View style={{ gap: 12 }}>
+              <SekundoCard style={{ gap: 10 }}>
                 <SekundoSectionHeader
-                  title="Senha de criptografia E2EE da sala"
-                  meta="Deriva a chave AES-256-GCM local para o link e sincronização simultânea"
+                  title="Política Zero-Knowledge + Lista de Privilégios"
+                  meta="A senha nunca trafega na URL; pessoas não cadastradas são bloqueadas localmente"
                 />
-                <TextInput
-                  style={[
-                    styles.input,
-                    { backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
-                  ]}
-                  secureTextEntry
-                  value={passphrase}
-                  onChangeText={setPassphrase}
-                  placeholder="ex: sekundo-sala-segura-2026"
-                  placeholderTextColor={c.inkMuted}
-                />
-                <SekundoButton
-                  size="md"
-                  variant="primary"
-                  icon="lock"
-                  label={generating ? 'Criptografando...' : 'Criptografar & Gerar Link Simultâneo'}
-                  disabled={!passphrase.trim() || generating}
-                  onPress={handleGenerateLink}
-                />
-              </View>
-            ) : (
-              <View style={{ gap: 12 }}>
-                <SekundoSectionHeader
-                  title="Link compartilhável pronto"
-                  meta={roomId ? `Sala simultânea: ${roomId}` : 'Link E2EE gerado'}
-                />
-                <View style={styles.urlDisplay}>
-                  <Text style={styles.urlText} numberOfLines={3}>
-                    {shareUrl}
+                <Text style={{ color: c.inkSecondary, fontSize: 13, lineHeight: 19 }}>
+                  Ao abrir o link, cada pessoa confirma no primeiro acesso seu Nome Completo, Grupo e PIN. Somente quem possuir o Selo Admin pode editar e exportar planilhas.
+                </Text>
+                {governanceStats.adminNames.length > 0 ? (
+                  <Text style={{ color: c.accent, fontSize: 12, fontWeight: '600' }}>
+                    Admins ativos: {governanceStats.adminNames.join(' · ')}
                   </Text>
-                </View>
-                <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
-                  <SekundoButton
-                    size="md"
-                    variant="primary"
-                    icon={copied ? 'check' : 'copy'}
-                    label={copied ? 'Link Copiado' : 'Copiar Link'}
-                    onPress={handleCopy}
-                  />
-                  <SekundoButton
-                    size="md"
-                    variant="secondary"
-                    icon="key"
-                    label="Gerar com Nova Senha"
-                    onPress={() => setShareUrl(null)}
-                  />
-                </View>
-              </View>
-            )}
-          </SekundoCard>
+                ) : null}
+              </SekundoCard>
+
+              <SekundoCard style={{ gap: 14 }}>
+                {!shareUrl ? (
+                  <View style={{ gap: 12 }}>
+                    <SekundoSectionHeader
+                      title="Senha de criptografia E2EE da sala"
+                      meta="Deriva a chave AES-256-GCM local para o link e sincronização simultânea"
+                    />
+                    <TextInput
+                      style={[
+                        styles.input,
+                        { backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+                      ]}
+                      secureTextEntry
+                      value={passphrase}
+                      onChangeText={setPassphrase}
+                      placeholder="ex: sekundo-sala-segura-2026"
+                      placeholderTextColor={c.inkMuted}
+                    />
+                    <SekundoButton
+                      size="md"
+                      variant="primary"
+                      icon="lock"
+                      label={generating ? 'Criptografando...' : 'Gerar Link'}
+                      disabled={!passphrase.trim() || generating}
+                      onPress={handleGenerateLink}
+                    />
+                  </View>
+                ) : (
+                  <View style={{ gap: 12 }}>
+                    <SekundoSectionHeader
+                      title="Link compartilhável pronto"
+                      meta={roomId ? `Sala simultânea: ${roomId}` : 'Link E2EE gerado'}
+                    />
+                    <View style={styles.urlDisplay}>
+                      <Text style={styles.urlText} numberOfLines={3}>
+                        {shareUrl}
+                      </Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
+                      <SekundoButton
+                        size="md"
+                        variant="primary"
+                        icon={copied ? 'check' : 'copy'}
+                        label={copied ? 'Copiado' : 'Copiar'}
+                        onPress={handleCopy}
+                      />
+                      <SekundoButton
+                        size="md"
+                        variant="secondary"
+                        icon="key"
+                        label="Nova Senha"
+                        onPress={() => setShareUrl(null)}
+                      />
+                    </View>
+                  </View>
+                )}
+              </SekundoCard>
+            </>
+          )}
         </View>
       </ScrollView>
 

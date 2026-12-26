@@ -1,0 +1,1012 @@
+/**
+ * GoogleDrivePrivateSharePanel — Sekundo Private Google Drive & Sheets Sharing UI (Phase D3)
+ *
+ * Familiar Google-Drive-style sharing with strict security invariants:
+ * - Compartmentalized Spaces (Personal Finances physically locked & unshareable;
+ *   Unit Operations never leaks Admin Privilege Matrix or finances).
+ * - Strictly PRIVATE by email (`type: 'user'`, `reader` / `writer`):
+ *   ZERO public (`anyone`) link option — prevents Google indexing or unauthorized access.
+ * - Full bidirectional sync Sekundo <-> Google Sheets (Admins can edit in either app!).
+ * - Every button has a clear label and adapts to all 3 global themes (Claro / Escuro / Campo).
+ */
+
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, TextInput, Pressable, Linking, StyleSheet } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
+import {
+  SHAREABLE_WORKSPACE_SPACES,
+  SEKUNDO_WORKSPACE_SPACES,
+  encodeWorkspaceSpaceToSheets,
+  type SekundoSpaceId,
+  type SekundoSpaceModule,
+  type PrivateDriveRole,
+  type FlatSkeletonEntry,
+  type ParticipantProfile,
+} from '@sekundo/core';
+import {
+  getConfiguredGoogleClientId,
+  saveLocalGoogleClientId,
+  getActiveGoogleDriveSession,
+  signInWithGoogleDrive,
+  signOutGoogleDriveSession,
+  type GoogleDriveSession,
+} from '../../sync/googleDriveAuth';
+import {
+  loadAllDriveSpaceBindings,
+  saveDriveSpaceBinding,
+  clearDriveSpaceBinding,
+  createPrivateSpaceSpreadsheet,
+  listPrivateDrivePermissions,
+  grantPrivateUserPermission,
+  updatePrivateUserPermission,
+  revokeDrivePermission,
+  pullSpaceFromDrive,
+  pushSpaceToDriveWithMerge,
+  extractDriveFileIdFromInput,
+  buildSekundoPrivateDriveAppUrl,
+  type DriveSpaceBinding,
+  type DrivePermissionEntry,
+} from '../../sync/googleDriveSheetsAdapter';
+import {
+  saveScheduleRegistry,
+  saveTerritoryRegistry,
+  savePrivilegeParticipants,
+} from '../../storage/omniStorageBridge';
+import { useSekundoTheme } from '../../theme/ThemeContext';
+import {
+  SekundoButton,
+  SekundoCard,
+  SekundoSectionHeader,
+  SekundoBadge,
+  SekundoSegmentedTabs,
+} from '../ui/kit';
+
+export interface GoogleDrivePrivateSharePanelProps {
+  scheduleRegistry: FlatSkeletonEntry[];
+  territoryRegistry: FlatSkeletonEntry[];
+  participants: ParticipantProfile[];
+  onWorkspaceHydratedFromDrive?: (payload: {
+    scheduleRegistry?: FlatSkeletonEntry[];
+    territoryRegistry?: FlatSkeletonEntry[];
+    participants?: ParticipantProfile[];
+  }) => void;
+}
+
+const MODULE_LABELS: Record<SekundoSpaceModule, string> = {
+  schedules: 'Programação & Escalas',
+  territories: 'Territórios & Mapa (LGPD)',
+  territory_cycles: 'Histórico de Ciclos',
+  privilege_matrix: 'Matriz de Privilégios (Só Admins)',
+  unit_finance: 'Financeiro da Unidade (Separado)',
+  personal_finance: 'Finanças Pessoais (Bloqueado)',
+};
+
+export function GoogleDrivePrivateSharePanel({
+  scheduleRegistry,
+  territoryRegistry,
+  participants,
+  onWorkspaceHydratedFromDrive,
+}: GoogleDrivePrivateSharePanelProps) {
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
+
+  const [selectedSpace, setSelectedSpace] = useState<SekundoSpaceId>('unit_operations');
+  const [selectedModules, setSelectedModules] = useState<SekundoSpaceModule[]>([
+    ...SEKUNDO_WORKSPACE_SPACES.unit_operations.defaultModules,
+  ]);
+  const [customTitle, setCustomTitle] = useState<string>('');
+  const [connectUrlInput, setConnectUrlInput] = useState<string>('');
+
+  // OAuth & Client ID setup
+  const [clientId, setClientId] = useState<string>(() => getConfiguredGoogleClientId());
+  const [clientIdDraft, setClientIdDraft] = useState<string>(() => getConfiguredGoogleClientId());
+  const [showSetupGuide, setShowSetupGuide] = useState<boolean>(() => !getConfiguredGoogleClientId());
+  const [session, setSession] = useState<GoogleDriveSession | null>(() => getActiveGoogleDriveSession());
+
+  // Drive space bindings & permissions
+  const [bindings, setBindings] = useState<Partial<Record<SekundoSpaceId, DriveSpaceBinding>>>(() =>
+    loadAllDriveSpaceBindings()
+  );
+  const [permissions, setPermissions] = useState<DrivePermissionEntry[]>([]);
+  const [publicLeakIds, setPublicLeakIds] = useState<string[]>([]);
+  const [inviteEmail, setInviteEmail] = useState<string>('');
+  const [inviteRole, setInviteRole] = useState<PrivateDriveRole>('reader');
+
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ tone: 'emerald' | 'amber' | 'danger'; text: string } | null>(
+    null
+  );
+  const [copiedLink, setCopiedLink] = useState<boolean>(false);
+
+  const spaceDef = SEKUNDO_WORKSPACE_SPACES[selectedSpace];
+  const activeBinding = bindings[selectedSpace] || null;
+
+  useEffect(() => {
+    const def = SEKUNDO_WORKSPACE_SPACES[selectedSpace];
+    const existing = bindings[selectedSpace];
+    setSelectedModules(existing?.modules?.length ? [...existing.modules] : [...def.defaultModules]);
+    setCustomTitle(existing?.title || `${def.defaultSpreadsheetPrefix}_${new Date().toISOString().slice(0, 10)}`);
+  }, [selectedSpace, bindings]);
+
+  const refreshPermissions = useCallback(
+    async (tok: string, fileId: string) => {
+      try {
+        const res = await listPrivateDrivePermissions(tok, fileId);
+        setPermissions(res.permissions);
+        setPublicLeakIds(res.accidentalPublicPermissionIds);
+      } catch {
+        setPermissions([]);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (session?.accessToken && activeBinding?.fileId) {
+      refreshPermissions(session.accessToken, activeBinding.fileId);
+    } else {
+      setPermissions([]);
+      setPublicLeakIds([]);
+    }
+  }, [session?.accessToken, activeBinding?.fileId, refreshPermissions]);
+
+  const handleSaveClientId = () => {
+    const clean = clientIdDraft.trim();
+    saveLocalGoogleClientId(clean);
+    setClientId(clean);
+    setShowSetupGuide(false);
+    setFeedback({
+      tone: clean ? 'emerald' : 'amber',
+      text: clean
+        ? 'Google Client ID salvo localmente. Clique em "Entrar" para conectar sua conta Google.'
+        : 'Client ID removido do navegador.',
+    });
+  };
+
+  const handleSignIn = async (forceSelectAccount = false) => {
+    try {
+      setBusyLabel('Conectando Google...');
+      setFeedback(null);
+      const nextSession = await signInWithGoogleDrive({
+        clientIdOverride: clientId,
+        forceSelectAccount,
+      });
+      setSession(nextSession);
+      setFeedback({
+        tone: 'emerald',
+        text: `Conectado como ${nextSession.email} (escopo mínimo drive.file — 100% privado).`,
+      });
+    } catch (err: any) {
+      setFeedback({ tone: 'danger', text: err?.message || 'Falha ao autenticar no Google.' });
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
+  const handleSignOut = () => {
+    signOutGoogleDriveSession();
+    setSession(null);
+    setPermissions([]);
+    setFeedback({ tone: 'amber', text: 'Sessão Google desconectada (token removido da RAM).' });
+  };
+
+  const toggleModule = (mod: SekundoSpaceModule) => {
+    setSelectedModules((prev) => {
+      if (prev.includes(mod)) {
+        if (prev.length === 1) return prev; // keep at least 1 module selected
+        return prev.filter((m) => m !== mod);
+      }
+      return [...prev, mod];
+    });
+  };
+
+  const handleCreateSpreadsheet = async () => {
+    if (!session) {
+      setFeedback({ tone: 'amber', text: 'Faça login com sua conta Google primeiro.' });
+      return;
+    }
+    try {
+      setBusyLabel('Criando planilha privada...');
+      setFeedback(null);
+      const encoded = encodeWorkspaceSpaceToSheets({
+        spaceId: selectedSpace,
+        modules: selectedModules,
+        spreadsheetTitle: customTitle.trim() || undefined,
+        privacySafeMode: true,
+        updatedByEmail: session.email,
+        scheduleRegistry,
+        territoryRegistry,
+        participants,
+      });
+      const binding = await createPrivateSpaceSpreadsheet(session.accessToken, encoded, {
+        scheduleRegistry,
+        territoryRegistry,
+        participants,
+        userEmail: session.email,
+      });
+      setBindings(loadAllDriveSpaceBindings());
+      await refreshPermissions(session.accessToken, binding.fileId);
+      setFeedback({
+        tone: 'emerald',
+        text: `Planilha privada "${binding.title}" criada no seu Google Drive (restrita ao seu e-mail até você autorizar outras pessoas).`,
+      });
+    } catch (err: any) {
+      setFeedback({ tone: 'danger', text: err?.message || 'Erro ao criar planilha no Google Drive.' });
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
+  const handleConnectExistingSheet = async () => {
+    if (!session) {
+      setFeedback({ tone: 'amber', text: 'Faça login com sua conta Google primeiro.' });
+      return;
+    }
+    const parsedId = extractDriveFileIdFromInput(connectUrlInput);
+    if (!parsedId) {
+      setFeedback({ tone: 'danger', text: 'Cole uma URL válida do Google Planilhas ou o ID do arquivo.' });
+      return;
+    }
+    try {
+      setBusyLabel('Conectando planilha...');
+      setFeedback(null);
+      const pulled = await pullSpaceFromDrive(session.accessToken, parsedId);
+      const binding: DriveSpaceBinding = {
+        spaceId: selectedSpace,
+        fileId: pulled.meta.fileId,
+        title: pulled.meta.name,
+        webViewLink: pulled.meta.webViewLink,
+        modules: pulled.decoded.modules.length > 0 ? pulled.decoded.modules : selectedModules,
+        lastRevisionId: pulled.meta.headRevisionId,
+        lastSyncedAtIso: new Date().toISOString(),
+        lastSyncedByEmail: session.email,
+      };
+      saveDriveSpaceBinding(binding);
+      setBindings(loadAllDriveSpaceBindings());
+      setConnectUrlInput('');
+      await refreshPermissions(session.accessToken, binding.fileId);
+      setFeedback({
+        tone: 'emerald',
+        text: `Conectado à planilha "${binding.title}" (${pulled.effectiveRole === 'admin' ? 'Admin/Editor' : 'Somente Leitura'}).`,
+      });
+    } catch (err: any) {
+      setFeedback({ tone: 'danger', text: err?.message || 'Não foi possível conectar esta planilha.' });
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
+  const handlePushSync = async () => {
+    if (!session || !activeBinding) return;
+    try {
+      setBusyLabel('Sincronizando (merge 3-vias)...');
+      setFeedback(null);
+      const res = await pushSpaceToDriveWithMerge(
+        session.accessToken,
+        { ...activeBinding, modules: selectedModules, title: customTitle.trim() || activeBinding.title },
+        {
+          scheduleRegistry,
+          territoryRegistry,
+          participants,
+          userEmail: session.email,
+          privacySafeMode: true,
+        }
+      );
+      setBindings(loadAllDriveSpaceBindings());
+      if (res.mergedWithRemoteChanges) {
+        if (selectedModules.includes('schedules') && res.finalSchedules.length > 0) {
+          await saveScheduleRegistry(res.finalSchedules);
+        }
+        if (selectedModules.includes('territories') && res.finalTerritories.length > 0) {
+          await saveTerritoryRegistry(res.finalTerritories);
+        }
+        if (selectedModules.includes('privilege_matrix') && res.finalParticipants.length > 0) {
+          await savePrivilegeParticipants(res.finalParticipants);
+        }
+        onWorkspaceHydratedFromDrive?.({
+          scheduleRegistry: selectedModules.includes('schedules') ? res.finalSchedules : undefined,
+          territoryRegistry: selectedModules.includes('territories') ? res.finalTerritories : undefined,
+          participants: selectedModules.includes('privilege_matrix') ? res.finalParticipants : undefined,
+        });
+      }
+      setFeedback({
+        tone: 'emerald',
+        text: res.mergedWithRemoteChanges
+          ? `Sincronizado com merge seguro! Alterações feitas no Google Planilhas foram mescladas (${res.conflicts.length} conflito(s) resolvido(s)).`
+          : 'Planilha Google atualizada com sucesso (100% privada).',
+      });
+    } catch (err: any) {
+      setFeedback({ tone: 'danger', text: err?.message || 'Erro ao sincronizar com Google Planilhas.' });
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
+  const handlePullFromSheets = async () => {
+    if (!session || !activeBinding) return;
+    try {
+      setBusyLabel('Puxando do Google Planilhas...');
+      setFeedback(null);
+      const pulled = await pullSpaceFromDrive(session.accessToken, activeBinding.fileId);
+      if (pulled.decoded.scheduleRegistry.length > 0) {
+        await saveScheduleRegistry(pulled.decoded.scheduleRegistry);
+      }
+      if (pulled.decoded.territoryRegistry.length > 0) {
+        await saveTerritoryRegistry(pulled.decoded.territoryRegistry);
+      }
+      if (pulled.decoded.participants.length > 0) {
+        await savePrivilegeParticipants(pulled.decoded.participants);
+      }
+      saveDriveSpaceBinding({
+        ...activeBinding,
+        title: pulled.meta.name,
+        lastRevisionId: pulled.meta.headRevisionId,
+        lastSyncedAtIso: new Date().toISOString(),
+        lastSyncedByEmail: session.email,
+      });
+      setBindings(loadAllDriveSpaceBindings());
+      onWorkspaceHydratedFromDrive?.({
+        scheduleRegistry:
+          pulled.decoded.scheduleRegistry.length > 0 ? pulled.decoded.scheduleRegistry : undefined,
+        territoryRegistry:
+          pulled.decoded.territoryRegistry.length > 0 ? pulled.decoded.territoryRegistry : undefined,
+        participants: pulled.decoded.participants.length > 0 ? pulled.decoded.participants : undefined,
+      });
+      setFeedback({
+        tone: 'emerald',
+        text: `Dados atualizados a partir do Google Planilhas (${pulled.decoded.scheduleRegistry.length} nós de agenda, ${pulled.decoded.territoryRegistry.length} nós territoriais).`,
+      });
+    } catch (err: any) {
+      setFeedback({ tone: 'danger', text: err?.message || 'Erro ao puxar alterações do Google Planilhas.' });
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
+  const handleAddPerson = async () => {
+    if (!session || !activeBinding) return;
+    try {
+      setBusyLabel('Autorizando e-mail...');
+      setFeedback(null);
+      await grantPrivateUserPermission(
+        session.accessToken,
+        activeBinding.fileId,
+        inviteEmail,
+        inviteRole,
+        {
+          sendNotificationEmail: true,
+          emailMessage: `Acesso privado Sekundo (${inviteRole === 'writer' ? 'Administrador' : 'Leitor'}): abra no App em ${buildSekundoPrivateDriveAppUrl(activeBinding.fileId, selectedSpace)}`,
+        }
+      );
+      setInviteEmail('');
+      await refreshPermissions(session.accessToken, activeBinding.fileId);
+      setFeedback({
+        tone: 'emerald',
+        text: `E-mail autorizado com acesso privado (${inviteRole === 'writer' ? 'Admin/Editor' : 'Leitor'}).`,
+      });
+    } catch (err: any) {
+      setFeedback({ tone: 'danger', text: err?.message || 'Erro ao adicionar permissão.' });
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
+  const handleTogglePersonRole = async (perm: DrivePermissionEntry) => {
+    if (!session || !activeBinding || !perm.emailAddress) return;
+    const nextRole: PrivateDriveRole = perm.role === 'writer' ? 'reader' : 'writer';
+    try {
+      setBusyLabel('Atualizando papel...');
+      await updatePrivateUserPermission(
+        session.accessToken,
+        activeBinding.fileId,
+        perm.id,
+        perm.emailAddress,
+        nextRole
+      );
+      await refreshPermissions(session.accessToken, activeBinding.fileId);
+      setFeedback({
+        tone: 'emerald',
+        text: `${perm.emailAddress} agora é ${nextRole === 'writer' ? 'Admin (Editor)' : 'Leitor (Somente Consulta)'}.`,
+      });
+    } catch (err: any) {
+      setFeedback({ tone: 'danger', text: err?.message || 'Erro ao alterar papel.' });
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
+  const handleRevokePerson = async (permId: string, label?: string) => {
+    if (!session || !activeBinding) return;
+    try {
+      setBusyLabel('Revogando acesso...');
+      await revokeDrivePermission(session.accessToken, activeBinding.fileId, permId);
+      await refreshPermissions(session.accessToken, activeBinding.fileId);
+      setFeedback({
+        tone: 'amber',
+        text: `Acesso revogado imediatamente${label ? ` para ${label}` : ''}.`,
+      });
+    } catch (err: any) {
+      setFeedback({ tone: 'danger', text: err?.message || 'Erro ao revogar permissão.' });
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
+  const handleRevokePublicLeaks = async () => {
+    if (!session || !activeBinding || publicLeakIds.length === 0) return;
+    try {
+      setBusyLabel('Fechando acesso público...');
+      for (const pid of publicLeakIds) {
+        await revokeDrivePermission(session.accessToken, activeBinding.fileId, pid);
+      }
+      await refreshPermissions(session.accessToken, activeBinding.fileId);
+      setFeedback({
+        tone: 'emerald',
+        text: 'Acesso público removido! A planilha voltou a ser 100% privada por e-mail.',
+      });
+    } catch (err: any) {
+      setFeedback({ tone: 'danger', text: err?.message || 'Erro ao remover permissão pública.' });
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
+  const privateAppUrl = activeBinding
+    ? buildSekundoPrivateDriveAppUrl(activeBinding.fileId, selectedSpace)
+    : '';
+
+  const handleCopyPrivateLink = async () => {
+    if (!privateAppUrl) return;
+    await Clipboard.setStringAsync(privateAppUrl);
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  return (
+    <View style={styles.root}>
+      {/* Space Isolation Selector */}
+      <SekundoCard style={styles.card}>
+        <SekundoSectionHeader
+          title="1. Escolha o Espaço Isolado (Compartimento)"
+          meta="Cada espaço gera sua própria planilha privada — zero mistura entre contas pessoais e equipe"
+        />
+        <SekundoSegmentedTabs
+          value={selectedSpace}
+          onChange={(v) => setSelectedSpace(v as SekundoSpaceId)}
+          options={SHAREABLE_WORKSPACE_SPACES.map((s) => ({
+            id: s.id,
+            label: s.shortLabel,
+          }))}
+        />
+        <Text style={[styles.descText, { color: c.inkSecondary }]}>{spaceDef.description}</Text>
+
+        {/* Allowed Modules Checkboxes */}
+        <View style={styles.moduleRow}>
+          {spaceDef.allowedModules.map((mod) => {
+            const checked = selectedModules.includes(mod);
+            return (
+              <Pressable
+                key={mod}
+                onPress={() => toggleModule(mod)}
+                style={[
+                  styles.moduleChip,
+                  {
+                    backgroundColor: checked ? c.accentSoft : c.surfaceMuted,
+                    borderColor: checked ? c.accent : c.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    color: checked ? c.accent : c.inkSecondary,
+                    fontSize: 12,
+                    fontWeight: '700',
+                  }}
+                >
+                  {checked ? '✓ ' : '+ '}
+                  {MODULE_LABELS[mod]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {/* Physical Lock Banner for Personal Finances */}
+        <View style={[styles.lockBanner, { backgroundColor: c.surfaceMuted, borderColor: c.border }]}>
+          <SekundoBadge label="Finanças Pessoais: Bloqueado" tone="danger" />
+          <SekundoBadge label="Link Público: Proibido" tone="emerald" />
+          <SekundoBadge label="LGPD Notas: Removidas" tone="accent" />
+        </View>
+      </SekundoCard>
+
+      {/* Google OAuth Connection & 5-Min Cloud Setup */}
+      <SekundoCard style={styles.card}>
+        <View style={styles.rowBetween}>
+          <View style={{ flex: 1 }}>
+            <SekundoSectionHeader
+              title="2. Conta Google (Login Obrigatório por E-mail)"
+              meta="Escopo mínimo drive.file · Token mantido apenas em RAM"
+            />
+          </View>
+          <SekundoButton
+            size="sm"
+            variant="ghost"
+            icon="sliders"
+            label="Configurar"
+            onPress={() => setShowSetupGuide((prev) => !prev)}
+          />
+        </View>
+
+        {showSetupGuide && (
+          <View style={[styles.setupBox, { backgroundColor: c.surfaceMuted, borderColor: c.border }]}>
+            <Text style={[styles.setupTitle, { color: c.inkPrimary }]}>
+              Configuração rápida no Google Cloud Console (5 min · gratuito)
+            </Text>
+            <Text style={[styles.setupStep, { color: c.inkSecondary }]}>
+              1. Ative Google Drive API + Google Sheets API no seu projeto Google Cloud.{'\n'}
+              2. Em Tela de Permissão OAuth, adicione o escopo drive.file (evita auditoria paga).{'\n'}
+              3. Em Credenciais → ID do Cliente OAuth (Web), adicione origens:{'\n'}
+              {'   '}https://sekundo.heisslab.com.br · https://heisslab.com.br · http://localhost:8081{'\n'}
+              4. Cole o Client ID público (.apps.googleusercontent.com) abaixo:
+            </Text>
+            <View style={styles.inlineInputRow}>
+              <TextInput
+                value={clientIdDraft}
+                onChangeText={setClientIdDraft}
+                placeholder="123456789-xxxx.apps.googleusercontent.com"
+                placeholderTextColor={c.inkMuted}
+                style={[
+                  styles.input,
+                  { flex: 1, backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+                ]}
+              />
+              <SekundoButton size="sm" variant="primary" icon="check" label="Salvar" onPress={handleSaveClientId} />
+              <SekundoButton
+                size="sm"
+                variant="secondary"
+                icon="externalLink"
+                label="Console"
+                onPress={() => Linking.openURL('https://console.cloud.google.com/apis/credentials')}
+              />
+            </View>
+          </View>
+        )}
+
+        {session ? (
+          <View style={styles.rowBetween}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.accountEmail, { color: c.emerald }]}>● {session.email}</Text>
+              <Text style={[styles.metaText, { color: c.inkMuted }]}>{session.name}</Text>
+            </View>
+            <View style={styles.actionsWrap}>
+              <SekundoButton
+                size="sm"
+                variant="secondary"
+                icon="swap"
+                label="Trocar"
+                onPress={() => handleSignIn(true)}
+                disabled={Boolean(busyLabel)}
+              />
+              <SekundoButton
+                size="sm"
+                variant="ghost"
+                icon="close"
+                label="Sair"
+                onPress={handleSignOut}
+              />
+            </View>
+          </View>
+        ) : (
+          <View style={styles.actionsWrap}>
+            <SekundoButton
+              size="md"
+              variant="primary"
+              icon="lock"
+              label={busyLabel || 'Entrar com Google'}
+              onPress={() => handleSignIn(false)}
+              disabled={Boolean(busyLabel) || !clientId}
+            />
+            {!clientId && (
+              <Text style={[styles.metaText, { color: c.amber }]}>
+                Cole seu Google Client ID acima para habilitar o login.
+              </Text>
+            )}
+          </View>
+        )}
+      </SekundoCard>
+
+      {/* Create / Sync / Pull Bidirectional Google Sheet */}
+      <SekundoCard style={styles.card}>
+        <SekundoSectionHeader
+          title="3. Planilha Google Privada (Sekundo ⇄ Google Planilhas)"
+          meta="Editável no Sekundo ou direto no Google Planilhas com merge seguro"
+        />
+
+        {!activeBinding ? (
+          <View style={{ gap: 10 }}>
+            <TextInput
+              value={customTitle}
+              onChangeText={setCustomTitle}
+              placeholder="Nome da planilha no Google Drive..."
+              placeholderTextColor={c.inkMuted}
+              style={[
+                styles.input,
+                { backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+              ]}
+            />
+            <View style={styles.actionsWrap}>
+              <SekundoButton
+                size="md"
+                variant="primary"
+                icon="plus"
+                label={busyLabel || 'Criar Planilha Privada'}
+                onPress={handleCreateSpreadsheet}
+                disabled={!session || Boolean(busyLabel)}
+              />
+            </View>
+
+            <View style={[styles.dividerRow, { borderTopColor: c.border }]}>
+              <Text style={[styles.metaText, { color: c.inkMuted }]}>
+                Ou conecte uma planilha Sekundo já existente (cole a URL ou ID):
+              </Text>
+              <View style={styles.inlineInputRow}>
+                <TextInput
+                  value={connectUrlInput}
+                  onChangeText={setConnectUrlInput}
+                  placeholder="https://docs.google.com/spreadsheets/d/..."
+                  placeholderTextColor={c.inkMuted}
+                  style={[
+                    styles.input,
+                    { flex: 1, backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+                  ]}
+                />
+                <SekundoButton
+                  size="sm"
+                  variant="secondary"
+                  icon="link"
+                  label="Conectar"
+                  onPress={handleConnectExistingSheet}
+                  disabled={!session || !connectUrlInput.trim() || Boolean(busyLabel)}
+                />
+              </View>
+            </View>
+          </View>
+        ) : (
+          <View style={{ gap: 12 }}>
+            <View style={[styles.boundBox, { backgroundColor: c.surfaceMuted, borderColor: c.accent }]}>
+              <Text style={[styles.boundTitle, { color: c.inkPrimary }]}>{activeBinding.title}</Text>
+              <Text style={[styles.metaText, { color: c.inkMuted }]}>
+                ID: {activeBinding.fileId}
+                {activeBinding.lastSyncedAtIso
+                  ? ` · Sincronizado: ${new Date(activeBinding.lastSyncedAtIso).toLocaleString('pt-BR')}`
+                  : ''}
+              </Text>
+              <View style={styles.actionsWrap}>
+                <SekundoButton
+                  size="sm"
+                  variant="primary"
+                  icon="sync"
+                  label={busyLabel || 'Sincronizar'}
+                  onPress={handlePushSync}
+                  disabled={!session || Boolean(busyLabel)}
+                />
+                <SekundoButton
+                  size="sm"
+                  variant="secondary"
+                  icon="download"
+                  label="Puxar"
+                  onPress={handlePullFromSheets}
+                  disabled={!session || Boolean(busyLabel)}
+                />
+                <SekundoButton
+                  size="sm"
+                  variant="secondary"
+                  icon="externalLink"
+                  label="Planilhas"
+                  onPress={() => Linking.openURL(activeBinding.webViewLink)}
+                />
+                <SekundoButton
+                  size="sm"
+                  variant="secondary"
+                  icon={copiedLink ? 'check' : 'copy'}
+                  label={copiedLink ? 'Copiado' : 'Link'}
+                  onPress={handleCopyPrivateLink}
+                />
+                <SekundoButton
+                  size="sm"
+                  variant="ghost"
+                  icon="close"
+                  label="Desvincular"
+                  onPress={() => {
+                    clearDriveSpaceBinding(selectedSpace);
+                    setBindings(loadAllDriveSpaceBindings());
+                  }}
+                />
+              </View>
+            </View>
+
+            {/* Private App Link Preview */}
+            <View style={[styles.linkBox, { backgroundColor: c.inputBg, borderColor: c.border }]}>
+              <Text style={[styles.metaText, { color: c.inkMuted }]}>
+                Link privado do App Sekundo (exige login Google autorizado — zero exposição pública):
+              </Text>
+              <Text style={[styles.linkMono, { color: c.accent }]} selectable numberOfLines={2}>
+                {privateAppUrl}
+              </Text>
+            </View>
+
+            {/* Accidental Public Leak Guard */}
+            {publicLeakIds.length > 0 && (
+              <View style={[styles.setupBox, { backgroundColor: c.dangerSoft, borderColor: c.danger }]}>
+                <Text style={[styles.setupTitle, { color: c.danger }]}>
+                  Alerta: esta planilha foi aberta como pública fora do Sekundo!
+                </Text>
+                <SekundoButton
+                  size="sm"
+                  variant="danger"
+                  icon="shield"
+                  label="Fechar Público Agora"
+                  onPress={handleRevokePublicLeaks}
+                  disabled={Boolean(busyLabel)}
+                />
+              </View>
+            )}
+
+            {/* People with Access (Strict Email Permissions) */}
+            <View style={{ gap: 8 }}>
+              <SekundoSectionHeader
+                title="4. Pessoas com Acesso (Somente E-mails Google)"
+                meta="Admins editam no App e no Google Planilhas · Leitores apenas consultam"
+              />
+              <View style={styles.inlineInputRow}>
+                <TextInput
+                  value={inviteEmail}
+                  onChangeText={setInviteEmail}
+                  placeholder="pessoa.autorizada@example.com"
+                  placeholderTextColor={c.inkMuted}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  style={[
+                    styles.input,
+                    { flex: 1, backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+                  ]}
+                />
+                <SekundoSegmentedTabs
+                  value={inviteRole}
+                  onChange={(r) => setInviteRole(r as PrivateDriveRole)}
+                  options={[
+                    { id: 'reader', label: 'Leitor' },
+                    { id: 'writer', label: 'Admin' },
+                  ]}
+                />
+                <SekundoButton
+                  size="sm"
+                  variant="primary"
+                  icon="plus"
+                  label="Adicionar"
+                  onPress={handleAddPerson}
+                  disabled={!session || !inviteEmail.trim() || Boolean(busyLabel)}
+                />
+              </View>
+
+              {permissions.length > 0 && (
+                <View style={{ gap: 6, marginTop: 4 }}>
+                  {permissions
+                    .filter((p) => p.type === 'user')
+                    .map((perm) => {
+                      const isOwner = perm.role === 'owner';
+                      const isWriter = perm.role === 'writer';
+                      return (
+                        <View
+                          key={perm.id}
+                          style={[
+                            styles.permRow,
+                            { backgroundColor: c.surfaceMuted, borderColor: c.border },
+                          ]}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.permEmail, { color: c.inkPrimary }]} numberOfLines={1}>
+                              {perm.emailAddress || perm.displayName || 'Usuário Google'}
+                            </Text>
+                            <Text style={[styles.metaText, { color: c.inkMuted }]}>
+                              {isOwner
+                                ? 'Proprietário (Admin Total)'
+                                : isWriter
+                                  ? 'Admin (Pode editar)'
+                                  : 'Leitor (Somente consulta)'}
+                            </Text>
+                          </View>
+                          {!isOwner && (
+                            <View style={styles.actionsWrap}>
+                              <SekundoButton
+                                size="sm"
+                                variant="ghost"
+                                icon="swap"
+                                label={isWriter ? 'Leitor' : 'Admin'}
+                                onPress={() => handleTogglePersonRole(perm)}
+                                disabled={Boolean(busyLabel)}
+                              />
+                              <SekundoButton
+                                size="sm"
+                                variant="danger"
+                                icon="trash"
+                                label="Remover"
+                                onPress={() => handleRevokePerson(perm.id, perm.emailAddress)}
+                                disabled={Boolean(busyLabel)}
+                              />
+                            </View>
+                          )}
+                        </View>
+                      );
+                    })}
+                </View>
+              )}
+            </View>
+          </View>
+        )}
+      </SekundoCard>
+
+      {feedback && (
+        <View
+          style={[
+            styles.feedbackBox,
+            {
+              backgroundColor:
+                feedback.tone === 'emerald'
+                  ? c.emeraldSoft
+                  : feedback.tone === 'amber'
+                    ? c.amberSoft
+                    : c.dangerSoft,
+              borderColor:
+                feedback.tone === 'emerald'
+                  ? c.emerald
+                  : feedback.tone === 'amber'
+                    ? c.amber
+                    : c.danger,
+            },
+          ]}
+        >
+          <Text
+            style={{
+              color:
+                feedback.tone === 'emerald'
+                  ? c.emerald
+                  : feedback.tone === 'amber'
+                    ? c.amber
+                    : c.danger,
+              fontSize: 12,
+              fontWeight: '600',
+            }}
+          >
+            {feedback.text}
+          </Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    gap: 14,
+  },
+  card: {
+    gap: 12,
+  },
+  descText: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  metaText: {
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  moduleRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  moduleChip: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  lockBanner: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    padding: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    flexWrap: 'wrap',
+  },
+  actionsWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  setupBox: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    gap: 8,
+  },
+  setupTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  setupStep: {
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  inlineInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  input: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    fontSize: 13,
+    minHeight: 38,
+  },
+  accountEmail: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  dividerRow: {
+    borderTopWidth: 1,
+    paddingTop: 10,
+    gap: 8,
+  },
+  boundBox: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    gap: 8,
+  },
+  boundTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  linkBox: {
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
+    gap: 4,
+  },
+  linkMono: {
+    fontSize: 12,
+    fontFamily: 'monospace',
+  },
+  permRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    padding: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    flexWrap: 'wrap',
+  },
+  permEmail: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  feedbackBox: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+  },
+});
