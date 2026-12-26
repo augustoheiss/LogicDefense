@@ -1234,9 +1234,9 @@ export function TerritoryNativeMap(props: TerritoryLeafletMapProps) {
         <Pressable
           testID="native-map-fit-bounds"
           onPress={fitToData}
-          style={styles.zoomBtn}
+          style={[styles.zoomBtn, { paddingHorizontal: 8, width: 'auto' }]}
         >
-          <Text style={styles.zoomBtnIcon}>🎯</Text>
+          <Text style={styles.layerBtnText}>🎯 Ajustar</Text>
         </Pressable>
         <Pressable
           testID="native-map-cycle-layer"

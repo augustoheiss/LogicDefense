@@ -49,6 +49,59 @@ interface NormalizedS13RowGroup {
 /**
  * Splits an array of assignment cycles into chunks of 4 (since each multi-cycle row holds 4 cycles).
  */
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function fitTextToWidth(
+  rawText: string,
+  font: any,
+  nominalSize: number,
+  maxWidthPt: number,
+  minSize?: number
+): { text: string; size: number } {
+  const safe = toWinAnsiSafe(rawText).trim();
+  if (!safe || maxWidthPt <= 6) return { text: safe, size: nominalSize };
+  const floorSize = minSize ?? Math.max(5.2, Number((nominalSize - 0.8).toFixed(1)));
+  let size = nominalSize;
+  if (font.widthOfTextAtSize(safe, size) <= maxWidthPt) {
+    return { text: safe, size };
+  }
+  while (size > floorSize && font.widthOfTextAtSize(safe, size) > maxWidthPt) {
+    size = Number(Math.max(floorSize, size - 0.25).toFixed(2));
+  }
+  if (font.widthOfTextAtSize(safe, size) <= maxWidthPt) {
+    return { text: safe, size };
+  }
+  const ellipsis = '...';
+  let lo = 0;
+  let hi = safe.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const candidate = safe.slice(0, mid).trimEnd() + ellipsis;
+    if (font.widthOfTextAtSize(candidate, size) <= maxWidthPt) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return {
+    text: lo > 0 ? safe.slice(0, lo).trimEnd() + ellipsis : safe.slice(0, 1),
+    size,
+  };
+}
+
+export function formatDeduplicatedQuadraTitle(territoryNumber: string, label: string): string {
+  const code = String(territoryNumber || '').trim();
+  let cleanLabel = String(label || '').trim();
+  if (code && cleanLabel) {
+    const dupPrefixRe = new RegExp(`^\\[?${escapeRegExp(code)}\\]?[\\s\\u2014\\u2013:-]*`, 'i');
+    cleanLabel = cleanLabel.replace(dupPrefixRe, '').trim();
+  }
+  if (!code) return cleanLabel || 'Quadra';
+  return cleanLabel ? `[${code}] ${cleanLabel}` : `[${code}]`;
+}
+
 export function chunkCyclesBy4(
   cycles: TerritoryAssignmentCycle[]
 ): TerritoryAssignmentCycle[][] {
@@ -281,10 +334,17 @@ export async function generateTerritoryS13AndCardsPDF(
 
       for (let c = 0; c < 4; c++) {
         const cx = tableX + colTerrW + colLastW + c * colCycleW;
-        page.drawText(`CICLO 0${c + 1} (OPERADOR / DATAS)`, {
-          x: cx + 6,
+        const fittedHdr = fitTextToWidth(
+          `CICLO 0${c + 1} (RESP. / DATAS)`,
+          fontBold,
+          6.2,
+          colCycleW - 8,
+          5.4
+        );
+        page.drawText(fittedHdr.text, {
+          x: cx + 4,
           y: headerBottomY + 8,
-          size: 6.5,
+          size: fittedHdr.size,
           font: fontBold,
           color: rgb(0.89, 0.91, 0.94),
         });
@@ -324,31 +384,31 @@ export async function generateTerritoryS13AndCardsPDF(
 
         if (rowData) {
           totalRenderedRows++;
-          const safeCode = toWinAnsiSafe(rowData.territoryNumber).slice(0, 14);
-          const safeLoc = toWinAnsiSafe(rowData.locality).slice(0, 18);
-          const safeLast = toWinAnsiSafe(rowData.lastCompletedDate).slice(0, 12);
+          const fittedCode = fitTextToWidth(rowData.territoryNumber, fontBold, 7.5, colTerrW - 10, 6.2);
+          const fittedLoc = fitTextToWidth(rowData.locality, fontRegular, 6.4, colTerrW - 10, 5.4);
+          const fittedLast = fitTextToWidth(rowData.lastCompletedDate, fontRegular, 6.8, colLastW - 10, 5.6);
 
-          page.drawText(safeCode, {
-            x: tableX + 6,
+          page.drawText(fittedCode.text, {
+            x: tableX + 5,
             y: rowBottomY + 19,
-            size: 7.5,
+            size: fittedCode.size,
             font: fontBold,
             color: rgb(0.06, 0.09, 0.16),
           });
-          if (safeLoc) {
-            page.drawText(safeLoc, {
-              x: tableX + 6,
+          if (fittedLoc.text) {
+            page.drawText(fittedLoc.text, {
+              x: tableX + 5,
               y: rowBottomY + 8,
-              size: 6.5,
+              size: fittedLoc.size,
               font: fontRegular,
               color: rgb(0.28, 0.33, 0.41),
             });
           }
-          if (safeLast) {
-            page.drawText(safeLast, {
-              x: tableX + colTerrW + 6,
+          if (fittedLast.text) {
+            page.drawText(fittedLast.text, {
+              x: tableX + colTerrW + 5,
               y: rowBottomY + 13,
-              size: 6.8,
+              size: fittedLast.size,
               font: fontRegular,
               color: rgb(0.2, 0.25, 0.33),
             });
@@ -368,22 +428,23 @@ export async function generateTerritoryS13AndCardsPDF(
 
           const cycle = rowData?.fourCycles[c];
           if (cycle) {
-            const safeAssignee = toWinAnsiSafe(cycle.assignedTo).slice(0, 22);
+            const fittedAssignee = fitTextToWidth(cycle.assignedTo, fontBold, 6.8, colCycleW - 8, 5.4);
             const safeStart = toWinAnsiSafe(cycle.assignedAt).slice(0, 10);
             const safeEnd = toWinAnsiSafe(cycle.completedAt || '').slice(0, 10);
             const dateRange = safeEnd ? `${safeStart} -> ${safeEnd}` : safeStart;
+            const fittedDates = fitTextToWidth(dateRange, fontRegular, 6.0, colCycleW - 8, 5.0);
 
-            page.drawText(safeAssignee, {
-              x: cx + 5,
+            page.drawText(fittedAssignee.text, {
+              x: cx + 4,
               y: rowBottomY + 19,
-              size: 6.8,
+              size: fittedAssignee.size,
               font: fontBold,
               color: rgb(0.06, 0.09, 0.16),
             });
-            page.drawText(dateRange, {
-              x: cx + 5,
+            page.drawText(fittedDates.text, {
+              x: cx + 4,
               y: rowBottomY + 8,
-              size: 6,
+              size: fittedDates.size,
               font: fontRegular,
               color: rgb(0.39, 0.45, 0.55),
             });
@@ -421,44 +482,106 @@ export async function generateTerritoryS13AndCardsPDF(
     });
     y -= 18;
 
+    const cardInnerW = 498;
+    const minBottomY = 50;
+    const streetRowH = 13;
+
     for (const q of quadras) {
-      if (y < 110) {
-        page = pdfDoc.addPage([595.28, 841.89]);
-        y = 795;
-      }
-      const cardHeight = Math.min(120, 48 + q.streets.length * 14);
-      page.drawRectangle({
-        x: 40,
-        y: y - cardHeight + 12,
-        width: 515,
-        height: cardHeight,
-        borderColor: rgb(0.75, 0.78, 0.84),
-        borderWidth: 1,
-        color: rgb(0.98, 0.99, 1),
-      });
+      const baseTitle = formatDeduplicatedQuadraTitle(q.territoryNumber, q.label);
+      const statsSuffix = ` - ${q.workedUnits}/${q.totalUnits} (${q.coveragePercent}%)`;
+      const perimText = formatQuadraPerimeterDescription(q.perimeterStreets);
 
-      page.drawText(
-        toWinAnsiSafe(`[${q.territoryNumber}] ${q.label} - ${q.workedUnits}/${q.totalUnits} (${q.coveragePercent}%)`),
-        { x: 48, y: y - 2, size: 10, font: fontBold, color: rgb(0.08, 0.12, 0.2) }
-      );
-      page.drawText(
-        toWinAnsiSafe(formatQuadraPerimeterDescription(q.perimeterStreets)).slice(0, 95),
-        { x: 48, y: y - 16, size: 8.5, font: fontRegular, color: rgb(0.3, 0.36, 0.45) }
-      );
+      // Paginate ALL streets across one or more continuation cards — zero dropped streets!
+      const streetsList = q.streets.length > 0 ? q.streets : [];
+      let streetCursor = 0;
+      let isContinuation = false;
 
-      let sy = y - 30;
-      for (const st of q.streets.slice(0, 5)) {
-        const nums = st.units
-          .map((u) => `${u.worked === 1 ? '[OK]' : '[ ]'} ${u.numberOrComplement}`)
-          .join('  ');
-        page.drawText(
-          toWinAnsiSafe(`${st.streetName}: ${nums}`).slice(0, 100),
-          { x: 54, y: sy, size: 8, font: fontRegular, color: rgb(0.18, 0.22, 0.3) }
+      do {
+        const availableH = y - minBottomY;
+        const headerOverhead = isContinuation ? 30 : 44;
+        const maxStreetsHere = Math.max(
+          1,
+          Math.floor((availableH - headerOverhead - 12) / streetRowH)
         );
-        sy -= 13;
-      }
+        if (availableH < headerOverhead + streetRowH + 14) {
+          page = pdfDoc.addPage([595.28, 841.89]);
+          y = 795;
+          continue;
+        }
 
-      y -= cardHeight + 10;
+        const chunkStreets = streetsList.slice(streetCursor, streetCursor + maxStreetsHere);
+        const cardHeight = headerOverhead + Math.max(1, chunkStreets.length) * streetRowH + 8;
+
+        page.drawRectangle({
+          x: 40,
+          y: y - cardHeight + 12,
+          width: 515,
+          height: cardHeight,
+          borderColor: rgb(0.75, 0.78, 0.84),
+          borderWidth: 1,
+          color: rgb(0.98, 0.99, 1),
+        });
+
+        const headingRaw = isContinuation
+          ? `${baseTitle} (cont.)${statsSuffix}`
+          : `${baseTitle}${statsSuffix}`;
+        const fittedTitle = fitTextToWidth(headingRaw, fontBold, 9.5, cardInnerW, 7.2);
+        page.drawText(fittedTitle.text, {
+          x: 48,
+          y: y - 2,
+          size: fittedTitle.size,
+          font: fontBold,
+          color: rgb(0.08, 0.12, 0.2),
+        });
+
+        let sy = y - 16;
+        if (!isContinuation) {
+          const fittedPerim = fitTextToWidth(perimText, fontRegular, 8.2, cardInnerW, 6.6);
+          page.drawText(fittedPerim.text, {
+            x: 48,
+            y: sy,
+            size: fittedPerim.size,
+            font: fontRegular,
+            color: rgb(0.3, 0.36, 0.45),
+          });
+          sy -= 14;
+        }
+
+        if (chunkStreets.length === 0) {
+          page.drawText('Sem enderecos cadastrados neste setor.', {
+            x: 54,
+            y: sy,
+            size: 8,
+            font: fontRegular,
+            color: rgb(0.45, 0.5, 0.58),
+          });
+        } else {
+          for (const st of chunkStreets) {
+            const nums = st.units
+              .map((u) => `${u.worked === 1 ? '[OK]' : '[ ]'} ${u.numberOrComplement}`)
+              .join('  ');
+            const fittedStreet = fitTextToWidth(
+              `${st.streetName}: ${nums}`,
+              fontRegular,
+              7.8,
+              cardInnerW - 10,
+              6.4
+            );
+            page.drawText(fittedStreet.text, {
+              x: 54,
+              y: sy,
+              size: fittedStreet.size,
+              font: fontRegular,
+              color: rgb(0.18, 0.22, 0.3),
+            });
+            sy -= streetRowH;
+          }
+        }
+
+        y -= cardHeight + 10;
+        streetCursor += chunkStreets.length;
+        isContinuation = true;
+      } while (streetCursor < streetsList.length);
     }
   }
 

@@ -26,6 +26,7 @@ import {
 } from './quadraPolygonEngine';
 import { bufferPolygonMeters } from './geoUtils';
 import { ensureLatLngRing } from './geoJsonAdapter';
+import { extractDispatchHubAndOrder } from './territoryQualityPreflight';
 import {
   buildTerritoryModelCsvText,
   sanitizeTerritoryNodeForPrivacy,
@@ -1083,6 +1084,8 @@ export function importTerritorySpreadsheetGrid(
   const iWorker = colIdx(['responsavel', 'worker', 'workername']);
   const iNotes = colIdx(['notes', 'observacoes', 'obs']);
   const iTags = colIdx(['tags']);
+  const iDispatchHub = colIdx(['dispatch_hub', 'ponto_saida', 'hub_saida']);
+  const iRouteOrder = colIdx(['route_order', 'ordem_rota']);
 
   interface GroupedAddr {
     tNum: string;
@@ -1107,6 +1110,8 @@ export function importTerritorySpreadsheetGrid(
     workerName: string;
     notes: string;
     tags: string;
+    dispatchHub?: string;
+    routeOrder?: number;
   }
 
   const byTerritory = new Map<string, GroupedAddr[]>();
@@ -1158,6 +1163,10 @@ export function importTerritorySpreadsheetGrid(
     const workerName = (iWorker !== -1 ? row[iWorker] : '')?.trim() || '';
     const notes = (iNotes !== -1 ? row[iNotes] : '')?.trim() || '';
     const tags = (iTags !== -1 ? row[iTags] : '')?.trim() || '';
+    const parsedHub = extractDispatchHubAndOrder(locality);
+    const dispatchHub = (iDispatchHub !== -1 ? row[iDispatchHub] : '')?.trim() || parsedHub.dispatchHub || '';
+    const routeOrderRaw = iRouteOrder !== -1 ? Number(row[iRouteOrder]) : NaN;
+    const routeOrder = Number.isFinite(routeOrderRaw) && routeOrderRaw > 0 ? routeOrderRaw : parsedHub.routeOrder;
 
     if (!byTerritory.has(tNum)) {
       byTerritory.set(tNum, []);
@@ -1185,6 +1194,8 @@ export function importTerritorySpreadsheetGrid(
       workerName,
       notes,
       tags,
+      dispatchHub: dispatchHub || undefined,
+      routeOrder,
     });
   }
 
@@ -1218,6 +1229,8 @@ export function importTerritorySpreadsheetGrid(
         territory_number: tNum,
         territoryNumber: tNum,
         locality: first.locality,
+        ...(first.dispatchHub ? { dispatch_hub: first.dispatchHub } : {}),
+        ...(first.routeOrder !== undefined ? { route_order: first.routeOrder } : {}),
         city: first.city,
         state: first.state,
         postalcode: first.postalcode,

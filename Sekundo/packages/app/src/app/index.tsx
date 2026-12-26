@@ -138,15 +138,16 @@ export default function Dashboard() {
     ? `/territory-map?id=${encodeURIComponent(activeTerritoryEvent.config.id)}`
     : '/territory-map';
 
-  const railItems: Array<{ label: string; route: string; icon: SekundoIconName; active?: boolean }> = [
-    { label: 'Início', route: '/', icon: 'home', active: true },
-    { label: 'Hoje & Rituais', route: '/hoje', icon: 'sparkles' },
-    { label: 'Finanças', route: '/coin', icon: 'wallet' },
-    { label: 'Territórios', route: territoryRoute, icon: 'checklist' },
-    { label: 'Mapa CAD 2D', route: mapRoute, icon: 'map' },
-    { label: 'Escalas & Agenda', route: '/schedule-hub', icon: 'calendar' },
-    { label: 'Estúdio PDF', route: '/studio', icon: 'studio' },
-    { label: 'Agent Hub (A2A)', route: '/agent-hub', icon: 'bot' },
+  const railItems: Array<{ label: string; shortLabel: string; route: string; icon: SekundoIconName; active?: boolean }> = [
+    { label: 'Início', shortLabel: 'Início', route: '/', icon: 'home', active: true },
+    { label: 'Hoje & Rituais', shortLabel: 'Hoje', route: '/hoje', icon: 'sparkles' },
+    { label: 'Finanças', shortLabel: 'Finanças', route: '/coin', icon: 'wallet' },
+    { label: 'Territórios', shortLabel: 'Territórios', route: territoryRoute, icon: 'checklist' },
+    { label: 'Mapa CAD 2D', shortLabel: 'Mapa', route: mapRoute, icon: 'map' },
+    { label: 'Escalas & Agenda', shortLabel: 'Escalas', route: '/schedule-hub', icon: 'calendar' },
+    { label: 'Estúdio PDF', shortLabel: 'Estúdio', route: '/studio', icon: 'studio' },
+    { label: 'Google Drive', shortLabel: 'Drive', route: '/share', icon: 'share' },
+    { label: 'Agent Hub (A2A)', shortLabel: 'Agentes', route: '/agent-hub', icon: 'bot' },
   ];
 
   const domainCards: WorkspaceDomainCard[] = [
@@ -209,7 +210,7 @@ export default function Dashboard() {
       title: 'Agent Hub · A2A v1.0 & MCP',
       description: 'Passaporte Pessoal did:key (compatível com OpenRide), servidor MCP de 18 tools (incl. Quadro PDF editável), propostas HITL e BYOK em RAM.',
       route: '/agent-hub',
-      secondaryLabel: 'Compartilhar E2EE',
+      secondaryLabel: 'Google Drive',
       secondaryRoute: '/share',
       icon: 'bot',
       accentTone: 'violet',
@@ -239,7 +240,7 @@ export default function Dashboard() {
             style={[
               styles.appRail,
               {
-                width: isDesktop ? 228 : 72,
+                width: isDesktop ? 228 : 76,
                 backgroundColor: colors.rail,
                 borderRightColor: colors.border,
               },
@@ -266,6 +267,7 @@ export default function Dashboard() {
                   accessibilityLabel={item.label}
                   style={[
                     styles.railBtn,
+                    !isDesktop && styles.railBtnCompact,
                     {
                       backgroundColor: item.active ? colors.accentSoft : 'transparent',
                       justifyContent: isDesktop ? 'flex-start' : 'center',
@@ -277,7 +279,7 @@ export default function Dashboard() {
                     size={17}
                     color={item.active ? colors.accent : colors.inkSecondary}
                   />
-                  {isDesktop && (
+                  {isDesktop ? (
                     <Text
                       style={[
                         styles.railBtnText,
@@ -290,6 +292,19 @@ export default function Dashboard() {
                     >
                       {item.label}
                     </Text>
+                  ) : (
+                    <Text
+                      style={[
+                        styles.railBtnCompactText,
+                        {
+                          color: item.active ? colors.accent : colors.inkSecondary,
+                          fontWeight: item.active ? '700' : '600',
+                        },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {item.shortLabel}
+                    </Text>
                   )}
                 </Pressable>
               ))}
@@ -299,24 +314,40 @@ export default function Dashboard() {
               <Pressable
                 onPress={() => setPrivilegeModalOpen(true)}
                 accessibilityLabel="Matriz de Privilégios"
-                style={[styles.railBtn, { justifyContent: isDesktop ? 'flex-start' : 'center' }]}
+                style={[
+                  styles.railBtn,
+                  !isDesktop && styles.railBtnCompact,
+                  { justifyContent: isDesktop ? 'flex-start' : 'center' },
+                ]}
               >
                 <SekundoIcon name="shield" size={16} color={colors.inkMuted} />
-                {isDesktop && (
+                {isDesktop ? (
                   <Text style={[styles.railFooterText, { color: colors.inkSecondary }]}>
                     Privilégios ({participants.length})
+                  </Text>
+                ) : (
+                  <Text style={[styles.railBtnCompactText, { color: colors.inkSecondary }]} numberOfLines={1}>
+                    Equipe
                   </Text>
                 )}
               </Pressable>
               <Pressable
                 onPress={handleDownloadOmniCsvGeral}
                 accessibilityLabel="Exportar Backup Omni-CSV"
-                style={[styles.railBtn, { justifyContent: isDesktop ? 'flex-start' : 'center' }]}
+                style={[
+                  styles.railBtn,
+                  !isDesktop && styles.railBtnCompact,
+                  { justifyContent: isDesktop ? 'flex-start' : 'center' },
+                ]}
               >
                 <SekundoIcon name="download" size={16} color={colors.inkMuted} />
-                {isDesktop && (
+                {isDesktop ? (
                   <Text style={[styles.railFooterText, { color: colors.inkSecondary }]}>
                     Backup Omni-CSV
+                  </Text>
+                ) : (
+                  <Text style={[styles.railBtnCompactText, { color: colors.inkSecondary }]} numberOfLines={1}>
+                    Backup
                   </Text>
                 )}
               </Pressable>
@@ -377,16 +408,14 @@ export default function Dashboard() {
                       size={14}
                       color={active ? colors.accent : colors.inkMuted}
                     />
-                    {isDesktop && (
-                      <Text
-                        style={[
-                          styles.themeOptionText,
-                          { color: active ? colors.inkPrimary : colors.inkMuted },
-                        ]}
-                      >
-                        {opt.label}
-                      </Text>
-                    )}
+                    <Text
+                      style={[
+                        styles.themeOptionText,
+                        { color: active ? colors.inkPrimary : colors.inkMuted },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
                   </Pressable>
                 );
               })}
@@ -550,7 +579,7 @@ export default function Dashboard() {
                 style={[styles.inlineLinkBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
               >
                 <SekundoIcon name="share" size={14} color={colors.accent} />
-                <Text style={[styles.inlineLinkText, { color: colors.accent }]}>Compartilhar E2EE</Text>
+                <Text style={[styles.inlineLinkText, { color: colors.accent }]}>Google Drive</Text>
               </Pressable>
             </View>
 
@@ -712,6 +741,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 9,
     borderRadius: 8,
+  },
+  railBtnCompact: {
+    flexDirection: 'column',
+    gap: 3,
+    paddingHorizontal: 4,
+    paddingVertical: 6,
+  },
+  railBtnCompactText: {
+    fontSize: 10,
+    textAlign: 'center',
   },
   railBtnText: { fontSize: 13 },
   railFooter: {

@@ -19,8 +19,8 @@ async function run() {
 
   // 2. Tools, Resources, Prompts inventory
   const tools = await handleJsonRpcRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-  assert.equal(tools.result.tools.length, 18);
-  assert.equal(MCP_TOOLS.length, 18);
+  assert.equal(tools.result.tools.length, 23);
+  assert.equal(MCP_TOOLS.length, 23);
 
   const resources = await handleJsonRpcRequest({ jsonrpc: '2.0', id: 3, method: 'resources/list' });
   assert.equal(resources.result.resources.length, 5);
@@ -207,13 +207,223 @@ async function run() {
     const hitlParsed = JSON.parse(hitlBypassResp.result.content[0].text);
     assert.equal(hitlParsed.ok, false);
     assert.ok(hitlParsed.error.includes('HITL Guard'));
+
+    // 7. M4: 2-column lossless round-trip (group headers + date + room) & PDF clip-box fitting
+    const twoColAssignments = Array.from({ length: 30 }, (_, idx) => ({
+      id: `slot_${idx + 1}`,
+      sessionLabel: `SEMANA ${Math.floor(idx / 10) + 1} (0${Math.floor(idx / 10) + 1}/02/2027)`,
+      partTitle: `${idx + 1}. Atividade Operacional Detalhada Muito Extensa Para Testar Auto-Shrink (${idx + 1} min)`,
+      assignee: `Participante Sintetico Com Nome Muito Longo Numero ${String(idx + 1).padStart(2, '0')}`,
+      date: `0${Math.floor(idx / 10) + 1}/02/2027`,
+      room: `Sala ${((idx % 2) + 1)}`,
+    }));
+    const twoColCreate = await handleJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 15,
+      method: 'tools/call',
+      params: {
+        name: 'sekundo_board_create',
+        arguments: {
+          title: 'QUADRO 2 COLUNAS LOSSLESS',
+          columns: 2,
+          assignments: twoColAssignments,
+          outputPath: 'board_2col.sdoc.yaml',
+        },
+      },
+    });
+    const twoColData = JSON.parse(twoColCreate.result.content[0].text);
+    assert.equal(twoColData.ok, true);
+    assert.equal(twoColData.columnCount, 2);
+
+    const twoColInspect = await handleJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 16,
+      method: 'tools/call',
+      params: { name: 'sekundo_board_inspect', arguments: { filePath: 'board_2col.sdoc.yaml' } },
+    });
+    const inspected2Col = JSON.parse(twoColInspect.result.content[0].text);
+    assert.equal(inspected2Col.columns, 2);
+    assert.equal(inspected2Col.assignments[0].sessionLabel, 'SEMANA 1 (01/02/2027)');
+    assert.equal(inspected2Col.assignments[10].date, '02/02/2027');
+    assert.equal(inspected2Col.assignments[1].room, 'Sala 2');
+
+    const clippedPdfResp = await handleJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 17,
+      method: 'tools/call',
+      params: {
+        name: 'sekundo_board_render_pdf',
+        arguments: { filePath: 'board_2col.sdoc.yaml', editable: false, outputPath: 'board_2col_print.pdf' },
+      },
+    });
+    const clippedPdf = JSON.parse(clippedPdfResp.result.content[0].text);
+    assert.equal(clippedPdf.ok, true);
+    const pdfStreamText = Buffer.from(clippedPdf.pdfBase64, 'base64').toString('latin1');
+    assert.ok(pdfStreamText.includes(' re W n\n'), 'PDF stream must emit clip boxes (re W n) to prevent column overflow');
+
+    // 8. M6: MCP v3.2 Offline Tools (#19..#23) — Privileges, FIFO Rotation, Territory GIS + LGPD + PDFs
+    const samplePrivCsv = [
+      'Nome,Grupo,Perfil,Presidente,Leitura,Pratica 1,Pratica 2,Ajudante,Estudo,Leitor Estudo,Presidente',
+      'Participante 01,Grupo 1,Perfil A,1,1,1,1,1,1,1,1',
+      'Participante 02,Grupo 1,Perfil A,1,1,1,1,1,1,1,0',
+      'Participante 03,Grupo 1,Perfil A,0,1,1,1,1,0,1,0',
+      'Participante 04,Grupo 2,Perfil B,0,0,1,1,1,0,0,0',
+      'Participante 05,Grupo 2,Perfil B,0,0,1,1,1,0,0,0',
+      'Participante 06,Grupo 2,Perfil B,0,0,0,0,0,0,0,0',
+    ].join('\n');
+
+    const privImportResp = await handleJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 18,
+      method: 'tools/call',
+      params: {
+        name: 'sekundo_privilege_import_csv',
+        arguments: { csvText: samplePrivCsv, outputJsonPath: 'privileges.json' },
+      },
+    });
+    const privData = JSON.parse(privImportResp.result.content[0].text);
+    assert.equal(privData.ok, true);
+    assert.equal(privData.participantCount, 6);
+    assert.equal(privData.duplicateHeaders.length, 1);
+    assert.equal(privData.tierSummary.zeroPrivilegeCount, 1);
+
+    const autoAssignResp = await handleJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 19,
+      method: 'tools/call',
+      params: {
+        name: 'sekundo_schedule_auto_assign',
+        arguments: {
+          participantsPath: 'privileges.json',
+          outputBoardYamlPath: 'predicted_board.sdoc.yaml',
+          weeks: [
+            {
+              date: '05/02/2027',
+              isoDate: '2027-02-05',
+              label: 'Semana 05/02/2027',
+              slots: [
+                { partTitle: '3. Lectura técnica (4 min)', sectionIndex: 0, slotIndex: 2 },
+                { partTitle: '5. Prática de Acompanhamento (4 min)', sectionIndex: 1, slotIndex: 1 },
+                { partTitle: '8. Estudio en equipo (30 min)', sectionIndex: 2, slotIndex: 1 },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    const assignData = JSON.parse(autoAssignResp.result.content[0].text);
+    assert.equal(assignData.ok, true);
+    assert.equal(assignData.audit.sameDayCollisions, 0);
+    assert.equal(assignData.audit.privilegeViolations, 0);
+    // Block 2 "(4 min)" slot must be paired with an assistant, and 0-privilege Participante 06 must NOT be assigned
+    const block2Assigned = assignData.boardAssignments.find((a) => a.partTitle.includes('Acompanhamento'));
+    assert.ok(block2Assigned.assistant, 'Block 2 (4 min) practice slot must receive an assistant');
+    assert.ok(
+      assignData.boardAssignments.every((a) => a.assignee !== 'Participante 06' && a.assistant !== 'Participante 06'),
+      '0-privilege participant must never be auto-assigned'
+    );
+
+    const sampleTerritoryCsv = [
+      'territory_number,territory_locality,line,line2,city,state,latitude,longitude,notes,hideOnMap',
+      'T01.01.01,Zona Norte - Ponto: Hub Alpha (1°),"Rua Exemplo 01, 100",Apto 12,Cidade Demo,SP,-23.5501,-46.6331,Nota sensivel deve sumir,FALSE',
+      'T01.01.01,Zona Norte - Ponto: Hub Alpha (1°),"Rua Exemplo 01, 102",Se mudou - investigar,Cidade Demo,SP,-23.5502,-46.6332,,FALSE',
+      'T01.01.01,Zona Norte - Ponto: Hub Alpha (1°),"Rua Exemplo 02, 200",Casa 2,Cidade Demo,SP,-23.5503,-46.6333,,FALSE',
+      'T01.01.01,Zona Norte - Ponto: Hub Alpha (1°),"Rua Exemplo 03, 300",,Cidade Demo,SP,-23.5504,-46.6334,,FALSE',
+      'T01.01.01,Zona Norte - Ponto: Hub Alpha (1°),"Rua Outlier, 999",,Cidade Demo,SP,-23.6200,-46.7200,,FALSE',
+      'T01.01.02,Zona Sul - Ponto: Hub Beta (2°),,,Cidade Demo,SP,,,,FALSE',
+    ].join('\n');
+
+    const terrImportResp = await handleJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 20,
+      method: 'tools/call',
+      params: {
+        name: 'sekundo_territory_import',
+        arguments: {
+          text: sampleTerritoryCsv,
+          format: 'csv',
+          privacySafeMode: true,
+          outputJsonPath: 'territories.json',
+          outputGeoJsonPath: 'territories.geojson',
+        },
+      },
+    });
+    const terrData = JSON.parse(terrImportResp.result.content[0].text);
+    assert.equal(terrData.ok, true);
+    assert.equal(terrData.territoriesCount, 2);
+    assert.equal(terrData.scrubbedNotesCount, 1);
+    assert.equal(terrData.scrubbedLine2Count, 1);
+    assert.equal(terrData.territories[0].dispatchHub, 'Hub Alpha');
+    assert.equal(terrData.territories[0].routeOrder, 1);
+    assert.equal(terrData.preflight.missingGpsCount, 1);
+    assert.equal(terrData.preflight.missingStreetLineCount, 1);
+    assert.equal(terrData.preflight.coordinateOutliersCount, 1);
+
+    const recencyResp = await handleJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 21,
+      method: 'tools/call',
+      params: {
+        name: 'sekundo_territory_recency_and_assign',
+        arguments: {
+          registryPath: 'territories.json',
+          referenceDate: '2026-12-26',
+          serviceYear: '2027',
+          operators: ['Operador A', 'Operador B'],
+          maxOpenPerOperator: 1,
+          historyByTerritory: {
+            'T01.01.01': { cycles: [{ assignedTo: 'Operador A', assignedAt: '01/09/2026', serviceYear: 2027 }] },
+            'T01.01.02': { cycles: [{ assignedTo: 'Operador B', assignedAt: '01/03/2026', completedAt: '01/04/2026', serviceYear: 2026 }] },
+          },
+        },
+      },
+    });
+    const recencyData = JSON.parse(recencyResp.result.content[0].text);
+    assert.equal(recencyData.ok, true);
+    assert.equal(recencyData.summary.openCount, 1);
+    assert.equal(recencyData.summary.overdue90dCount, 1);
+    assert.equal(recencyData.proposedAssignments[0].territoryNumber, 'T01.01.02');
+    assert.equal(recencyData.proposedAssignments[0].suggestedOperator, 'Operador B');
+
+    for (const mode of ['priority_board', 'multi_cycle', 'quadra_cards']) {
+      const pdfResp = await handleJsonRpcRequest({
+        jsonrpc: '2.0',
+        id: 22,
+        method: 'tools/call',
+        params: {
+          name: 'sekundo_territory_render_pdf',
+          arguments: {
+            mode,
+            registryPath: 'territories.json',
+            outputPath: `terr_${mode}.pdf`,
+            serviceYears: ['2027'],
+          },
+        },
+      });
+      const pdfObj = JSON.parse(pdfResp.result.content[0].text);
+      assert.equal(pdfObj.ok, true);
+      assert.ok(Buffer.from(pdfObj.pdfBase64, 'base64').toString('latin1').startsWith('%PDF-1.4'));
+      assert.ok(fs.existsSync(path.join(tmpDir, `terr_${mode}.pdf`)));
+    }
+
+    // Security guard check on new v3.2 tool: path traversal must be rejected
+    const badPathResp = await handleJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 23,
+      method: 'tools/call',
+      params: {
+        name: 'sekundo_territory_import',
+        arguments: { inputPath: '../../outside.csv' },
+      },
+    });
+    assert.ok(badPathResp.error?.message?.includes('Path Guard'));
   } finally {
     if (prevWorkdir === undefined) delete process.env.SEKUNDO_MCP_WORKDIR;
     else process.env.SEKUNDO_MCP_WORKDIR = prevWorkdir;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 
-  console.log('ALL @heisslab/sekundo-mcp TESTS PASSED (18 tools, 5 resources, 4 prompts + Board PDF + Security Guards)');
+  console.log('ALL @heisslab/sekundo-mcp TESTS PASSED (23 tools, 5 resources, 4 prompts + Board/Territory/Rotation Offline + Security Guards)');
 }
 
 run().catch((err) => {

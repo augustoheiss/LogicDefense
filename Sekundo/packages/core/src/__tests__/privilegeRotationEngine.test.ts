@@ -152,4 +152,32 @@ describe('Sekundo Clean-Room Privilege Matrix & Fair-Rotation Auto-Assignment En
     const sessions = extractStructuredSessions(updatedRegistry);
     expect(sessions[0].chairPerson).toBe('Participante 99');
   });
+
+  it('scopes 4-min reading heuristic strictly to Block 1 and supports PT/ES/EN slot inference (M1)', () => {
+    // Block 2 practice slot containing "(4 min)" must stay a dyad (requiresPartner: true), NOT cap_leitura_tecnica
+    const block2Practice = inferSlotRequiredCapability('5. Prática de Acompanhamento (4 min)', 1, 1);
+    expect(block2Practice.primaryCapability).toBe('cap_pratica_2_titular');
+    expect(block2Practice.requiresPartner).toBe(true);
+    expect(block2Practice.partnerCapability).toBe('cap_pratica_ajudante');
+
+    // Block 1 technical reading (PT / ES / EN) remains solo cap_leitura_tecnica
+    const block1Pt = inferSlotRequiredCapability('3. Leitura Técnica (4 min)', 0, 2);
+    expect(block1Pt.primaryCapability).toBe('cap_leitura_tecnica');
+    expect(block1Pt.requiresPartner).toBe(false);
+
+    const block1Es = inferSlotRequiredCapability('3. Lectura técnica (4 min)', 0, 2);
+    expect(block1Es.primaryCapability).toBe('cap_leitura_tecnica');
+    expect(block1Es.requiresPartner).toBe(false);
+
+    // Block 2 individual discourse (ES / PT) remains solo cap_pratica_4_discurso
+    const block2Talk = inferSlotRequiredCapability('6. Discurso operativo (5 min)', 1, 2);
+    expect(block2Talk.primaryCapability).toBe('cap_pratica_4_discurso');
+    expect(block2Talk.requiresPartner).toBe(false);
+
+    // Block 3 team study (ES / EN) requires conductor + reader
+    const block3Es = inferSlotRequiredCapability('8. Estudio de equipo (30 min)', 2, 1);
+    expect(block3Es.primaryCapability).toBe('cap_estudo_dirigido_condutor');
+    expect(block3Es.requiresPartner).toBe(true);
+    expect(block3Es.partnerCapability).toBe('cap_estudo_dirigido_leitor');
+  });
 });

@@ -60,9 +60,9 @@ import {
   TerritoryManageModal,
   type TerritoryManageTab,
 } from '../components/territory/TerritoryManageModal';
-import { QuickShareSheet } from '../components/share/QuickShareSheet';
 import { MultiEngineSwitcherBar } from '../components/ui/MultiEngineSwitcherBar';
 import { TerritoryMultiFormatButtons } from '../components/territory/TerritoryMultiFormatButtons';
+import { TerritoryPreflightDrawer } from '../components/territory/TerritoryPreflightDrawer';
 import {
   loadSavedTerritoryRegistry,
   saveTerritoryRegistry,
@@ -108,6 +108,7 @@ export default function TerritoryChecklistScreen() {
   const styles = useThemedStyles(rawStyles);
   const { theme } = useSekundoTheme();
   const c = theme.colors;
+  const [preflightDrawerOpen, setPreflightDrawerOpen] = useState(false);
   const { id, territory } = useLocalSearchParams();
   const rawEventId = typeof id === 'string' ? id : '';
   const focusTerritory = typeof territory === 'string' ? territory : '';
@@ -205,8 +206,6 @@ export default function TerritoryChecklistScreen() {
   const [manageTargetGroupLabel, setManageTargetGroupLabel] = useState<string | undefined>(undefined);
   const [manageTargetAddressKey, setManageTargetAddressKey] = useState<string | undefined>(undefined);
   const [actionToast, setActionToast] = useState<string | null>(null);
-  const [quickShareOpen, setQuickShareOpen] = useState<boolean>(false);
-  const [quickShareTerritories, setQuickShareTerritories] = useState<string[]>([]);
 
   const openTerritoryManager = (
     tab: TerritoryManageTab,
@@ -868,14 +867,14 @@ export default function TerritoryChecklistScreen() {
                 onPress: () => openTerritoryManager('transfer_addresses'),
               },
               {
-                id: 'quick-share',
-                label: 'Gerar Link Curto E2EE',
-                icon: 'link',
+                id: 'share-google-drive',
+                label: 'Google Drive (Privado)',
+                icon: 'share',
                 section: 'Gestão & Compartilhamento',
-                onPress: () => {
-                  setQuickShareTerritories(focusTerritory ? [focusTerritory] : []);
-                  setQuickShareOpen(true);
-                },
+                onPress: () =>
+                  router.push(
+                    `/share${eventId ? `?id=${encodeURIComponent(eventId)}` : ''}` as any
+                  ),
               },
               {
                 id: 'share-locs',
@@ -885,6 +884,14 @@ export default function TerritoryChecklistScreen() {
                 onPress: () => openTerritoryManager('share_export'),
               },
             ]}
+          />
+          <SekundoButton
+            testID="checklist-preflight-btn"
+            size="sm"
+            variant="secondary"
+            icon="shield"
+            label="Auditar"
+            onPress={() => setPreflightDrawerOpen(true)}
           />
           <SekundoButton
             size="sm"
@@ -2069,14 +2076,13 @@ export default function TerritoryChecklistScreen() {
         </View>
       </Modal>
 
-      <QuickShareSheet
-        visible={quickShareOpen}
-        onClose={() => setQuickShareOpen(false)}
-        eventId={eventId}
-        eventTitle={event?.config.name || 'Territórios Sekundo'}
-        skeleton={flatRegistry}
-        initialScopeKind="territories"
-        initialSelectedTerritoryNumbers={quickShareTerritories}
+      <TerritoryPreflightDrawer
+        visible={preflightDrawerOpen}
+        onClose={() => setPreflightDrawerOpen(false)}
+        nodes={flatRegistry}
+        onSelectTerritory={(tNum) => {
+          setSearchQuery(tNum);
+        }}
       />
     </SekundoAppShell>
   );

@@ -1092,11 +1092,43 @@ function scrubResidentProfilingText(raw?: string | null): string {
   return sanitizeCanvassNotesForLgpd(raw);
 }
 
+const OBSERVATIONAL_LINE2_REGEX =
+  /\b(se\s+mudou|mudou|investigar|verificar|checar|perguntar|procurar|falar\s+com|mora\b|morador|vizinh[oa]|ligar|telefone|celular|whatsapp|zap|n[aã]o\s+(mora|atende|quer|visitar|bater)|recusou|hostil|bravo|agressiv[oa]|dnc|estrangeir[oa]|idioma|fala\s+espanhol|fala\s+ingl[eê]s|interfone\s+quebrad|cachorro|c[aã]o\s+bravo|hor[aá]rio|s[oó]\s+de\s+(manh[aã]|tarde|noite)|finais?\s+de\s+semana)\b/i;
+
+const STRUCTURAL_COMPLEMENT_REGEX =
+  /^(casa|apto?\.?|apartamento|bloco|bl\.?|torre|sala|sl\.?|loja|lj\.?|fundos|frente|sobrado|lote|lt\.?|quadra|qd\.?|andar|piso|km|cond\.?|condom[ií]nio|vila|jardim|jd\.?|parque|pq\.?|bairro|centro|ed\.?|edif[ií]cio|n[º°]?\.?\s*\d)/i;
+
+/**
+ * LGPD / C-25/17 guard for secondary address lines (`line2`).
+ * Preserves clean structural complements (e.g. "Apto 42 Bloco B", "Casa 2", "Jardim Central")
+ * while stripping observational resident notes, behavioral remarks, or free-text PII
+ * when exporting externally with `privacySafeMode: true`.
+ */
+export function sanitizeAddressLine2ForLgpd(raw?: string | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  if (OBSERVATIONAL_LINE2_REGEX.test(trimmed)) {
+    return '';
+  }
+  const scrubbed = scrubResidentProfilingText(trimmed);
+  if (!scrubbed) return '';
+  // Reject phone numbers or email-like strings embedded in line2
+  if (/\b\d{4,5}[-\s]?\d{4}\b/.test(scrubbed) || /@/.test(scrubbed)) {
+    return '';
+  }
+  // Long non-structural sentences (> 40 chars with >= 5 words) are treated as free-text notes
+  const wordCount = scrubbed.split(/\s+/).filter(Boolean).length;
+  if (scrubbed.length > 40 && wordCount >= 5 && !STRUCTURAL_COMPLEMENT_REGEX.test(scrubbed)) {
+    return '';
+  }
+  return scrubbed;
+}
+
 /**
  * Sanitizes a territory/address node for LGPD Art. 5º II & Art. 11 / GDPR / CJEU C-25/17 compliance:
  * - Strips behavioral/refusal/ethnic profiling flags (`dnc`, `isForeign`, `is_foreign`, `language`, `[NÃO VISITAR]`, `HOS`, `REF`, `LAN`)
  * - Strips personal worker names (`workerName`, `value`, `canvasserName`) when `stripPersonalNames !== false`
- * - Strips resident notes (`notes`, `observacoes`) when `stripResidentNotes !== false`
+ * - Strips resident notes (`notes`, `observacoes`) and observational `line2` remarks when `stripResidentNotes !== false`
  */
 export function sanitizeTerritoryNodeForPrivacy(
   node: FlatSkeletonEntry,
@@ -1146,6 +1178,14 @@ export function sanitizeTerritoryNodeForPrivacy(
     delete nextMeta.notes;
     delete nextMeta.observacoes;
     delete nextMeta.obs;
+    if (typeof nextMeta.line2 === 'string') {
+      const cleanLine2 = sanitizeAddressLine2ForLgpd(nextMeta.line2);
+      if (cleanLine2) {
+        nextMeta.line2 = cleanLine2;
+      } else {
+        delete nextMeta.line2;
+      }
+    }
   } else if (typeof nextMeta.notes === 'string') {
     nextMeta.notes = scrubResidentProfilingText(nextMeta.notes);
   }

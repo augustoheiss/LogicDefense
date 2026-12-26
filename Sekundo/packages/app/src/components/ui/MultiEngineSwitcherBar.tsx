@@ -197,11 +197,17 @@ export function MultiEngineSwitcherBar({
               >
                 {item.shortLabel}
               </Text>
-            ) : isCompactMobile ? (
-              <Text style={[styles.shortLabelText, { color: colors.inkMuted }]} numberOfLines={1}>
+            ) : (
+              <Text
+                style={[
+                  styles.shortLabelText,
+                  { color: isCurrent ? colors.inkPrimary : colors.inkMuted },
+                ]}
+                numberOfLines={1}
+              >
                 {item.shortLabel}
               </Text>
-            ) : null}
+            )}
             {item.badge !== undefined ? (
               <View style={[styles.badgePill, { borderColor: item.accentColor, backgroundColor: colors.surface }]}>
                 <Text style={[styles.badgeText, { color: colors.inkPrimary }]}>{String(item.badge)}</Text>
@@ -222,11 +228,14 @@ export function MultiEngineSwitcherBar({
           {
             backgroundColor: colors.surfaceMuted,
             borderColor: colors.border,
+            flexDirection: 'row',
+            gap: 4,
             paddingHorizontal: 8,
           },
         ]}
       >
-        <Text style={[styles.kbdText, { color: colors.inkSecondary }]}>⌘K</Text>
+        <SekundoIcon name="search" size={13} color={colors.inkSecondary} />
+        <Text style={[styles.kbdText, { color: colors.inkSecondary }]}>Buscar</Text>
       </Pressable>
       <Pressable
         accessibilityRole="button"
@@ -238,14 +247,20 @@ export function MultiEngineSwitcherBar({
           {
             backgroundColor: colors.surfaceMuted,
             borderColor: colors.border,
+            flexDirection: 'row',
+            gap: 5,
+            paddingHorizontal: 8,
           },
         ]}
       >
         <SekundoIcon
           name={mode === 'light' ? 'sun' : mode === 'dark' ? 'moon' : 'contrast'}
-          size={15}
+          size={14}
           color={colors.inkPrimary}
         />
+        <Text style={[styles.kbdText, { color: colors.inkPrimary }]}>
+          {mode === 'light' ? 'Claro' : mode === 'dark' ? 'Escuro' : 'Campo'}
+        </Text>
       </Pressable>
     </View>
   );

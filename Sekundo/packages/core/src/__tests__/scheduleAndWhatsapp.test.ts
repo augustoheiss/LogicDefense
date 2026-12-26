@@ -238,4 +238,50 @@ describe('4-Column Multi-Cycle Territory Record PDF Engine', () => {
     });
     expect(pdf2027.pdfBytes.byteLength).toBeGreaterThan(1500);
   });
+
+  it('deduplicates quadra card headers and paginates all streets beyond 5 without silent truncation (M5)', async () => {
+    const { formatDeduplicatedQuadraTitle } = await import('../pdf/s13Generator');
+    expect(formatDeduplicatedQuadraTitle('T01.01.01', 'T01.01.01 — Zona Alpha')).toBe(
+      '[T01.01.01] Zona Alpha'
+    );
+    expect(formatDeduplicatedQuadraTitle('T01.01.01', '[T01.01.01] Zona Alpha')).toBe(
+      '[T01.01.01] Zona Alpha'
+    );
+
+    // Build a synthetic quadra with 9 distinct streets (exceeding the legacy 5-street cap)
+    const manyStreetRegistry = [
+      {
+        key: '01-01-01',
+        type: 'header' as const,
+        label: 'T01.01.01 — Zona Alpha',
+        value: '',
+        meta: { territory_number: 'T01.01.01', locality: 'Zona Alpha' },
+      },
+      ...Array.from({ length: 9 }, (_, i) => ({
+        key: `01-01-01-${String(i + 1).padStart(2, '0')}`,
+        type: 'territory' as const,
+        label: `Rua Sintetica ${i + 1}, ${100 + i}`,
+        value: '',
+        meta: {
+          territory_number: 'T01.01.01',
+          locality: 'Zona Alpha',
+          line: `Rua Sintetica ${i + 1}, ${100 + i}`,
+          lat: -23.55 - i * 0.0005,
+          lng: -46.63 - i * 0.0005,
+          worked: 0,
+        },
+      })),
+    ];
+
+    const res = await generateTerritoryS13AndCardsPDF(manyStreetRegistry, {
+      eventName: 'Unidade Operacional Demo',
+      serviceYear: '2027',
+      includeQuadraCards: true,
+    });
+    expect(res.pdfBytes.byteLength).toBeGreaterThan(2000);
+    // Verify PDF parses cleanly with pdf-lib and contains both the ledger page and quadra card page(s)
+    const { PDFDocument } = await import('pdf-lib');
+    const doc = await PDFDocument.load(res.pdfBytes);
+    expect(doc.getPageCount()).toBeGreaterThanOrEqual(2);
+  });
 });

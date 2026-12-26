@@ -28,10 +28,19 @@ import {
   patchBoardState,
   renderBoardToPdfBuffer,
 } from './boardPdfEngine.mjs';
+import {
+  importPrivilegeMatrixCsv,
+  autoAssignScheduleOffline,
+} from './privilegeRotationMcp.mjs';
+import {
+  importTerritoriesOffline,
+  computeTerritoryRecencyAndAssignOffline,
+  renderTerritoryPdfOffline,
+} from './territoryMcpEngine.mjs';
 
 export const SERVER_INFO = {
   name: '@heisslab/sekundo-mcp',
-  version: '3.1.0',
+  version: '3.2.0',
 };
 
 export const PROTOCOL_VERSION = '2024-11-05';
@@ -42,7 +51,7 @@ const DEFAULT_OPENRIDE_API = (process.env.OPENRIDE_API_URL || 'https://openride.
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_STDIN_LINE_BYTES = 1 * 1024 * 1024;
 const HTTP_TIMEOUT_MS = 10_000;
-const ALLOWED_BOARD_EXTENSIONS = new Set(['.yaml', '.yml', '.json', '.pdf']);
+const ALLOWED_BOARD_EXTENSIONS = new Set(['.yaml', '.yml', '.json', '.pdf', '.csv', '.xlsx', '.kml', '.geojson']);
 
 export const MCP_TOOLS = [
   {
@@ -300,6 +309,96 @@ export const MCP_TOOLS = [
       },
     },
   },
+  // -------------------------------------------------------------------------
+  // MCP v3.2 — Offline Privilege, Rotation & Territory GIS/PDF Tools (#19..#23)
+  // -------------------------------------------------------------------------
+  {
+    name: 'sekundo_privilege_import_csv',
+    description:
+      'Imports a Privilege Matrix CSV 100% offline with index-aware duplicate header disambiguation and strict explicit capability preservation (zero fabricated defaults).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        csvText: { type: 'string', description: 'Inline CSV content of the privilege matrix' },
+        csvPath: { type: 'string', description: 'Safe workspace-relative `.csv` path to import' },
+        preserveExplicitCapabilities: { type: 'boolean', default: true },
+        outputJsonPath: { type: 'string', description: 'Optional workspace-relative `.json` path to save normalized participants' },
+      },
+    },
+  },
+  {
+    name: 'sekundo_schedule_auto_assign',
+    description:
+      'Runs deterministic FIFO + Most-Constrained-First schedule auto-assignment 100% offline with zero same-day collisions, strict privilege checks, and optional `.sdoc.yaml` board export.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        participants: { type: 'array', items: { type: 'object' } },
+        participantsPath: { type: 'string', description: 'Optional workspace-relative `.json` path produced by sekundo_privilege_import_csv' },
+        weeks: { type: 'array', items: { type: 'object' } },
+        history: { type: 'array', items: { type: 'object' } },
+        rules: { type: 'object' },
+        outputBoardYamlPath: { type: 'string', description: 'Optional workspace-relative `.yaml` path to save the generated Notice Board `.sdoc.yaml`' },
+      },
+    },
+  },
+  {
+    name: 'sekundo_territory_import',
+    description:
+      'Imports territories and addresses (.xlsx, .csv, .geojson, .json) 100% offline with LGPD privacySafeMode=true default (scrubs notes & observational line2), dispatch_hub extraction, and GIS quality preflight.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        inputPath: { type: 'string', description: 'Safe workspace-relative path (.xlsx, .csv, .geojson, .json)' },
+        text: { type: 'string', description: 'Inline CSV/GeoJSON/JSON text (alternative to inputPath)' },
+        format: { type: 'string', enum: ['xlsx', 'csv', 'geojson', 'json'] },
+        privacySafeMode: { type: 'boolean', default: true },
+        outputJsonPath: { type: 'string', description: 'Optional workspace-relative `.json` path to save normalized territories + addresses' },
+        outputGeoJsonPath: { type: 'string', description: 'Optional workspace-relative `.geojson` path to save LGPD-safe GeoJSON' },
+      },
+    },
+  },
+  {
+    name: 'sekundo_territory_recency_and_assign',
+    description:
+      'Audits territory recency 100% offline (overdue >60d/>90d, never worked in service year, available oldest-first) and proposes balanced assignments respecting maxOpenPerOperator.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        registryPath: { type: 'string', description: 'Optional workspace-relative `.json` path produced by sekundo_territory_import' },
+        territories: { type: 'array', items: { type: 'object' } },
+        historyByTerritory: { type: 'object' },
+        referenceDate: { type: 'string', description: 'ISO YYYY-MM-DD or DD/MM/YYYY reference date' },
+        serviceYear: { type: 'string' },
+        operators: { type: 'array', items: { description: 'Operator name string or { name }' } },
+        maxOpenPerOperator: { type: 'number', default: 2 },
+        topN: { type: 'number', default: 15 },
+      },
+    },
+  },
+  {
+    name: 'sekundo_territory_render_pdf',
+    description:
+      'Renders Territory PDFs 100% offline (`priority_board`, `multi_cycle`, or `quadra_cards`) with metric text fitting, deduplicated headers, and full multi-page street pagination.',
+    inputSchema: {
+      type: 'object',
+      required: ['mode'],
+      properties: {
+        mode: { type: 'string', enum: ['priority_board', 'multi_cycle', 'quadra_cards'], default: 'priority_board' },
+        registryPath: { type: 'string', description: 'Optional workspace-relative `.json` path produced by sekundo_territory_import' },
+        territories: { type: 'array', items: { type: 'object' } },
+        addresses: { type: 'array', items: { type: 'object' } },
+        historyByTerritory: { type: 'object' },
+        serviceYears: { type: 'array', items: { type: 'string' } },
+        referenceDate: { type: 'string' },
+        operators: { type: 'array' },
+        title: { type: 'string' },
+        subtitle: { type: 'string' },
+        editable: { type: 'boolean', default: false },
+        outputPath: { type: 'string', description: 'Optional workspace-relative `.pdf` path to save the rendered PDF' },
+      },
+    },
+  },
 ];
 
 export const MCP_RESOURCES = [
@@ -493,7 +592,7 @@ export function resolveSafeWorkspacePath(rawPath, workdirOverride) {
 
   const ext = path.extname(resolved).toLowerCase();
   if (!ALLOWED_BOARD_EXTENSIONS.has(ext)) {
-    throw new Error(`Path Guard: disallowed file extension "${ext || '(none)'}". Allowed: .yaml, .yml, .json, .pdf.`);
+    throw new Error(`Path Guard: disallowed file extension "${ext || '(none)'}". Allowed: .yaml, .yml, .json, .pdf, .csv, .xlsx, .kml, .geojson.`);
   }
 
   // Check symlink escape on existing target or nearest existing parent directory
@@ -854,6 +953,194 @@ export async function executeTool(name, args = {}) {
         editableFieldCount: rendered.fieldCount,
         columnCount: rendered.columnCount,
         renderedItems: rendered.renderedItems,
+        bytes: rendered.pdfBuffer.length,
+        savedPath,
+        pdfBase64: rendered.pdfBuffer.toString('base64'),
+      };
+    }
+
+    // -----------------------------------------------------------------------
+    // MCP v3.2 Offline Privilege, Rotation & Territory GIS/PDF Tools (#19..#23)
+    // -----------------------------------------------------------------------
+    case 'sekundo_privilege_import_csv': {
+      let csvText = typeof args.csvText === 'string' ? args.csvText : '';
+      let sourcePath = null;
+      if (!csvText && args.csvPath) {
+        sourcePath = resolveSafeWorkspacePath(args.csvPath);
+        csvText = fs.readFileSync(sourcePath, 'utf8');
+      }
+      if (!csvText.trim()) {
+        return { ok: false, error: 'Provide either csvText or a safe workspace csvPath.' };
+      }
+      const imported = importPrivilegeMatrixCsv(csvText, {
+        preserveExplicitCapabilities: args.preserveExplicitCapabilities !== false,
+      });
+      let savedJsonPath = null;
+      if (args.outputJsonPath) {
+        savedJsonPath = resolveSafeWorkspacePath(args.outputJsonPath);
+        if (path.extname(savedJsonPath).toLowerCase() !== '.json') {
+          throw new Error('Path Guard: outputJsonPath must end with .json.');
+        }
+        fs.mkdirSync(path.dirname(savedJsonPath), { recursive: true });
+        fs.writeFileSync(savedJsonPath, JSON.stringify(imported, null, 2), 'utf8');
+      }
+      return { ok: true, sourcePath, savedJsonPath, ...imported };
+    }
+
+    case 'sekundo_schedule_auto_assign': {
+      let participants = Array.isArray(args.participants) ? args.participants : [];
+      if (participants.length === 0 && args.participantsPath) {
+        const pPath = resolveSafeWorkspacePath(args.participantsPath);
+        const raw = JSON.parse(fs.readFileSync(pPath, 'utf8'));
+        participants = Array.isArray(raw) ? raw : Array.isArray(raw?.participants) ? raw.participants : [];
+      }
+      const result = autoAssignScheduleOffline({
+        participants,
+        weeks: args.weeks,
+        history: args.history,
+        rules: args.rules,
+      });
+      let savedBoardYamlPath = null;
+      let boardSdocYaml = null;
+      if (args.outputBoardYamlPath) {
+        savedBoardYamlPath = resolveSafeWorkspacePath(args.outputBoardYamlPath);
+        const built = buildBoardSdocYaml({
+          title: args.title || 'QUADRO DE DESIGNACOES',
+          subtitle: args.subtitle || 'Escala Prevista — Sekundo MCP v3.2',
+          assignments: result.boardAssignments,
+        });
+        boardSdocYaml = built.sdocYaml;
+        fs.mkdirSync(path.dirname(savedBoardYamlPath), { recursive: true });
+        fs.writeFileSync(savedBoardYamlPath, boardSdocYaml, 'utf8');
+      }
+      return { ok: true, savedBoardYamlPath, ...result };
+    }
+
+    case 'sekundo_territory_import': {
+      let buffer = null;
+      let text = typeof args.text === 'string' ? args.text : '';
+      let sourcePath = null;
+      let fileName = args.fileName || '';
+      if (args.inputPath) {
+        sourcePath = resolveSafeWorkspacePath(args.inputPath);
+        fileName = path.basename(sourcePath);
+        if (path.extname(sourcePath).toLowerCase() === '.xlsx') {
+          buffer = fs.readFileSync(sourcePath);
+        } else {
+          text = fs.readFileSync(sourcePath, 'utf8');
+        }
+      }
+      if (!buffer && !text.trim()) {
+        return { ok: false, error: 'Provide either text or a safe workspace inputPath.' };
+      }
+      const imported = importTerritoriesOffline({
+        buffer,
+        text,
+        format: args.format,
+        fileName,
+        privacySafeMode: args.privacySafeMode !== false,
+      });
+      let savedJsonPath = null;
+      if (args.outputJsonPath) {
+        savedJsonPath = resolveSafeWorkspacePath(args.outputJsonPath);
+        if (path.extname(savedJsonPath).toLowerCase() !== '.json') {
+          throw new Error('Path Guard: outputJsonPath must end with .json.');
+        }
+        fs.mkdirSync(path.dirname(savedJsonPath), { recursive: true });
+        fs.writeFileSync(
+          savedJsonPath,
+          JSON.stringify(
+            {
+              territories: imported.territories,
+              addresses: imported.addresses,
+              preflight: imported.preflight,
+            },
+            null,
+            2
+          ),
+          'utf8'
+        );
+      }
+      let savedGeoJsonPath = null;
+      if (args.outputGeoJsonPath) {
+        savedGeoJsonPath = resolveSafeWorkspacePath(args.outputGeoJsonPath);
+        fs.mkdirSync(path.dirname(savedGeoJsonPath), { recursive: true });
+        fs.writeFileSync(savedGeoJsonPath, JSON.stringify(imported.geojson, null, 2), 'utf8');
+      }
+      return {
+        ok: true,
+        sourcePath,
+        savedJsonPath,
+        savedGeoJsonPath,
+        format: imported.format,
+        privacySafeMode: imported.privacySafeMode,
+        territoriesCount: imported.territoriesCount,
+        addressesCount: imported.addressesCount,
+        georeferencedCount: imported.georeferencedCount,
+        scrubbedNotesCount: imported.scrubbedNotesCount,
+        scrubbedLine2Count: imported.scrubbedLine2Count,
+        preflight: imported.preflight,
+        territories: imported.territories,
+        addresses: imported.addresses,
+      };
+    }
+
+    case 'sekundo_territory_recency_and_assign': {
+      let territories = Array.isArray(args.territories) ? args.territories : [];
+      if (territories.length === 0 && args.registryPath) {
+        const regPath = resolveSafeWorkspacePath(args.registryPath);
+        const parsed = JSON.parse(fs.readFileSync(regPath, 'utf8'));
+        territories = Array.isArray(parsed?.territories) ? parsed.territories : [];
+      }
+      const report = computeTerritoryRecencyAndAssignOffline({
+        territories,
+        historyByTerritory: args.historyByTerritory || {},
+        referenceDate: args.referenceDate,
+        serviceYear: args.serviceYear,
+        operators: args.operators || [],
+        maxOpenPerOperator: args.maxOpenPerOperator,
+        topN: args.topN,
+      });
+      return { ok: true, ...report };
+    }
+
+    case 'sekundo_territory_render_pdf': {
+      let territories = Array.isArray(args.territories) ? args.territories : [];
+      let addresses = Array.isArray(args.addresses) ? args.addresses : [];
+      if (args.registryPath && (territories.length === 0 || addresses.length === 0)) {
+        const regPath = resolveSafeWorkspacePath(args.registryPath);
+        const parsed = JSON.parse(fs.readFileSync(regPath, 'utf8'));
+        if (territories.length === 0 && Array.isArray(parsed?.territories)) territories = parsed.territories;
+        if (addresses.length === 0 && Array.isArray(parsed?.addresses)) addresses = parsed.addresses;
+      }
+      const rendered = renderTerritoryPdfOffline({
+        mode: args.mode || 'priority_board',
+        territories,
+        addresses,
+        historyByTerritory: args.historyByTerritory || {},
+        serviceYears: args.serviceYears,
+        referenceDate: args.referenceDate,
+        operators: args.operators,
+        title: args.title,
+        subtitle: args.subtitle,
+        editable: args.editable === true,
+        orientation: args.orientation,
+      });
+      let savedPath = null;
+      if (args.outputPath) {
+        savedPath = resolveSafeWorkspacePath(args.outputPath);
+        if (path.extname(savedPath).toLowerCase() !== '.pdf') {
+          throw new Error('Path Guard: outputPath for sekundo_territory_render_pdf must end with .pdf.');
+        }
+        fs.mkdirSync(path.dirname(savedPath), { recursive: true });
+        fs.writeFileSync(savedPath, rendered.pdfBuffer);
+      }
+      return {
+        ok: true,
+        mimeType: 'application/pdf',
+        mode: rendered.mode,
+        pageCount: rendered.pageCount,
+        editable: Boolean(rendered.editable),
         bytes: rendered.pdfBuffer.length,
         savedPath,
         pdfBase64: rendered.pdfBuffer.toString('base64'),

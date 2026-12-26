@@ -422,6 +422,7 @@ export function SekundoInspectorDrawer({
               variant="ghost"
               size="sm"
               icon="close"
+              label="Fechar"
               accessibilityLabel="Fechar painel"
               onPress={onClose}
             />

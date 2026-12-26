@@ -26,6 +26,7 @@ import {
 } from '@sekundo/core';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { useSekundoTheme } from '../theme/ThemeContext';
+import { SekundoButton } from './ui/kit';
 
 export interface PrivilegeMatrixModalProps {
   visible: boolean;
@@ -305,117 +306,101 @@ export function PrivilegeMatrixModal({
             </View>
 
             <View style={styles.topActionsRow}>
-              <Pressable
+              <SekundoButton
                 testID="priv-modal-btn-search"
-                accessibilityRole="button"
+                size="sm"
+                variant={showFilterBar ? 'primary' : 'secondary'}
+                icon="search"
+                label="Filtrar"
                 accessibilityLabel="Filtrar Usuários"
-                {...webTitle('Filtrar Usuários por Nome, Grade, Escalão ou Grupo')}
-                style={[styles.iconActionBtn, showFilterBar && styles.cadBtnActive]}
                 onPress={() => setShowFilterBar((prev) => !prev)}
-              >
-                <Text style={styles.iconActionGlyph}>🔍</Text>
-              </Pressable>
+              />
 
               {!readOnly && (
                 <>
-                  <Pressable
+                  <SekundoButton
                     testID="priv-modal-btn-add-user"
-                    accessibilityRole="button"
+                    size="sm"
+                    variant={showAddUserBar ? 'primary' : 'secondary'}
+                    icon="plus"
+                    label="Novo"
                     accessibilityLabel="Novo Usuário"
-                    {...webTitle('Adicionar Novo Usuário')}
-                    style={[styles.iconActionBtn, showAddUserBar && styles.cadBtnActive]}
                     onPress={() => {
                       setShowAddUserBar((prev) => !prev);
                       setShowAddPrivilegeBar(false);
                     }}
-                  >
-                    <Text style={styles.iconActionGlyph}>➕</Text>
-                  </Pressable>
+                  />
 
-                  <Pressable
+                  <SekundoButton
                     testID="priv-modal-btn-add-priv"
-                    accessibilityRole="button"
+                    size="sm"
+                    variant={showAddPrivilegeBar ? 'primary' : 'secondary'}
+                    icon="sliders"
+                    label="Coluna"
                     accessibilityLabel="Novo Privilégio Customizado"
-                    {...webTitle('Criar Novo Privilégio Customizado na Planilha')}
-                    style={[styles.iconActionBtn, showAddPrivilegeBar && styles.cadBtnActive]}
                     onPress={() => {
                       setShowAddPrivilegeBar((prev) => !prev);
                       setShowAddUserBar(false);
                     }}
-                  >
-                    <Text style={styles.iconActionGlyph}>🏷️</Text>
-                  </Pressable>
+                  />
 
-                  <Pressable
+                  <SekundoButton
                     testID="priv-modal-btn-pairing"
-                    accessibilityRole="button"
+                    size="sm"
+                    variant={strictSameCategoryPairing ? 'primary' : 'secondary'}
+                    icon="link"
+                    label={strictSameCategoryPairing ? 'Duplas' : 'Livre'}
                     accessibilityLabel={
                       strictSameCategoryPairing ? 'Duplas: Mesma Grade' : 'Duplas: Misto Livre'
                     }
-                    {...webTitle(
-                      strictSameCategoryPairing ? 'Duplas: Mesma Grade (A/B)' : 'Duplas: Misto Livre'
-                    )}
-                    style={[
-                      styles.iconActionBtn,
-                      strictSameCategoryPairing && {
-                        borderColor: '#38BDF8',
-                        backgroundColor: '#0C4A6E',
-                      },
-                    ]}
                     onPress={() => setStrictSameCategoryPairing((prev) => !prev)}
-                  >
-                    <Text style={styles.iconActionGlyph}>🔗</Text>
-                  </Pressable>
+                  />
 
                   {onAutoAssignCurrentWeek && (
-                    <Pressable
+                    <SekundoButton
                       testID="priv-modal-btn-auto-week"
-                      accessibilityRole="button"
+                      size="sm"
+                      variant="success"
+                      icon="sparkles"
+                      label="Semana"
                       accessibilityLabel="Auto-Designar Semana"
-                      {...webTitle('Auto-Designar Semana Atual')}
-                      style={[styles.iconActionBtn, styles.cadBtnEmerald]}
                       onPress={() => onAutoAssignCurrentWeek(strictSameCategoryPairing)}
-                    >
-                      <Text style={styles.iconActionGlyph}>⚡</Text>
-                    </Pressable>
+                    />
                   )}
 
                   {onAutoAssignAllWeeks && (
-                    <Pressable
+                    <SekundoButton
                       testID="priv-modal-btn-auto-all"
-                      accessibilityRole="button"
-                      accessibilityLabel="Auto-Designar 9 Semanas"
-                      {...webTitle('Auto-Designar Todas as 9 Semanas')}
-                      style={[styles.iconActionBtn, styles.cadBtnGold]}
+                      size="sm"
+                      variant="primary"
+                      icon="calendar"
+                      label="Todas"
+                      accessibilityLabel="Auto-Designar Todas as Semanas"
                       onPress={() => onAutoAssignAllWeeks(strictSameCategoryPairing)}
-                    >
-                      <Text style={styles.iconActionGlyph}>🪄</Text>
-                    </Pressable>
+                    />
                   )}
 
-                  <Pressable
+                  <SekundoButton
                     testID="priv-modal-btn-reset"
-                    accessibilityRole="button"
+                    size="sm"
+                    variant="secondary"
+                    icon="undo"
+                    label="Zerar"
                     accessibilityLabel="Zerar Rotação"
-                    {...webTitle('Zerar Contadores de Rotação')}
-                    style={styles.iconActionBtn}
                     onPress={handleResetRotationLedger}
-                  >
-                    <Text style={styles.iconActionGlyph}>↺</Text>
-                  </Pressable>
+                  />
                 </>
               )}
 
-              <Pressable
+              <SekundoButton
                 testID="priv-modal-btn-close"
-                accessibilityRole="button"
+                size="sm"
+                variant="danger"
+                icon="close"
+                label="Fechar"
                 accessibilityLabel="Fechar"
-                {...webTitle('Fechar Matriz de Privilégios')}
-                style={[styles.iconActionBtn, styles.cadBtnDanger]}
                 onPress={onClose}
-              >
-                <Text style={[styles.iconActionGlyph, { color: '#FECACA' }]}>✕</Text>
-              </Pressable>
+              />
             </View>
           </View>
 
@@ -479,9 +464,13 @@ export function PrivilegeMatrixModal({
                   {newUserAdminSeal ? '👑 Selo Admin' : '👁️ Consulta'}
                 </Text>
               </Pressable>
-              <Pressable style={[styles.cadBtn, styles.cadBtnEmerald]} onPress={handleCreateUser}>
-                <Text style={[styles.cadBtnText, { color: '#ECFDF5' }]}>💾</Text>
-              </Pressable>
+              <SekundoButton
+                size="sm"
+                variant="success"
+                icon="check"
+                label="Salvar"
+                onPress={handleCreateUser}
+              />
             </View>
           )}
 

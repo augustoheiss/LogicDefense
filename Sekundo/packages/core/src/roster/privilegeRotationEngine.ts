@@ -1036,11 +1036,14 @@ export function inferSlotRequiredCapability(
 ): InferredSlotRequirement {
   const norm = normalizePersonKey(slotLabel);
 
-  // Block 3: Study / Team Review (30m) — requires Conductor + Reader
+  // Block 3: Study / Team Review (30m) — requires Conductor + Reader (PT / ES / EN)
   if (
     norm.includes('revisao de procedimentos') ||
     norm.includes('estudo') ||
-    norm.includes('30 min')
+    norm.includes('estudio') ||
+    norm.includes('study') ||
+    norm.includes('30 min') ||
+    norm.includes('30m')
   ) {
     return {
       primaryCapability: 'cap_estudo_dirigido_condutor',
@@ -1050,8 +1053,14 @@ export function inferSlotRequiredCapability(
     };
   }
 
-  // Block 1: Reading (4m)
-  if (norm.includes('leitura') || norm.includes('4 min')) {
+  // Block 1: Technical Reading (4m) — strictly scoped to Block 1 (or explicit reading title)
+  // Prevents Block 2 practice dyads whose label mentions "(4 min)" from losing their partner!
+  const hasExplicitReadingTerm =
+    norm.includes('leitura') || norm.includes('lectura') || norm.includes('reading');
+  const isBlock1FourMinSlot =
+    sectionIndex === 0 &&
+    (slotIndexInSection >= 2 || /\b4\s*min\b|\(4m\)/.test(norm));
+  if ((hasExplicitReadingTerm && sectionIndex !== 1) || isBlock1FourMinSlot) {
     return {
       primaryCapability: 'cap_leitura_tecnica',
       requiresPartner: false,
@@ -1061,7 +1070,12 @@ export function inferSlotRequiredCapability(
   }
 
   // Block 1: Indicator Analysis (10m)
-  if (norm.includes('analise de indicadores') || (sectionIndex === 0 && slotIndexInSection === 1)) {
+  if (
+    norm.includes('analise de indicadores') ||
+    norm.includes('perlas') ||
+    norm.includes('joias') ||
+    (sectionIndex === 0 && slotIndexInSection === 1)
+  ) {
     return {
       primaryCapability: 'cap_analise_aprofundada',
       requiresPartner: false,
@@ -1086,8 +1100,14 @@ export function inferSlotRequiredCapability(
     };
   }
 
-  // Block 2: Individual Case Presentation (Discurso / Exposição)
-  if (norm.includes('caso pratico') || norm.includes('exposicao')) {
+  // Block 2: Individual Case Presentation (Discurso / Exposição / Talk — solo)
+  if (
+    norm.includes('caso pratico') ||
+    norm.includes('exposicao') ||
+    norm.includes('discurso') ||
+    norm.includes('palestra') ||
+    /\btalk\b/.test(norm)
+  ) {
     return {
       primaryCapability: 'cap_pratica_4_discurso',
       requiresPartner: false,
@@ -1096,11 +1116,15 @@ export function inferSlotRequiredCapability(
     };
   }
 
-  // Block 2: Dyad Simulations (Simulação / Prática / Dinâmica)
+  // Block 2: Dyad Simulations (Simulação / Prática / Dinâmica / Conversação — PT / ES / EN)
   if (
     norm.includes('simulacao') ||
-    norm.includes('pratica de acompanhamento') ||
+    norm.includes('pratica') ||
     norm.includes('dinamica') ||
+    norm.includes('conversa') ||
+    norm.includes('conversacion') ||
+    norm.includes('interes') ||
+    norm.includes('discipulo') ||
     sectionIndex === 1
   ) {
     const praticaCap: CapabilityKey =

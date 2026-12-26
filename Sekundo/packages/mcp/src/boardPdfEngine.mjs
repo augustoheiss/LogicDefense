@@ -78,6 +78,72 @@ function hexToPdfRgb(hex) {
   return '0.060 0.090 0.160';
 }
 
+// Compact Helvetica proportional width ratios (fraction of 1em) for zero-dep metric fitting
+const NARROW_CHARS = new Set(" !|iIljft1.,;:'`()[]/\\-");
+const WIDE_CHARS = new Set('MWQO@%&mw');
+const UPPER_MED_CHARS = new Set('ABCDEFGHKLNPRSTUVXYZ023456789');
+
+export function estimateHelveticaWidthPt(text, fontSizePt, isBold = false) {
+  const safe = toWinAnsiAsciiSafe(text);
+  let units = 0;
+  for (let i = 0; i < safe.length; i++) {
+    const ch = safe[i];
+    if (NARROW_CHARS.has(ch)) units += 0.30;
+    else if (WIDE_CHARS.has(ch)) units += 0.84;
+    else if (UPPER_MED_CHARS.has(ch) || (ch >= '\u00C0' && ch <= '\u00DF')) units += 0.67;
+    else units += 0.54;
+  }
+  return units * fontSizePt * (isBold ? 1.06 : 1.0);
+}
+
+/**
+ * Fits text inside `maxWidthPt` by auto-shrinking fontSize down to `minFontSizePt`
+ * and truncating cleanly with `...` only if still wider.
+ */
+export function fitTextToBoxWidthPt(text, fontSizePt, isBold, maxWidthPt) {
+  const safe = toWinAnsiAsciiSafe(text);
+  if (!safe || maxWidthPt <= 4) {
+    return { text: safe, fontSize: fontSizePt, widthPt: 0, truncated: false };
+  }
+  const usableW = Math.max(4, maxWidthPt - 1.5);
+  let size = Number(fontSizePt || 8);
+  let widthPt = estimateHelveticaWidthPt(safe, size, isBold);
+  if (widthPt <= usableW) {
+    return { text: safe, fontSize: size, widthPt, truncated: false };
+  }
+
+  // Step 1: Progressive auto-shrink (down to 78% of nominal, floor 4.8pt)
+  const minSize = Number(Math.max(4.8, size * 0.78).toFixed(1));
+  while (size > minSize && widthPt > usableW) {
+    size = Number(Math.max(minSize, size - 0.3).toFixed(1));
+    widthPt = estimateHelveticaWidthPt(safe, size, isBold);
+  }
+  if (widthPt <= usableW) {
+    return { text: safe, fontSize: size, widthPt, truncated: false };
+  }
+
+  // Step 2: Binary-search truncation with ellipsis "..."
+  const ellipsis = '...';
+  let lo = 0;
+  let hi = safe.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const candidate = safe.slice(0, mid).trimEnd() + ellipsis;
+    if (estimateHelveticaWidthPt(candidate, size, isBold) <= usableW) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  const finalStr = lo > 0 ? safe.slice(0, lo).trimEnd() + ellipsis : safe.slice(0, 1);
+  return {
+    text: finalStr,
+    fontSize: size,
+    widthPt: estimateHelveticaWidthPt(finalStr, size, isBold),
+    truncated: true,
+  };
+}
+
 export const DEFAULT_DEMO_BOARD_ASSIGNMENTS = [
   { id: 'item_1', sectionLabel: 'BLOCO 1 — ABERTURA E FUNDAMENTOS', partTitle: '1. Coordenação da Sessão', assignee: 'Participante 12', date: '09/10/2026', room: 'Auditório Principal' },
   { id: 'item_2', sectionLabel: 'BLOCO 1 — ABERTURA E FUNDAMENTOS', partTitle: '2. Diretrizes e Fundamentos do Ciclo (10m)', assignee: 'Participante 01', date: '09/10/2026', room: 'Auditório Principal' },
@@ -320,9 +386,22 @@ export function computeBoardLayout(state) {
 export function buildBoardSdocYaml(input) {
   const state = normalizeBoardState(input);
   const geom = computeBoardLayout(state);
+  const metaPayload = {
+    columns: state.columns,
+    rows: state.assignments.map((a) => ({
+      id: a.id,
+      sessionLabel: a.sessionLabel || undefined,
+      sectionLabel: a.sectionLabel || undefined,
+      date: a.date || '',
+      room: a.room || 'Auditório Principal',
+    })),
+  };
+  const encodedMeta = Buffer.from(JSON.stringify(metaPayload), 'utf8').toString('base64');
+
   const out = [
     '# quadro-designacoes.sdoc.yaml — Quadro Geral de Designações em Folha Única A4 (Sekundo)',
     '# Editável pelo Sekundo App (Estúdio YAML ⇄ mm / Formulários PDF) ou via MCP (@heisslab/sekundo-mcp).',
+    `# sekundo-board-meta: ${encodedMeta}`,
     'sdoc: 1',
     `name: "${yamlSafe(state.title)} (Folha Unica A4)"`,
     'page:',
@@ -389,19 +468,40 @@ export function inspectBoardSdocYaml(sdocYaml) {
   }
   const sortedNums = Array.from(slotNums).sort((a, b) => a - b);
 
-  const assignments = sortedNums.map((num) => {
+  // Restore lossless group headers, date, room & columns metadata when embedded (preserves 2-col mode!)
+  let metaRows = [];
+  let columns = 'auto';
+  const metaMatch = src.match(/^#\s*sekundo-board-meta:\s*([A-Za-z0-9+/=]+)\s*$/m);
+  if (metaMatch) {
+    try {
+      const parsedMeta = JSON.parse(Buffer.from(metaMatch[1], 'base64').toString('utf8'));
+      if (parsedMeta && Array.isArray(parsedMeta.rows)) {
+        metaRows = parsedMeta.rows;
+      }
+      if (parsedMeta && (parsedMeta.columns === 1 || parsedMeta.columns === 2 || parsedMeta.columns === 'auto')) {
+        columns = parsedMeta.columns;
+      }
+    } catch {
+      // Ignore malformed comment metadata; rely on YAML fields
+    }
+  }
+
+  const assignments = sortedNums.map((num, idx) => {
     const rawWho = fieldMap.get(`slot_${num}_assignee`) || '';
     const [assignee, ...rest] = rawWho.split('/').map((s) => s.trim()).filter(Boolean);
     const rawMeta = fieldMap.get(`slot_${num}_meta`) || '';
     const metaParts = rawMeta.split('·').map((s) => s.trim()).filter(Boolean);
+    const savedRow = metaRows[num - 1] || metaRows[idx] || {};
     return {
       index: num,
-      id: `item_${num}`,
+      id: savedRow.id || `item_${num}`,
+      sessionLabel: savedRow.sessionLabel || undefined,
+      sectionLabel: savedRow.sectionLabel || undefined,
       partTitle: fieldMap.get(`slot_${num}_part`) || `Designação ${num}`,
       assignee: assignee || rawWho || 'A designar',
       assistant: rest.length > 0 ? rest.join(' / ') : undefined,
-      date: metaParts[0] || '',
-      room: metaParts[1] || 'Auditório Principal',
+      date: metaParts[0] || savedRow.date || '',
+      room: metaParts[1] || savedRow.room || 'Auditório Principal',
     };
   });
 
@@ -411,6 +511,7 @@ export function inspectBoardSdocYaml(sdocYaml) {
     periodLabel: fieldMap.get('board_period') || '',
     footerNote: fieldMap.get('board_footer') || '',
     orientation,
+    columns,
     fieldCount: fieldMap.size,
     assignments,
   };
@@ -533,26 +634,33 @@ export function renderBoardToPdfBuffer(input, options = {}) {
   }
 
   const emitTextOp = (t) => {
-    const safe = pdfEscapeString(t.text);
-    if (!safe) return;
-    const fontKey = t.weight === 'bold' ? '/F2' : '/F1';
-    const fontSize = Number(t.size || 8);
-    const estWidthPt = toWinAnsiAsciiSafe(t.text).length * fontSize * 0.52;
     const boxWPt = mmToPt(t.w);
-    let xPt = mmToPt(t.x);
+    const isBold = t.weight === 'bold';
+    const fitted = fitTextToBoxWidthPt(t.text, Number(t.size || 8), isBold, boxWPt);
+    const safe = pdfEscapeString(fitted.text);
+    if (!safe) return;
+    const fontKey = isBold ? '/F2' : '/F1';
+    const fontSize = fitted.fontSize;
+    const boxXPt = mmToPt(t.x);
+    let xPt = boxXPt;
     if (t.align === 'right') {
-      xPt = Math.max(xPt, xPt + boxWPt - estWidthPt);
+      xPt = Math.max(boxXPt, boxXPt + boxWPt - fitted.widthPt);
     } else if (t.align === 'center') {
-      xPt = xPt + Math.max(0, (boxWPt - estWidthPt) / 2);
+      xPt = boxXPt + Math.max(0, (boxWPt - fitted.widthPt) / 2);
     }
     const baselineMm = (fontSize * 0.82) / PT_PER_MM;
     const yPt = pdfYFromTopMm(t.y + baselineMm, 0, geom.pageH);
+    const clipH = mmToPt(t.h || Math.max(4.5, (fontSize * 1.45) / PT_PER_MM));
+    const clipY = pdfYFromTopMm(t.y, t.h || Math.max(4.5, (fontSize * 1.45) / PT_PER_MM), geom.pageH);
+    ops.push('q');
+    ops.push(`${(boxXPt - 0.5).toFixed(2)} ${(clipY - 1).toFixed(2)} ${(boxWPt + 1).toFixed(2)} ${(clipH + 2).toFixed(2)} re W n`);
     ops.push('BT');
     ops.push(`${hexToPdfRgb(t.color)} rg`);
     ops.push(`${fontKey} ${fontSize} Tf`);
     ops.push(`1 0 0 1 ${xPt.toFixed(2)} ${yPt.toFixed(2)} Tm`);
     ops.push(`(${safe}) Tj`);
     ops.push('ET');
+    ops.push('Q');
   };
 
   for (const t of geom.texts) {
@@ -567,6 +675,7 @@ export function renderBoardToPdfBuffer(input, options = {}) {
         x: f.x,
         y: f.y + topPadMm,
         w: f.w,
+        h: f.h,
         text: f.value,
         size: f.size,
         weight: f.weight,
