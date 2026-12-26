@@ -256,10 +256,11 @@ export function reduceDB(state: DB, action: Action): ReducerResult {
       const mergedGoals: TableGoals = {
         ...currentGoals,
         ...goals,
-        dailyGoals: { ...(currentGoals.dailyGoals || {}), ...(goals.dailyGoals || {}) },
-        weeklyGoals: { ...(currentGoals.weeklyGoals || {}), ...(goals.weeklyGoals || {}) },
-        annualCosts: { ...(currentGoals.annualCosts || {}), ...(goals.annualCosts || {}) },
-        yearlyGoals: { ...(currentGoals.yearlyGoals || {}), ...(goals.yearlyGoals || {}) },
+        dailyGoals: goals.dailyGoals !== undefined ? { ...goals.dailyGoals } : { ...(currentGoals.dailyGoals || {}) },
+        weeklyGoals: goals.weeklyGoals !== undefined ? { ...goals.weeklyGoals } : { ...(currentGoals.weeklyGoals || {}) },
+        annualCosts: goals.annualCosts !== undefined ? { ...goals.annualCosts } : { ...(currentGoals.annualCosts || {}) },
+        yearlyGoals: goals.yearlyGoals !== undefined ? { ...goals.yearlyGoals } : currentGoals.yearlyGoals,
+        monthlyGoals: goals.monthlyGoals !== undefined ? { ...goals.monthlyGoals } : currentGoals.monthlyGoals,
       };
 
       const nextTables = tables.map((t, idx) =>

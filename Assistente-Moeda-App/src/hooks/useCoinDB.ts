@@ -49,7 +49,7 @@ import type {
 import { useAuthContext } from './useAuth';
 import { fullSync, pushToCloud, pullFromCloud } from '../storage/supabaseSync';
 import { supabase } from '@/lib/supabase';
-import { mergeRows } from '../utils/csvEngine';
+import { mergeRows, resolveTableGoalsForImport } from '../utils/csvEngine';
 import { ensureApiKeyForTable } from '../services/exportService';
 import {
   validateApiKey,
@@ -1205,10 +1205,11 @@ function useCoinDBInternal(): CoinDBState {
         goals: {
           ...current,
           ...goalUpdates,
-          dailyGoals: { ...(current.dailyGoals || {}), ...(goalUpdates.dailyGoals || {}) },
-          weeklyGoals: { ...(current.weeklyGoals || {}), ...(goalUpdates.weeklyGoals || {}) },
-          annualCosts: { ...(current.annualCosts || {}), ...(goalUpdates.annualCosts || {}) },
-          yearlyGoals: { ...(current.yearlyGoals || {}), ...(goalUpdates.yearlyGoals || {}) },
+          dailyGoals: goalUpdates.dailyGoals !== undefined ? { ...goalUpdates.dailyGoals } : { ...(current.dailyGoals || {}) },
+          weeklyGoals: goalUpdates.weeklyGoals !== undefined ? { ...goalUpdates.weeklyGoals } : { ...(current.weeklyGoals || {}) },
+          annualCosts: goalUpdates.annualCosts !== undefined ? { ...goalUpdates.annualCosts } : { ...(current.annualCosts || {}) },
+          yearlyGoals: goalUpdates.yearlyGoals !== undefined ? { ...goalUpdates.yearlyGoals } : current.yearlyGoals,
+          monthlyGoals: goalUpdates.monthlyGoals !== undefined ? { ...goalUpdates.monthlyGoals } : current.monthlyGoals,
         },
         updatedAt: new Date().toISOString(),
       };
@@ -1350,7 +1351,7 @@ function useCoinDBInternal(): CoinDBState {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         rows: [],
-        goals: payload.goals || { dailyGoals: {}, weeklyGoals: {}, annualCosts: {} },
+        goals: resolveTableGoalsForImport(undefined, payload.goals, 'new'),
         activeSectors: payload.activeSectors || ['personal_finance'],
         schema: payload.schema,
         investorProfile: payload.investorProfile,
@@ -1470,8 +1471,6 @@ function useCoinDBInternal(): CoinDBState {
 
     const updatedTables = baseTables.map((t: CoinTable) => {
       if (t.id !== targetTable!.id && t.id !== effectiveTableId) return t;
-      const currentGoals: TableGoals = t.goals || { dailyGoals: {}, weeklyGoals: {}, annualCosts: {} };
-      const goalUpdates: TableGoals = payload.goals || { dailyGoals: {}, weeklyGoals: {}, annualCosts: {} };
 
       const finalRows = mode === 'merge'
         ? mergeRows(t.rows || [], formattedRows)
@@ -1483,25 +1482,7 @@ function useCoinDBInternal(): CoinDBState {
         name: mode === 'merge' ? t.name : (payload.name && payload.name.trim() ? payload.name : t.name),
         description: mode === 'merge' ? t.description : (payload.description !== undefined ? payload.description : t.description),
         rows: finalRows,
-        goals: mode === 'merge' ? (payload.goals ? {
-          ...currentGoals,
-          ...goalUpdates,
-          dailyGoals: { ...(currentGoals.dailyGoals || {}), ...(goalUpdates.dailyGoals || {}) },
-          weeklyGoals: { ...(currentGoals.weeklyGoals || {}), ...(goalUpdates.weeklyGoals || {}) },
-          annualCosts: { ...(currentGoals.annualCosts || {}), ...(goalUpdates.annualCosts || {}) },
-          yearlyGoals: { ...(currentGoals.yearlyGoals || {}), ...(goalUpdates.yearlyGoals || {}) },
-          monthlyGoals: { ...(currentGoals.monthlyGoals || {}), ...(goalUpdates.monthlyGoals || {}) },
-          globalGoals: goalUpdates.globalGoals || currentGoals.globalGoals,
-        } : t.goals) : (payload.goals ? {
-          ...currentGoals,
-          ...goalUpdates,
-          dailyGoals: { ...(currentGoals.dailyGoals || {}), ...(goalUpdates.dailyGoals || {}) },
-          weeklyGoals: { ...(currentGoals.weeklyGoals || {}), ...(goalUpdates.weeklyGoals || {}) },
-          annualCosts: { ...(currentGoals.annualCosts || {}), ...(goalUpdates.annualCosts || {}) },
-          yearlyGoals: { ...(currentGoals.yearlyGoals || {}), ...(goalUpdates.yearlyGoals || {}) },
-          monthlyGoals: { ...(currentGoals.monthlyGoals || {}), ...(goalUpdates.monthlyGoals || {}) },
-          globalGoals: goalUpdates.globalGoals || currentGoals.globalGoals,
-        } : t.goals),
+        goals: resolveTableGoalsForImport(t.goals, payload.goals, mode),
         activeSectors: payload.activeSectors || t.activeSectors,
         schema: payload.schema || t.schema,
         investorProfile: payload.investorProfile || t.investorProfile,

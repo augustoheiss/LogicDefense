@@ -692,6 +692,162 @@ function createRawOmniTableAccumulator(matrix: string[][]): RawOmniTableAccumula
   };
 }
 
+function roundOmniGoal2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+function fillOmniDerivedGoalProfile(profile: { dailyGoal: number; weeklyGoal: number; annualCost: number }): void {
+  if (profile.weeklyGoal > 0) {
+    if (!profile.dailyGoal || profile.dailyGoal <= 0) {
+      profile.dailyGoal = roundOmniGoal2(profile.weeklyGoal / 7);
+    }
+    if (!profile.annualCost || profile.annualCost <= 0) {
+      profile.annualCost = roundOmniGoal2(profile.weeklyGoal * 52);
+    }
+  } else if (profile.dailyGoal > 0) {
+    profile.weeklyGoal = roundOmniGoal2(profile.dailyGoal * 7);
+    if (!profile.annualCost || profile.annualCost <= 0) {
+      profile.annualCost = roundOmniGoal2(profile.weeklyGoal * 52);
+    }
+  }
+}
+
+function ensureOmniBackupGoals(envelope: Record<string, any>): Record<string, any> {
+  if (!envelope.goals || typeof envelope.goals !== 'object') {
+    envelope.goals = {
+      dailyGoals: {},
+      weeklyGoals: {},
+      annualCosts: {},
+      yearlyGoals: {},
+    };
+  }
+  return envelope.goals;
+}
+
+function applyCoinBackupGoalLineToEnvelope(
+  envelope: Record<string, any>,
+  rawKey: string,
+  rawVal: string
+): boolean {
+  const keyLower = rawKey.trim().toLowerCase();
+  const numVal = parseFloat(rawVal.trim().replace(',', '.'));
+  if (!Number.isFinite(numVal)) return false;
+
+  if (keyLower === 'goal_global_daily' || keyLower === 'meta_global_diaria') {
+    const goals = ensureOmniBackupGoals(envelope);
+    if (!goals.globalGoals) goals.globalGoals = { dailyGoal: 0, weeklyGoal: 0, annualCost: 0 };
+    goals.globalGoals.dailyGoal = numVal;
+    goals.dailyGoals['global'] = numVal;
+    return true;
+  }
+  if (keyLower === 'goal_global_weekly' || keyLower === 'meta_global_semanal') {
+    const goals = ensureOmniBackupGoals(envelope);
+    if (!goals.globalGoals) goals.globalGoals = { dailyGoal: 0, weeklyGoal: 0, annualCost: 0 };
+    goals.globalGoals.weeklyGoal = numVal;
+    goals.weeklyGoals['global'] = numVal;
+    return true;
+  }
+  if (keyLower === 'goal_global_annual' || keyLower === 'meta_global_anual') {
+    const goals = ensureOmniBackupGoals(envelope);
+    if (!goals.globalGoals) goals.globalGoals = { dailyGoal: 0, weeklyGoal: 0, annualCost: 0 };
+    goals.globalGoals.annualCost = numVal;
+    goals.annualCosts['global'] = numVal;
+    return true;
+  }
+
+  const weekOverrideMatch = keyLower.match(/^(?:goal_weekly_|meta_semanal_)(\d{4})-w(\d{1,2})$/i);
+  if (weekOverrideMatch) {
+    const goals = ensureOmniBackupGoals(envelope);
+    const isoKey = `${weekOverrideMatch[1]}-W${weekOverrideMatch[2].padStart(2, '0')}`;
+    goals.weeklyGoals[isoKey] = numVal;
+    return true;
+  }
+
+  const monthlyMatch = keyLower.match(/^goal_monthly_(daily|weekly|annual)_(\d{4}-\d{2})$/i);
+  if (monthlyMatch) {
+    const [, gType, mKey] = monthlyMatch;
+    const goals = ensureOmniBackupGoals(envelope);
+    if (!goals.monthlyGoals) goals.monthlyGoals = {};
+    if (!goals.monthlyGoals[mKey]) {
+      goals.monthlyGoals[mKey] = { dailyGoal: 0, weeklyGoal: 0, annualCost: 0 };
+    }
+    if (gType === 'daily') goals.monthlyGoals[mKey].dailyGoal = numVal;
+    if (gType === 'weekly') goals.monthlyGoals[mKey].weeklyGoal = numVal;
+    if (gType === 'annual') goals.monthlyGoals[mKey].annualCost = numVal;
+    return true;
+  }
+
+  const annualMatch = keyLower.match(
+    /^(?:goal_|meta_|custo_)(daily|weekly|annual|diaria|semanal|anual)_(\d{4})$/i
+  );
+  if (annualMatch) {
+    const [, typeStr, yearStr] = annualMatch;
+    const year = parseInt(yearStr, 10);
+    const goals = ensureOmniBackupGoals(envelope);
+    let goalType = 'daily';
+    if (typeStr === 'weekly' || typeStr === 'semanal') goalType = 'weekly';
+    if (typeStr === 'annual' || typeStr === 'anual') goalType = 'annual';
+    if (goalType === 'daily') goals.dailyGoals[year] = numVal;
+    if (goalType === 'weekly') goals.weeklyGoals[year] = numVal;
+    if (goalType === 'annual') goals.annualCosts[year] = numVal;
+    if (!goals.yearlyGoals) goals.yearlyGoals = {};
+    if (!goals.yearlyGoals[year]) goals.yearlyGoals[year] = { dailyGoal: 0, weeklyGoal: 0, annualCost: 0 };
+    if (goalType === 'daily') goals.yearlyGoals[year].dailyGoal = numVal;
+    if (goalType === 'weekly') goals.yearlyGoals[year].weeklyGoal = numVal;
+    if (goalType === 'annual') goals.yearlyGoals[year].annualCost = numVal;
+    return true;
+  }
+
+  const legacyGlobalMatch = keyLower.match(
+    /^(?:goal_|meta_|custo_)(daily|weekly|annual|diaria|semanal|anual)$/i
+  );
+  if (legacyGlobalMatch) {
+    const typeStr = legacyGlobalMatch[1];
+    const goals = ensureOmniBackupGoals(envelope);
+    if (!goals.globalGoals) goals.globalGoals = { dailyGoal: 0, weeklyGoal: 0, annualCost: 0 };
+    if (typeStr === 'weekly' || typeStr === 'semanal') {
+      goals.globalGoals.weeklyGoal = numVal;
+      goals.weeklyGoals['global'] = numVal;
+    } else if (typeStr === 'annual' || typeStr === 'anual') {
+      goals.globalGoals.annualCost = numVal;
+      goals.annualCosts['global'] = numVal;
+    } else {
+      goals.globalGoals.dailyGoal = numVal;
+      goals.dailyGoals['global'] = numVal;
+    }
+    return true;
+  }
+
+  return false;
+}
+
+function finalizeOmniBackupEnvelopeGoals(envelope: Record<string, any>): void {
+  const goals = envelope.goals;
+  if (!goals || typeof goals !== 'object') return;
+  if (goals.globalGoals) {
+    fillOmniDerivedGoalProfile(goals.globalGoals);
+    if (goals.globalGoals.dailyGoal > 0) goals.dailyGoals['global'] = goals.globalGoals.dailyGoal;
+    if (goals.globalGoals.weeklyGoal > 0) goals.weeklyGoals['global'] = goals.globalGoals.weeklyGoal;
+    if (goals.globalGoals.annualCost > 0) goals.annualCosts['global'] = goals.globalGoals.annualCost;
+  }
+  if (goals.yearlyGoals) {
+    for (const [yStr, yg] of Object.entries<any>(goals.yearlyGoals)) {
+      fillOmniDerivedGoalProfile(yg);
+      const yNum = Number(yStr);
+      if (!isNaN(yNum)) {
+        if (goals.dailyGoals[yNum] === undefined && yg.dailyGoal > 0) goals.dailyGoals[yNum] = yg.dailyGoal;
+        if (goals.weeklyGoals[yNum] === undefined && yg.weeklyGoal > 0) goals.weeklyGoals[yNum] = yg.weeklyGoal;
+        if (goals.annualCosts[yNum] === undefined && yg.annualCost > 0) goals.annualCosts[yNum] = yg.annualCost;
+      }
+    }
+  }
+  if (goals.monthlyGoals) {
+    for (const mg of Object.values<any>(goals.monthlyGoals)) {
+      fillOmniDerivedGoalProfile(mg);
+    }
+  }
+}
+
 function stepRawOmniMatrixRow(line: string[], r: number, acc: RawOmniTableAccumulator): void {
   if (line.every((cell) => cell.trim() === '')) return;
 
@@ -735,6 +891,8 @@ function stepRawOmniMatrixRow(line: string[], r: number, acc: RawOmniTableAccumu
       } else if (k === 'monthly_contribution_goal' && acc.coinBackupEnvelope.investorProfile) {
         acc.coinBackupEnvelope.investorProfile.monthlyContributionGoal =
           parseFloat(secondCell) || undefined;
+      } else {
+        applyCoinBackupGoalLineToEnvelope(acc.coinBackupEnvelope, k, secondCell);
       }
     } else if (firstCell.startsWith('##')) {
       const fullBannerLine = line.join(',').trim();
@@ -869,6 +1027,7 @@ function stepRawOmniMatrixRow(line: string[], r: number, acc: RawOmniTableAccumu
     if (acc.coinBackupTableId && !obj._container_id) obj._container_id = acc.coinBackupTableId;
     if (acc.coinBackupTableName && !obj._table_name) obj._table_name = acc.coinBackupTableName;
     if (!acc.coinEnvelopeAttached && Object.keys(acc.coinBackupEnvelope).length > 0) {
+      finalizeOmniBackupEnvelopeGoals(acc.coinBackupEnvelope);
       obj._table_envelope_json = JSON.stringify(acc.coinBackupEnvelope);
       acc.coinEnvelopeAttached = true;
     }

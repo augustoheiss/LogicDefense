@@ -283,7 +283,6 @@ function prepareCsvPreamble(csvText: string): PreparedCsvPreamble | null {
       weeklyGoals: {},
       annualCosts: {},
       yearlyGoals: {},
-      globalGoals: { dailyGoal: 0, weeklyGoal: 0, annualCost: 0 },
     },
   };
 
@@ -326,8 +325,6 @@ function prepareCsvPreamble(csvText: string): PreparedCsvPreamble | null {
     };
   }
 
-  const currentYear = new Date().getFullYear();
-
   metadataLines.forEach((line) => {
     if (line.startsWith('##')) return;
     const lineDelim = detectDelimiter(line);
@@ -336,7 +333,7 @@ function prepareCsvPreamble(csvText: string): PreparedCsvPreamble | null {
       const rawKey = parts[0];
       const keyLower = rawKey.toLowerCase();
       const valStr = parts[1];
-      const numVal = parseFloat(valStr);
+      const numVal = parseFloat(valStr.replace(',', '.'));
 
       if (keyLower === 'table_id' || keyLower === 'tableid' || keyLower === 'id_planilha') {
         metaObj.tableId = valStr;
@@ -373,109 +370,13 @@ function prepareCsvPreamble(csvText: string): PreparedCsvPreamble | null {
         metaObj.goals![rawKey] = finalVal;
 
         if (!isNaN(numVal)) {
-          const dGoals = metaObj.tableGoals!.dailyGoals as Record<number | string, number>;
-          const wGoals = metaObj.tableGoals!.weeklyGoals as Record<number | string, number>;
-          const aCosts = metaObj.tableGoals!.annualCosts as Record<number | string, number>;
-
-          if (!metaObj.tableGoals!.globalGoals) {
-            metaObj.tableGoals!.globalGoals = { dailyGoal: 0, weeklyGoal: 0, annualCost: 0 };
-          }
-          if (!metaObj.tableGoals!.monthlyGoals) {
-            metaObj.tableGoals!.monthlyGoals = {};
-          }
-
-          if (keyLower === 'goal_global_daily' || keyLower === 'meta_global_diaria') {
-            metaObj.tableGoals!.globalGoals.dailyGoal = numVal;
-            dGoals['global'] = numVal;
-            dGoals[currentYear] = numVal;
-          } else if (keyLower === 'goal_global_weekly' || keyLower === 'meta_global_semanal') {
-            metaObj.tableGoals!.globalGoals.weeklyGoal = numVal;
-            wGoals['global'] = numVal;
-            wGoals[currentYear] = numVal;
-          } else if (keyLower === 'goal_global_annual' || keyLower === 'meta_global_anual') {
-            metaObj.tableGoals!.globalGoals.annualCost = numVal;
-            aCosts['global'] = numVal;
-            aCosts[currentYear] = numVal;
-          } else if (/^(?:goal_weekly_|meta_semanal_)(\d{4}-W\d{2})$/i.test(keyLower)) {
-            const match = keyLower.match(/^(?:goal_weekly_|meta_semanal_)(\d{4}-W\d{2})$/i);
-            if (match) {
-              wGoals[match[1].toUpperCase()] = numVal;
-            }
-          } else if (/^goal_monthly_(daily|weekly|annual)_(\d{4}-\d{2})$/i.test(keyLower)) {
-            const match = keyLower.match(/^goal_monthly_(daily|weekly|annual)_(\d{4}-\d{2})$/i);
-            if (match) {
-              const [, gType, mKey] = match;
-              if (!metaObj.tableGoals!.monthlyGoals[mKey]) {
-                metaObj.tableGoals!.monthlyGoals[mKey] = { dailyGoal: 0, weeklyGoal: 0, annualCost: 0 };
-              }
-              if (gType === 'daily') metaObj.tableGoals!.monthlyGoals[mKey].dailyGoal = numVal;
-              if (gType === 'weekly') metaObj.tableGoals!.monthlyGoals[mKey].weeklyGoal = numVal;
-              if (gType === 'annual') metaObj.tableGoals!.monthlyGoals[mKey].annualCost = numVal;
-            }
-          } else if (/^(?:goal_|meta_|custo_)(daily|weekly|annual|diaria|semanal|anual)_(\d{4})$/i.test(keyLower)) {
-            const annualMatch = keyLower.match(
-              /^(?:goal_|meta_|custo_)(daily|weekly|annual|diaria|semanal|anual)_(\d{4})$/i
-            );
-            if (annualMatch) {
-              const [, typeStr, yearStr] = annualMatch;
-              const year = parseInt(yearStr, 10);
-              let goalType = 'daily';
-              if (typeStr === 'weekly' || typeStr === 'semanal') goalType = 'weekly';
-              if (typeStr === 'annual' || typeStr === 'anual') goalType = 'annual';
-
-              if (goalType === 'daily') dGoals[year] = numVal;
-              if (goalType === 'weekly') wGoals[year] = numVal;
-              if (goalType === 'annual') aCosts[year] = numVal;
-
-              const currentYg = metaObj.tableGoals!.yearlyGoals![year] || {
-                dailyGoal: 0,
-                weeklyGoal: 0,
-                annualCost: 0,
-              };
-              if (goalType === 'daily') currentYg.dailyGoal = numVal;
-              if (goalType === 'weekly') currentYg.weeklyGoal = numVal;
-              if (goalType === 'annual') currentYg.annualCost = numVal;
-              metaObj.tableGoals!.yearlyGoals![year] = currentYg;
-            }
-          } else if (/^(?:goal_|meta_|custo_)?(daily|weekly|annual|diaria|semanal|anual)$/i.test(keyLower)) {
-            const globalMatch = keyLower.match(
-              /^(?:goal_|meta_|custo_)?(daily|weekly|annual|diaria|semanal|anual)$/i
-            );
-            if (globalMatch) {
-              const typeStr = globalMatch[1];
-              let goalType = 'daily';
-              if (typeStr === 'weekly' || typeStr === 'semanal') goalType = 'weekly';
-              if (typeStr === 'annual' || typeStr === 'anual') goalType = 'annual';
-
-              if (goalType === 'daily') {
-                metaObj.tableGoals!.globalGoals.dailyGoal = numVal;
-                dGoals['global'] = numVal;
-                dGoals[currentYear] = numVal;
-              } else if (goalType === 'weekly') {
-                metaObj.tableGoals!.globalGoals.weeklyGoal = numVal;
-                wGoals['global'] = numVal;
-                wGoals[currentYear] = numVal;
-              } else if (goalType === 'annual') {
-                metaObj.tableGoals!.globalGoals.annualCost = numVal;
-                aCosts['global'] = numVal;
-                aCosts[currentYear] = numVal;
-              }
-
-              const currentYg = metaObj.tableGoals!.yearlyGoals![currentYear] || {
-                dailyGoal: 0,
-                weeklyGoal: 0,
-                annualCost: 0,
-              };
-              if (goalType === 'daily') currentYg.dailyGoal = numVal;
-              if (goalType === 'weekly') currentYg.weeklyGoal = numVal;
-              if (goalType === 'annual') currentYg.annualCost = numVal;
-              metaObj.tableGoals!.yearlyGoals![currentYear] = currentYg;
-            }
-          }
+          applyGoalKeyToTableGoals(metaObj.tableGoals!, keyLower, numVal);
         }
       }
     }
   });
+
+  finalizeDerivedGoalProfiles(metaObj.tableGoals!);
 
   return {
     cleaned,
@@ -484,6 +385,279 @@ function prepareCsvPreamble(csvText: string): PreparedCsvPreamble | null {
     schemaMarkerLineIdx,
     metaObj,
   };
+}
+
+function roundGoal2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+function fillDerivedGoalProfile(profile: { dailyGoal: number; weeklyGoal: number; annualCost: number }): void {
+  if (profile.weeklyGoal > 0) {
+    if (!profile.dailyGoal || profile.dailyGoal <= 0) {
+      profile.dailyGoal = roundGoal2(profile.weeklyGoal / 7);
+    }
+    if (!profile.annualCost || profile.annualCost <= 0) {
+      profile.annualCost = roundGoal2(profile.weeklyGoal * 52);
+    }
+  } else if (profile.dailyGoal > 0) {
+    profile.weeklyGoal = roundGoal2(profile.dailyGoal * 7);
+    if (!profile.annualCost || profile.annualCost <= 0) {
+      profile.annualCost = roundGoal2(profile.weeklyGoal * 52);
+    }
+  }
+}
+
+export function finalizeDerivedGoalProfiles(tableGoals: TableGoals): TableGoals {
+  if (tableGoals.globalGoals) {
+    fillDerivedGoalProfile(tableGoals.globalGoals);
+    const dGoals = tableGoals.dailyGoals as Record<number | string, number>;
+    const wGoals = tableGoals.weeklyGoals as Record<number | string, number>;
+    const aCosts = tableGoals.annualCosts as Record<number | string, number>;
+    if (tableGoals.globalGoals.dailyGoal > 0) dGoals['global'] = tableGoals.globalGoals.dailyGoal;
+    if (tableGoals.globalGoals.weeklyGoal > 0) wGoals['global'] = tableGoals.globalGoals.weeklyGoal;
+    if (tableGoals.globalGoals.annualCost > 0) aCosts['global'] = tableGoals.globalGoals.annualCost;
+  }
+
+  if (tableGoals.yearlyGoals) {
+    for (const [yStr, yg] of Object.entries(tableGoals.yearlyGoals)) {
+      fillDerivedGoalProfile(yg);
+      const yNum = Number(yStr);
+      if (!isNaN(yNum)) {
+        if (tableGoals.dailyGoals[yNum] === undefined && yg.dailyGoal > 0) tableGoals.dailyGoals[yNum] = yg.dailyGoal;
+        if (tableGoals.weeklyGoals[yNum] === undefined && yg.weeklyGoal > 0) tableGoals.weeklyGoals[yNum] = yg.weeklyGoal;
+        if (tableGoals.annualCosts[yNum] === undefined && yg.annualCost > 0) tableGoals.annualCosts[yNum] = yg.annualCost;
+      }
+    }
+  }
+
+  if (tableGoals.monthlyGoals) {
+    for (const mg of Object.values(tableGoals.monthlyGoals)) {
+      fillDerivedGoalProfile(mg);
+    }
+  }
+
+  return tableGoals;
+}
+
+export function applyGoalKeyToTableGoals(
+  tableGoals: TableGoals,
+  rawKey: string,
+  numVal: number
+): boolean {
+  const keyLower = rawKey.trim().toLowerCase();
+  if (!Number.isFinite(numVal)) return false;
+
+  const dGoals = tableGoals.dailyGoals as Record<number | string, number>;
+  const wGoals = tableGoals.weeklyGoals as Record<number | string, number>;
+  const aCosts = tableGoals.annualCosts as Record<number | string, number>;
+
+  if (keyLower === 'goal_global_daily' || keyLower === 'meta_global_diaria') {
+    if (!tableGoals.globalGoals) tableGoals.globalGoals = { dailyGoal: 0, weeklyGoal: 0, annualCost: 0 };
+    tableGoals.globalGoals.dailyGoal = numVal;
+    dGoals['global'] = numVal;
+    return true;
+  }
+  if (keyLower === 'goal_global_weekly' || keyLower === 'meta_global_semanal') {
+    if (!tableGoals.globalGoals) tableGoals.globalGoals = { dailyGoal: 0, weeklyGoal: 0, annualCost: 0 };
+    tableGoals.globalGoals.weeklyGoal = numVal;
+    wGoals['global'] = numVal;
+    return true;
+  }
+  if (keyLower === 'goal_global_annual' || keyLower === 'meta_global_anual') {
+    if (!tableGoals.globalGoals) tableGoals.globalGoals = { dailyGoal: 0, weeklyGoal: 0, annualCost: 0 };
+    tableGoals.globalGoals.annualCost = numVal;
+    aCosts['global'] = numVal;
+    return true;
+  }
+
+  const weekOverrideMatch = keyLower.match(/^(?:goal_weekly_|meta_semanal_)(\d{4})-w(\d{1,2})$/i);
+  if (weekOverrideMatch) {
+    const isoKey = `${weekOverrideMatch[1]}-W${weekOverrideMatch[2].padStart(2, '0')}`;
+    wGoals[isoKey] = numVal;
+    return true;
+  }
+
+  const monthlyMatch = keyLower.match(/^goal_monthly_(daily|weekly|annual)_(\d{4}-\d{2})$/i);
+  if (monthlyMatch) {
+    const [, gType, mKey] = monthlyMatch;
+    if (!tableGoals.monthlyGoals) tableGoals.monthlyGoals = {};
+    if (!tableGoals.monthlyGoals[mKey]) {
+      tableGoals.monthlyGoals[mKey] = { dailyGoal: 0, weeklyGoal: 0, annualCost: 0 };
+    }
+    if (gType === 'daily') tableGoals.monthlyGoals[mKey].dailyGoal = numVal;
+    if (gType === 'weekly') tableGoals.monthlyGoals[mKey].weeklyGoal = numVal;
+    if (gType === 'annual') tableGoals.monthlyGoals[mKey].annualCost = numVal;
+    return true;
+  }
+
+  const annualMatch = keyLower.match(
+    /^(?:goal_|meta_|custo_)(daily|weekly|annual|diaria|semanal|anual)_(\d{4})$/i
+  );
+  if (annualMatch) {
+    const [, typeStr, yearStr] = annualMatch;
+    const year = parseInt(yearStr, 10);
+    let goalType = 'daily';
+    if (typeStr === 'weekly' || typeStr === 'semanal') goalType = 'weekly';
+    if (typeStr === 'annual' || typeStr === 'anual') goalType = 'annual';
+
+    if (goalType === 'daily') dGoals[year] = numVal;
+    if (goalType === 'weekly') wGoals[year] = numVal;
+    if (goalType === 'annual') aCosts[year] = numVal;
+
+    if (!tableGoals.yearlyGoals) tableGoals.yearlyGoals = {};
+    const currentYg = tableGoals.yearlyGoals[year] || {
+      dailyGoal: 0,
+      weeklyGoal: 0,
+      annualCost: 0,
+    };
+    if (goalType === 'daily') currentYg.dailyGoal = numVal;
+    if (goalType === 'weekly') currentYg.weeklyGoal = numVal;
+    if (goalType === 'annual') currentYg.annualCost = numVal;
+    tableGoals.yearlyGoals[year] = currentYg;
+    return true;
+  }
+
+  const globalLegacyMatch = keyLower.match(
+    /^(?:goal_|meta_|custo_)?(daily|weekly|annual|diaria|semanal|anual)$/i
+  );
+  if (globalLegacyMatch) {
+    const typeStr = globalLegacyMatch[1];
+    let goalType = 'daily';
+    if (typeStr === 'weekly' || typeStr === 'semanal') goalType = 'weekly';
+    if (typeStr === 'annual' || typeStr === 'anual') goalType = 'annual';
+
+    if (!tableGoals.globalGoals) tableGoals.globalGoals = { dailyGoal: 0, weeklyGoal: 0, annualCost: 0 };
+    if (goalType === 'daily') {
+      tableGoals.globalGoals.dailyGoal = numVal;
+      dGoals['global'] = numVal;
+    } else if (goalType === 'weekly') {
+      tableGoals.globalGoals.weeklyGoal = numVal;
+      wGoals['global'] = numVal;
+    } else if (goalType === 'annual') {
+      tableGoals.globalGoals.annualCost = numVal;
+      aCosts['global'] = numVal;
+    }
+    return true;
+  }
+
+  return false;
+}
+
+export function hasExplicitTableGoals(goals?: TableGoals | null): boolean {
+  if (!goals || typeof goals !== 'object') return false;
+  const g = goals.globalGoals;
+  if (g && ((g.dailyGoal ?? 0) > 0 || (g.weeklyGoal ?? 0) > 0 || (g.annualCost ?? 0) > 0)) {
+    return true;
+  }
+  if (goals.yearlyGoals && Object.keys(goals.yearlyGoals).length > 0) return true;
+  if (goals.monthlyGoals && Object.keys(goals.monthlyGoals).length > 0) return true;
+  if (goals.dailyGoals && Object.keys(goals.dailyGoals).length > 0) return true;
+  if (goals.weeklyGoals && Object.keys(goals.weeklyGoals).length > 0) return true;
+  if (goals.annualCosts && Object.keys(goals.annualCosts).length > 0) return true;
+  return false;
+}
+
+/**
+ * Normalizes either a structured `TableGoals` object or a legacy flat metadata goals map
+ * (`{ goal_global_weekly: 600, goal_monthly_weekly_2026-08: 720 }`) into a clean `TableGoals`.
+ * Returns `undefined` when no explicit goals were present so callers never clobber existing goals.
+ */
+export function normalizeImportedTableGoals(rawGoals: unknown): TableGoals | undefined {
+  if (!rawGoals || typeof rawGoals !== 'object') return undefined;
+  const rec = rawGoals as Record<string, any>;
+
+  const looksStructured =
+    'dailyGoals' in rec ||
+    'weeklyGoals' in rec ||
+    'annualCosts' in rec ||
+    'globalGoals' in rec ||
+    'yearlyGoals' in rec ||
+    'monthlyGoals' in rec;
+
+  if (looksStructured) {
+    const structured: TableGoals = {
+      dailyGoals: rec.dailyGoals && typeof rec.dailyGoals === 'object' ? { ...rec.dailyGoals } : {},
+      weeklyGoals: rec.weeklyGoals && typeof rec.weeklyGoals === 'object' ? { ...rec.weeklyGoals } : {},
+      annualCosts: rec.annualCosts && typeof rec.annualCosts === 'object' ? { ...rec.annualCosts } : {},
+      ...(rec.yearlyGoals && typeof rec.yearlyGoals === 'object' && Object.keys(rec.yearlyGoals).length > 0
+        ? { yearlyGoals: JSON.parse(JSON.stringify(rec.yearlyGoals)) }
+        : {}),
+      ...(rec.monthlyGoals && typeof rec.monthlyGoals === 'object' && Object.keys(rec.monthlyGoals).length > 0
+        ? { monthlyGoals: JSON.parse(JSON.stringify(rec.monthlyGoals)) }
+        : {}),
+    };
+    if (
+      rec.globalGoals &&
+      typeof rec.globalGoals === 'object' &&
+      ((rec.globalGoals.dailyGoal ?? 0) > 0 ||
+        (rec.globalGoals.weeklyGoal ?? 0) > 0 ||
+        (rec.globalGoals.annualCost ?? 0) > 0)
+    ) {
+      structured.globalGoals = {
+        dailyGoal: Number(rec.globalGoals.dailyGoal) || 0,
+        weeklyGoal: Number(rec.globalGoals.weeklyGoal) || 0,
+        annualCost: Number(rec.globalGoals.annualCost) || 0,
+      };
+    }
+    finalizeDerivedGoalProfiles(structured);
+    return hasExplicitTableGoals(structured) ? structured : undefined;
+  }
+
+  // Fallback: convert flat CSV metadata key/value map into structured TableGoals
+  const built: TableGoals = {
+    dailyGoals: {},
+    weeklyGoals: {},
+    annualCosts: {},
+    yearlyGoals: {},
+  };
+  let matchedAny = false;
+  for (const [k, v] of Object.entries(rec)) {
+    const num = typeof v === 'number' ? v : parseFloat(String(v).replace(',', '.'));
+    if (!isNaN(num) && applyGoalKeyToTableGoals(built, k, num)) {
+      matchedAny = true;
+    }
+  }
+  if (!matchedAny) return undefined;
+  finalizeDerivedGoalProfiles(built);
+  return hasExplicitTableGoals(built) ? built : undefined;
+}
+
+export function resolveTableGoalsForImport(
+  currentGoals: TableGoals | undefined,
+  incomingRawGoals: unknown,
+  mode: 'replace' | 'merge' | 'new'
+): TableGoals {
+  const safeCurrent: TableGoals = currentGoals || {
+    dailyGoals: {},
+    weeklyGoals: {},
+    annualCosts: {},
+  };
+  const incoming = normalizeImportedTableGoals(incomingRawGoals);
+  if (!incoming) {
+    return mode === 'new' ? { dailyGoals: {}, weeklyGoals: {}, annualCosts: {} } : safeCurrent;
+  }
+  if (mode === 'new' || mode === 'replace') {
+    return incoming;
+  }
+  // mode === 'merge': preserve current goals and overlay imported goals cleanly
+  const merged: TableGoals = {
+    ...safeCurrent,
+    dailyGoals: { ...(safeCurrent.dailyGoals || {}), ...(incoming.dailyGoals || {}) },
+    weeklyGoals: { ...(safeCurrent.weeklyGoals || {}), ...(incoming.weeklyGoals || {}) },
+    annualCosts: { ...(safeCurrent.annualCosts || {}), ...(incoming.annualCosts || {}) },
+    ...(safeCurrent.yearlyGoals || incoming.yearlyGoals
+      ? { yearlyGoals: { ...(safeCurrent.yearlyGoals || {}), ...(incoming.yearlyGoals || {}) } }
+      : {}),
+    ...(safeCurrent.monthlyGoals || incoming.monthlyGoals
+      ? { monthlyGoals: { ...(safeCurrent.monthlyGoals || {}), ...(incoming.monthlyGoals || {}) } }
+      : {}),
+    ...(incoming.globalGoals
+      ? { globalGoals: incoming.globalGoals }
+      : safeCurrent.globalGoals
+      ? { globalGoals: safeCurrent.globalGoals }
+      : {}),
+  };
+  return merged;
 }
 
 interface StandardCsvColumnIndices {
