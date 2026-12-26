@@ -1115,10 +1115,12 @@ export function exportOmniCsvBundle(
         secondary_assignee: p.lastPartnerId || '',
         status_or_readiness: (p.statusFlags || []).join('|'),
         capabilities_or_tags: activeCapKeys.join('|'),
-        // H-02: Never export plaintext accessPin in Omni-CSV or _meta_json
+        // H-02 & HIGH-01: Never export plaintext accessPin or pinVerifierHash in Omni-CSV _meta_json
         contact_or_location: p.phone || p.email || '',
         notes_or_payload: (p.capabilityTags || []).join('|'),
-        _meta_json: JSON.stringify((({ accessPin: _redacted, ...safeParticipant }) => safeParticipant)(p)),
+        _meta_json: JSON.stringify(
+          (({ accessPin: _redactedPin, pinVerifierHash: _redactedHash, ...safeParticipant }) => safeParticipant)(p)
+        ),
       });
     }
     buildSheetBlock('participant_privilege', rows);

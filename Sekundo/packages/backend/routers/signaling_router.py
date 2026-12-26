@@ -20,10 +20,10 @@ import hmac
 import re
 import secrets
 import time
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Header, HTTPException, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, Header, HTTPException, Request, Response
+from pydantic import BaseModel, Field
 
 router = APIRouter()
 
@@ -43,6 +43,9 @@ ACTIVE_PEER_WINDOW_SECONDS = 45
 MAX_TOTAL_ROOMS = 1000
 MAX_TOTAL_BLOBS = 2000
 MAX_TOTAL_RELAY_BYTES = 64 * 1024 * 1024       # 64 MB global memory ceiling (OOMKill guard)
+MAX_BLOBS_PER_IP = 64                          # Per-IP cap so 1 IP cannot exhaust global 30-day blob budget (HIGH-05)
+MAX_BLOB_BYTES_PER_IP = 4 * 1024 * 1024        # 4 MB per IP
+MAX_RATE_BUCKETS = 10_000
 RATE_LIMIT_WINDOW_SECONDS = 60
 RATE_LIMIT_MAX_WRITES_PER_WINDOW = 30
 RATE_LIMIT_MAX_READS_PER_WINDOW = 180
@@ -71,23 +74,32 @@ def _validate_safe_id(raw_id: str, field_name: str = "id") -> str:
     return clean
 
 
+def _utf8_len(val: Optional[str]) -> int:
+    return len((val or "").encode("utf-8"))
+
+
 def _current_relay_bytes() -> int:
     total = 0
     for blob in _blobs.values():
-        total += len(blob.get("cipher_blob") or "")
+        total += _utf8_len(blob.get("cipher_blob"))
     for room in _rooms.values():
         if room.get("offer"):
-            total += len(room["offer"].get("sdp") or "")
+            total += _utf8_len(room["offer"].get("sdp")) + _utf8_len(room["offer"].get("type"))
         if room.get("answer"):
-            total += len(room["answer"].get("sdp") or "")
+            total += _utf8_len(room["answer"].get("sdp")) + _utf8_len(room["answer"].get("type"))
+        for role_key in ("candidates_offer", "candidates_answer"):
+            for cand in room.get(role_key, []):
+                total += _utf8_len(cand.get("candidate")) + _utf8_len(cand.get("sdpMid"))
         for p in room.get("encrypted_packets", []):
-            total += len(p.get("cipher_packet") or "")
+            total += _utf8_len(p.get("cipher_packet"))
     return total
 
 
 def _check_write_rate_limit(request: Optional[Request]) -> None:
     now = time.time()
     ip = _extract_client_ip(request)
+    if ip not in _rate_buckets and len(_rate_buckets) >= MAX_RATE_BUCKETS:
+        raise HTTPException(status_code=503, detail="Rate-limit tracker capacity reached.")
     cutoff = now - RATE_LIMIT_WINDOW_SECONDS
     timestamps = [t for t in _rate_buckets.get(ip, []) if t > cutoff]
     if len(timestamps) >= RATE_LIMIT_MAX_WRITES_PER_WINDOW:
@@ -103,6 +115,8 @@ def _check_write_rate_limit(request: Optional[Request]) -> None:
 def _check_read_rate_limit(request: Optional[Request]) -> None:
     now = time.time()
     ip = _extract_client_ip(request)
+    if ip not in _read_rate_buckets and len(_read_rate_buckets) >= MAX_RATE_BUCKETS:
+        raise HTTPException(status_code=503, detail="Rate-limit tracker capacity reached.")
     cutoff = now - RATE_LIMIT_WINDOW_SECONDS
     timestamps = [t for t in _read_rate_buckets.get(ip, []) if t > cutoff]
     if len(timestamps) >= RATE_LIMIT_MAX_READS_PER_WINDOW:
@@ -145,26 +159,26 @@ class CreateRoomResponse(BaseModel):
 
 class SDPPayload(BaseModel):
     sdp: str
-    type: str
+    type: Literal["offer", "answer", "pranswer", "rollback"]
 
 
 class ICECandidate(BaseModel):
     candidate: str
-    sdpMLineIndex: Optional[int] = None
-    sdpMid: Optional[str] = None
+    sdpMLineIndex: Optional[int] = Field(default=None, ge=0, le=1024)
+    sdpMid: Optional[str] = Field(default=None, max_length=64)
 
 
 class EncryptedSyncPushPayload(BaseModel):
-    peer_id: str
-    packet_kind: str = "DELTA_MUTATION"
+    peer_id: str = Field(max_length=128)
+    packet_kind: str = Field(default="DELTA_MUTATION", max_length=64)
     cipher_packet: str
 
 
 class EncryptedCapabilityBlobPayload(BaseModel):
     cipher_blob: str
     ttl_seconds: Optional[int] = DEFAULT_BLOB_TTL_SECONDS
-    write_token_hash: Optional[str] = None
-    write_token: Optional[str] = None
+    write_token_hash: Optional[str] = Field(default=None, max_length=128)
+    write_token: Optional[str] = Field(default=None, max_length=256)
 
 
 @router.post("/room", response_model=CreateRoomResponse)
@@ -187,6 +201,7 @@ async def create_room(request: Request):
         "encrypted_packets": [],
         "next_seq": 1,
         "peers": {},
+        "poll_peers": {},
         "created_at": now,
         "last_active_at": now,
     }
@@ -237,7 +252,7 @@ async def get_offer(room_id: str, request: Request):
         raise HTTPException(status_code=404, detail="Room not found or expired.")
     offer = _rooms[clean_room_id].get("offer")
     if not offer:
-        raise HTTPException(status_code=204, detail="No offer yet.")
+        return Response(status_code=204)
     return offer
 
 
@@ -269,7 +284,7 @@ async def get_answer(room_id: str, request: Request):
         raise HTTPException(status_code=404, detail="Room not found or expired.")
     answer = _rooms[clean_room_id].get("answer")
     if not answer:
-        raise HTTPException(status_code=204, detail="No answer yet.")
+        return Response(status_code=204)
     return answer
 
 
@@ -338,7 +353,7 @@ async def post_encrypted_sync_packet(
             detail="Zero-Knowledge violation: only AES-256-GCM encrypted packets are accepted.",
         )
 
-    if _current_relay_bytes() + len(cipher) > MAX_TOTAL_RELAY_BYTES:
+    if _current_relay_bytes() + _utf8_len(cipher) > MAX_TOTAL_RELAY_BYTES:
         raise HTTPException(status_code=503, detail="Global relay memory ceiling reached.")
 
     now = time.time()
@@ -354,6 +369,7 @@ async def post_encrypted_sync_packet(
             "encrypted_packets": [],
             "next_seq": 1,
             "peers": {},
+            "poll_peers": {},
             "created_at": now,
             "last_active_at": now,
         }
@@ -412,21 +428,30 @@ async def get_encrypted_sync_packets(
     now = time.time()
     room = _rooms[clean_room_id]
     room["last_active_at"] = now
+    poll_peers = room.setdefault("poll_peers", {})
+    poll_peers = {
+        pid: ts for pid, ts in poll_peers.items() if now - ts <= ACTIVE_PEER_WINDOW_SECONDS * 2
+    }
+    room["poll_peers"] = poll_peers
+    # HIGH-05 Fix: Read-only GET /sync-pull tracks pollers separately so GET cannot exhaust POST /sync-push peer slots
     if peer_id:
         clean_peer = peer_id.strip()[:MAX_PEER_ID_CHARS]
-        if clean_peer and (clean_peer in room["peers"] or len(room["peers"]) < MAX_PEERS_PER_ROOM):
-            room["peers"][clean_peer] = now
+        if clean_peer and (clean_peer in poll_peers or len(poll_peers) < MAX_PEERS_PER_ROOM):
+            poll_peers[clean_peer] = now
 
     packets = [p for p in room.get("encrypted_packets", []) if p["seq"] > since_seq]
     latest_seq = (room.get("next_seq", 1) - 1) if room.get("encrypted_packets") else 0
-    active_peers = [
+    active_write_peers = {
         pid for pid, last_ts in room.get("peers", {}).items() if now - last_ts <= ACTIVE_PEER_WINDOW_SECONDS
-    ]
+    }
+    active_poll_peers = {
+        pid for pid, last_ts in poll_peers.items() if now - last_ts <= ACTIVE_PEER_WINDOW_SECONDS
+    }
 
     return {
         "packets": packets,
         "latest_seq": latest_seq,
-        "active_peer_count": len(active_peers),
+        "active_peer_count": len(active_write_peers | active_poll_peers),
     }
 
 
@@ -491,8 +516,19 @@ async def put_capability_blob(
 
     if len(_blobs) >= MAX_TOTAL_BLOBS:
         raise HTTPException(status_code=503, detail="Relay blob storage ceiling reached.")
-    if _current_relay_bytes() + len(cipher) > MAX_TOTAL_RELAY_BYTES:
+    cipher_utf8_bytes = _utf8_len(cipher)
+    if _current_relay_bytes() + cipher_utf8_bytes > MAX_TOTAL_RELAY_BYTES:
         raise HTTPException(status_code=503, detail="Global relay memory ceiling reached.")
+
+    # HIGH-05 Fix: Enforce per-IP blob count and byte quotas so one client cannot exhaust global relay storage
+    client_ip = _extract_client_ip(request)
+    ip_blobs = [b for b in _blobs.values() if b.get("owner_ip") == client_ip]
+    ip_bytes = sum(_utf8_len(b.get("cipher_blob")) for b in ip_blobs)
+    if len(ip_blobs) >= MAX_BLOBS_PER_IP or (ip_bytes + cipher_utf8_bytes) > MAX_BLOB_BYTES_PER_IP:
+        raise HTTPException(
+            status_code=429,
+            detail="Per-IP capability blob storage quota reached. Wait for existing blobs to expire.",
+        )
 
     raw_ttl = payload.ttl_seconds if payload.ttl_seconds is not None else DEFAULT_BLOB_TTL_SECONDS
     if raw_ttl <= 0:
@@ -511,6 +547,7 @@ async def put_capability_blob(
         "blob_id": clean_id,
         "cipher_blob": cipher,
         "write_token_hash": write_hash,
+        "owner_ip": client_ip,
         "created_at": now,
         "expires_at": expires_at,
     }

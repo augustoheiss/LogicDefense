@@ -10,6 +10,7 @@ import {
 import type { SdocDocument, SdocField, PreflightReport, FormFieldValue } from '@sekundo/core';
 import { SearchableVerticalFilter } from '../ui/SearchableVerticalFilter';
 import { useThemedStyles } from '../../theme/useThemedStyles';
+import { useSekundoTheme } from '../../theme/ThemeContext';
 
 export interface QuickFillFormProps {
   sdoc: SdocDocument | null;
@@ -42,6 +43,8 @@ export function QuickFillForm({
   onSelectFieldOnCanvas,
 }: QuickFillFormProps) {
   const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
   const [confirmSignatureFlatten, setConfirmSignatureFlatten] = useState(false);
 
   // N-6 & H12: Hide signature fields (/FT /Sig) and deduplicate multi-widget fields by key
@@ -100,8 +103,14 @@ export function QuickFillForm({
 
       {/* Preflight Diagnostics Banner (H2, H3, H4, H7, U2, U7, U8) */}
       {actionableIssues.length > 0 && (
-        <View style={styles.preflightBox} testID="quickfill-preflight-banner">
-          <Text style={styles.preflightTitle}>
+        <View
+          style={[
+            styles.preflightBox,
+            { backgroundColor: c.accentSoft, borderBottomColor: c.border },
+          ]}
+          testID="quickfill-preflight-banner"
+        >
+          <Text style={[styles.preflightTitle, { color: c.inkPrimary }]}>
             🩺 Pré-Voo Documental ({errorsCount} erro(s), {warningsCount} aviso(s))
           </Text>
           {actionableIssues.slice(0, 4).map((iss, idx) => (
@@ -109,7 +118,7 @@ export function QuickFillForm({
               key={`${iss.code}-${idx}`}
               style={[
                 styles.preflightItem,
-                iss.severity === 'error' ? styles.preflightError : styles.preflightWarn,
+                { color: iss.severity === 'error' ? c.danger : c.amber },
               ]}
             >
               {iss.severity === 'error' ? '⛔' : '⚠️'} [{iss.code}] {iss.message}
@@ -120,21 +129,27 @@ export function QuickFillForm({
 
       {/* Signature Guard Confirmation (R5.3 / Decision 1) */}
       {hasSignature && confirmSignatureFlatten && (
-        <View style={styles.sigGuardBox} testID="quickfill-sig-guard">
-          <Text style={styles.sigGuardText}>
+        <View
+          style={[
+            styles.sigGuardBox,
+            { backgroundColor: c.amberSoft, borderBottomColor: c.amber },
+          ]}
+          testID="quickfill-sig-guard"
+        >
+          <Text style={[styles.sigGuardText, { color: c.inkPrimary }]}>
             🔏 Este PDF possui assinatura digital criptográfica (/Sig). Editar ou regravar o PDF invalidará a assinatura original.
           </Text>
           <View style={styles.sigGuardActions}>
             <TouchableOpacity
               testID="quickfill-sig-cancel-btn"
-              style={styles.sigSafeBtn}
+              style={[styles.sigSafeBtn, { backgroundColor: c.surfaceMuted, borderWidth: 1, borderColor: c.border }]}
               onPress={() => setConfirmSignatureFlatten(false)}
             >
-              <Text style={styles.sigBtnText}>✖ Cancelar</Text>
+              <Text style={[styles.sigBtnText, { color: c.inkPrimary }]}>✖ Cancelar</Text>
             </TouchableOpacity>
             <TouchableOpacity
               testID="quickfill-sig-use-editable-btn"
-              style={styles.sigForceBtn}
+              style={[styles.sigForceBtn, { backgroundColor: c.amber }]}
               onPress={() => {
                 setConfirmSignatureFlatten(false);
                 if (onExportUnsignedCopy) {
@@ -144,7 +159,7 @@ export function QuickFillForm({
                 }
               }}
             >
-              <Text style={styles.sigBtnText}>📄 Exportar Cópia sem Assinatura</Text>
+              <Text style={[styles.sigBtnText, { color: '#FFFFFF' }]}>📄 Exportar Cópia sem Assinatura</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -185,7 +200,16 @@ export function QuickFillForm({
                 >
                   <Text style={styles.fieldLabel}>{key}</Text>
                   <View style={styles.badgesRow}>
-                    {pageLabel && <Text style={styles.pageBadge}>{pageLabel}</Text>}
+                    {pageLabel && (
+                      <Text
+                        style={[
+                          styles.pageBadge,
+                          { backgroundColor: c.accentSoft, color: c.accent },
+                        ]}
+                      >
+                        {pageLabel}
+                      </Text>
+                    )}
                     {typeof field.maxLength === 'number' && (
                       <Text
                         style={[
@@ -202,10 +226,18 @@ export function QuickFillForm({
                 {field.fieldType === 'checkbox' ? (
                   <TouchableOpacity
                     testID={`quickfill-checkbox-${key}`}
-                    style={[styles.checkboxBtn, isChecked && styles.checkboxBtnChecked]}
+                    style={[
+                      styles.checkboxBtn,
+                      isChecked && { backgroundColor: c.emeraldSoft, borderColor: c.emerald },
+                    ]}
                     onPress={() => onChangeField(key, !isChecked)}
                   >
-                    <Text style={styles.checkboxText}>
+                    <Text
+                      style={[
+                        styles.checkboxText,
+                        isChecked && { color: c.emerald, fontWeight: '700' },
+                      ]}
+                    >
                       {isChecked ? '☑ Marcado (Sim)' : '☐ Desmarcado (Não)'}
                     </Text>
                   </TouchableOpacity>
@@ -243,20 +275,23 @@ export function QuickFillForm({
       <View style={styles.footer}>
         <TouchableOpacity
           testID="quickfill-export-flattened-btn"
-          style={styles.primaryExportBtn}
+          style={[styles.primaryExportBtn, { backgroundColor: c.accent }]}
           onPress={handlePrimaryExport}
         >
-          <Text style={styles.primaryExportText}>
+          <Text style={[styles.primaryExportText, { color: c.accentInk }]}>
             📤 Compartilhar / Exportar (Final Achatado)
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           testID="quickfill-export-editable-btn"
-          style={styles.secondaryExportBtn}
+          style={[
+            styles.secondaryExportBtn,
+            { backgroundColor: c.surfaceMuted, borderColor: c.borderStrong },
+          ]}
           onPress={handleEditableExport}
         >
-          <Text style={styles.secondaryExportText}>
+          <Text style={[styles.secondaryExportText, { color: c.inkPrimary }]}>
             📝 Exportar como Formulário Editável (AcroForm)
           </Text>
         </TouchableOpacity>

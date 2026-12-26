@@ -1140,7 +1140,13 @@ export async function shareCSVText(
   }
 
   try {
-    const fileName = `${tableName.replace(/\s+/g, '_')}_export.csv`;
+    const safeStem = tableName
+      .replace(/[/\\:*?"<>|\x00-\x1F]+/g, '_')
+      .replace(/\.+/g, '_')
+      .replace(/\s+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 96) || 'planilha';
+    const fileName = `${safeStem}_export.csv`;
     const filePath = `${cacheDirectory}${fileName}`;
 
     await writeAsStringAsync(filePath, csv, {
@@ -1292,7 +1298,13 @@ export async function shareJSONBackup(
   const defaultName = Array.isArray(tableOrTables)
     ? fileLabel || tableOrTables[0]?.name || 'Assistente_Moeda'
     : fileLabel || tableOrTables.name || 'Planilha';
-  const safeName = defaultName.replace(/\s+/g, '_');
+  const safeName =
+    defaultName
+      .replace(/[/\\:*?"<>|\x00-\x1F]+/g, '_')
+      .replace(/\.+/g, '_')
+      .replace(/\s+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 96) || 'Planilha';
 
   if (Platform.OS === 'web') {
     try {

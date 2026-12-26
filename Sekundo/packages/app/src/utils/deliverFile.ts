@@ -14,11 +14,27 @@ export interface DeliverFileOptions {
   preferWebShare?: boolean;
 }
 
+const WINDOWS_RESERVED_FILE_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+
 export function sanitizeDeliveryFilename(filename: string): string {
   const trimmed = (filename || 'documento').trim();
-  const cleaned = trimmed
+  let cleaned = trimmed
     .replace(/[/\\:*?"<>|\x00-\x1F]+/g, '_')
+    .replace(/\.\.+/g, '_')
+    .replace(/^\.+/, '')
     .replace(/\s+/g, '_');
+  if (!cleaned || cleaned === '.' || cleaned === '..' || WINDOWS_RESERVED_FILE_RE.test(cleaned)) {
+    cleaned = `documento_${cleaned.replace(/[^a-zA-Z0-9._-]/g, '') || 'arquivo'}`;
+  }
+  if (cleaned.length > 120) {
+    const dot = cleaned.lastIndexOf('.');
+    if (dot > 0 && cleaned.length - dot <= 12) {
+      const ext = cleaned.slice(dot);
+      cleaned = cleaned.slice(0, 120 - ext.length) + ext;
+    } else {
+      cleaned = cleaned.slice(0, 120);
+    }
+  }
   return cleaned.length > 0 ? cleaned : 'documento';
 }
 

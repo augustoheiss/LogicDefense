@@ -4,16 +4,420 @@ import {
   Text,
   View,
   Pressable,
+  TextInput,
   ActivityIndicator,
 } from 'react-native';
 import type {
   S89Assignment,
+  AssignmentBoardItem,
   FieldMappingCandidate,
   TemplateRecognitionResult,
   TerritoryRecencyItem,
+  PageOrientation,
 } from '@sekundo/core';
 import { SearchableVerticalFilter } from '../ui/SearchableVerticalFilter';
 import { useThemedStyles } from '../../theme/useThemedStyles';
+import { useSekundoTheme } from '../../theme/ThemeContext';
+
+export interface AssignmentBoardSectionProps {
+  boardTitle: string;
+  boardSubtitle: string;
+  boardPeriod: string;
+  boardFooter: string;
+  orientation: PageOrientation;
+  columns: 'auto' | 1 | 2;
+  selectedSessionKey: string;
+  sessionOptions: Array<{ id: string; label: string }>;
+  items: AssignmentBoardItem[];
+  loading: boolean;
+  onChangeHeader: (patch: {
+    title?: string;
+    subtitle?: string;
+    period?: string;
+    footer?: string;
+  }) => void;
+  onChangeOrientation: (ori: PageOrientation) => void;
+  onChangeColumns: (cols: 'auto' | 1 | 2) => void;
+  onSelectSessionKey: (key: string) => void;
+  onUpdateItem: (id: string, patch: Partial<AssignmentBoardItem>) => void;
+  onAddItem: () => void;
+  onRemoveItem: (id: string) => void;
+  onResetFromSchedule: () => void;
+  onGenerateBoardPdf: (editableAcroForm: boolean) => void;
+  onOpenInStudio: () => void;
+  onDownloadBoardYaml: () => void;
+}
+
+export function AssignmentBoardSection({
+  boardTitle,
+  boardSubtitle,
+  boardPeriod,
+  boardFooter,
+  orientation,
+  columns,
+  selectedSessionKey,
+  sessionOptions,
+  items,
+  loading,
+  onChangeHeader,
+  onChangeOrientation,
+  onChangeColumns,
+  onSelectSessionKey,
+  onUpdateItem,
+  onAddItem,
+  onRemoveItem,
+  onResetFromSchedule,
+  onGenerateBoardPdf,
+  onOpenInStudio,
+  onDownloadBoardYaml,
+}: AssignmentBoardSectionProps) {
+  const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
+
+  return (
+    <View style={styles.section} testID="assignment-board-section">
+      <View style={styles.boardHeaderRow}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.sectionTitle}>
+            QUADRO GERAL DE DESIGNAÇÕES — FOLHA ÚNICA A4 ({items.length} DESIGNAÇÕES)
+          </Text>
+          <Text style={[styles.helperSub, { color: c.inkSecondary }]}>
+            Todas as designações em 1 única folha A4 pronta para o quadro de avisos. Edite aqui, no Estúdio YAML ⇄ mm, via PDF AcroForm editável ou via MCP (`sekundo_board_*`).
+          </Text>
+        </View>
+        <Pressable
+          testID="board-reset-schedule-btn"
+          onPress={onResetFromSchedule}
+          style={[styles.subtleChip, { backgroundColor: c.surfaceMuted, borderColor: c.border }]}
+        >
+          <Text style={[styles.subtleChipText, { color: c.inkPrimary }]}>↻ Recarregar Escala</Text>
+        </Pressable>
+      </View>
+
+      {/* Scope, Orientation & Columns Controls */}
+      <View style={[styles.configCard, { backgroundColor: c.surface, borderColor: c.border }]}>
+        {sessionOptions.length > 1 && (
+          <View style={{ marginBottom: 10 }}>
+            <SearchableVerticalFilter
+              label="Escopo das Designações no Quadro"
+              testID="board-session-scope-filter"
+              placeholder="🔍 Filtrar semana ou exibir todas em 1 folha..."
+              selectedId={selectedSessionKey}
+              clearValueId="ALL"
+              onSelect={(id) => onSelectSessionKey(id || 'ALL')}
+              options={sessionOptions.map((opt, idx) => ({
+                id: opt.id,
+                label: opt.label,
+                pinned: idx === 0,
+                keywords: [opt.label, opt.id],
+              }))}
+            />
+          </View>
+        )}
+
+        <View style={styles.controlsRow}>
+          <View style={styles.controlGroup}>
+            <Text style={[styles.fieldMiniLabel, { color: c.inkMuted }]}>ORIENTAÇÃO A4</Text>
+            <View style={styles.pillRow}>
+              {(
+                [
+                  ['portrait', 'Retrato (210×297mm)'],
+                  ['landscape', 'Paisagem (297×210mm)'],
+                ] as const
+              ).map(([val, lbl]) => {
+                const active = orientation === val;
+                return (
+                  <Pressable
+                    key={val}
+                    testID={`board-orientation-${val}`}
+                    onPress={() => onChangeOrientation(val)}
+                    style={[
+                      styles.togglePill,
+                      {
+                        backgroundColor: active ? c.accent : c.surfaceMuted,
+                        borderColor: active ? c.accent : c.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.togglePillText,
+                        { color: active ? c.accentInk : c.inkSecondary },
+                      ]}
+                    >
+                      {lbl}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={styles.controlGroup}>
+            <Text style={[styles.fieldMiniLabel, { color: c.inkMuted }]}>COLUNAS NA FOLHA</Text>
+            <View style={styles.pillRow}>
+              {(
+                [
+                  ['auto', 'Auto'],
+                  [1, '1 Coluna'],
+                  [2, '2 Colunas'],
+                ] as const
+              ).map(([val, lbl]) => {
+                const active = columns === val;
+                return (
+                  <Pressable
+                    key={String(val)}
+                    testID={`board-cols-${String(val)}`}
+                    onPress={() => onChangeColumns(val)}
+                    style={[
+                      styles.togglePill,
+                      {
+                        backgroundColor: active ? c.accent : c.surfaceMuted,
+                        borderColor: active ? c.accent : c.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.togglePillText,
+                        { color: active ? c.accentInk : c.inkSecondary },
+                      ]}
+                    >
+                      {lbl}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+
+        {/* Editable Header Fields */}
+        <View style={styles.headerGrid}>
+          <View style={styles.headerInputCol}>
+            <Text style={[styles.fieldMiniLabel, { color: c.inkMuted }]}>TÍTULO DO QUADRO</Text>
+            <TextInput
+              testID="board-input-title"
+              value={boardTitle}
+              onChangeText={(title) => onChangeHeader({ title })}
+              style={[
+                styles.boardInput,
+                { backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+              ]}
+              placeholder="QUADRO DE DESIGNAÇÕES"
+              placeholderTextColor={c.inkMuted}
+            />
+          </View>
+          <View style={styles.headerInputCol}>
+            <Text style={[styles.fieldMiniLabel, { color: c.inkMuted }]}>PERÍODO / DATA</Text>
+            <TextInput
+              testID="board-input-period"
+              value={boardPeriod}
+              onChangeText={(period) => onChangeHeader({ period })}
+              style={[
+                styles.boardInput,
+                { backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+              ]}
+              placeholder="Ex.: Outubro - Dezembro 2026"
+              placeholderTextColor={c.inkMuted}
+            />
+          </View>
+          <View style={styles.headerInputCol}>
+            <Text style={[styles.fieldMiniLabel, { color: c.inkMuted }]}>UNIDADE / SUBTÍTULO</Text>
+            <TextInput
+              testID="board-input-subtitle"
+              value={boardSubtitle}
+              onChangeText={(subtitle) => onChangeHeader({ subtitle })}
+              style={[
+                styles.boardInput,
+                { backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+              ]}
+              placeholder="Unidade Operacional — Folha Única"
+              placeholderTextColor={c.inkMuted}
+            />
+          </View>
+          <View style={styles.headerInputCol}>
+            <Text style={[styles.fieldMiniLabel, { color: c.inkMuted }]}>RODAPÉ / AVISO</Text>
+            <TextInput
+              testID="board-input-footer"
+              value={boardFooter}
+              onChangeText={(footer) => onChangeHeader({ footer })}
+              style={[
+                styles.boardInput,
+                { backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+              ]}
+              placeholder="Observação do quadro..."
+              placeholderTextColor={c.inkMuted}
+            />
+          </View>
+        </View>
+      </View>
+
+      {/* Primary Action Strip — 1-Page Print PDF, Editable AcroForm PDF, Studio YAML/mm & MCP YAML */}
+      <View style={styles.boardActionsGrid}>
+        {loading ? (
+          <ActivityIndicator size="large" color={c.accent} />
+        ) : (
+          <>
+            <Pressable
+              testID="board-download-flat-pdf-btn"
+              onPress={() => onGenerateBoardPdf(false)}
+              style={[styles.primaryCtaBtn, { backgroundColor: c.accent }]}
+            >
+              <Text style={[styles.primaryCtaText, { color: c.accentInk }]}>
+                🖨️ Baixar PDF Quadro (Folha Única A4)
+              </Text>
+            </Pressable>
+
+            <Pressable
+              testID="board-download-editable-pdf-btn"
+              onPress={() => onGenerateBoardPdf(true)}
+              style={[styles.secondaryCtaBtn, { backgroundColor: c.emerald }]}
+            >
+              <Text style={[styles.primaryCtaText, { color: '#FFFFFF' }]}>
+                📝 PDF Editável (AcroForm)
+              </Text>
+            </Pressable>
+
+            <Pressable
+              testID="board-open-studio-btn"
+              onPress={onOpenInStudio}
+              style={[
+                styles.outlineCtaBtn,
+                { backgroundColor: c.surface, borderColor: c.accent },
+              ]}
+            >
+              <Text style={[styles.outlineCtaText, { color: c.accent }]}>
+                🖋️ Editar no Estúdio (YAML ⇄ mm)
+              </Text>
+            </Pressable>
+
+            <Pressable
+              testID="board-download-yaml-btn"
+              onPress={onDownloadBoardYaml}
+              style={[
+                styles.outlineCtaBtn,
+                { backgroundColor: c.surface, borderColor: c.borderStrong },
+              ]}
+            >
+              <Text style={[styles.outlineCtaText, { color: c.inkPrimary }]}>
+                💾 Baixar .sdoc.yaml (MCP)
+              </Text>
+            </Pressable>
+          </>
+        )}
+      </View>
+
+      {/* Inline Editable Assignments List */}
+      <View style={styles.listHeaderRow}>
+        <Text style={styles.sectionTitle}>
+          EDIÇÃO RÁPIDA DAS DESIGNAÇÕES ({items.length})
+        </Text>
+        <Pressable
+          testID="board-add-item-btn"
+          onPress={onAddItem}
+          style={[styles.addSlotBtn, { backgroundColor: c.accentSoft, borderColor: c.accent }]}
+        >
+          <Text style={[styles.addSlotBtnText, { color: c.accent }]}>+ Adicionar Linha</Text>
+        </Pressable>
+      </View>
+
+      {items.length === 0 ? (
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyText}>
+            Nenhuma designação no quadro. Clique em "+ Adicionar Linha" ou importe uma escala.
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.editableList}>
+          {items.map((item, idx) => (
+            <View
+              key={item.id}
+              testID={`board-item-row-${idx}`}
+              style={[
+                styles.boardEditRow,
+                { backgroundColor: c.surface, borderColor: c.border },
+              ]}
+            >
+              <View style={[styles.rowIdxBadge, { backgroundColor: c.accentSoft }]}>
+                <Text style={[styles.rowIdxText, { color: c.accent }]}>#{idx + 1}</Text>
+              </View>
+              <View style={styles.rowInputsWrap}>
+                <TextInput
+                  testID={`board-item-part-${idx}`}
+                  value={item.partTitle}
+                  onChangeText={(partTitle) => onUpdateItem(item.id, { partTitle })}
+                  placeholder="Parte / Atividade"
+                  placeholderTextColor={c.inkMuted}
+                  style={[
+                    styles.inlineInput,
+                    styles.inlineInputWide,
+                    { backgroundColor: c.inputBg, borderColor: c.border, color: c.inkPrimary },
+                  ]}
+                />
+                <TextInput
+                  testID={`board-item-assignee-${idx}`}
+                  value={item.assignee}
+                  onChangeText={(assignee) => onUpdateItem(item.id, { assignee })}
+                  placeholder="Responsável"
+                  placeholderTextColor={c.inkMuted}
+                  style={[
+                    styles.inlineInput,
+                    { backgroundColor: c.inputBg, borderColor: c.border, color: c.inkPrimary, fontWeight: '700' },
+                  ]}
+                />
+                <TextInput
+                  testID={`board-item-assistant-${idx}`}
+                  value={item.assistant || ''}
+                  onChangeText={(assistant) => onUpdateItem(item.id, { assistant: assistant || undefined })}
+                  placeholder="Apoio / Par (opcional)"
+                  placeholderTextColor={c.inkMuted}
+                  style={[
+                    styles.inlineInput,
+                    { backgroundColor: c.inputBg, borderColor: c.border, color: c.inkSecondary },
+                  ]}
+                />
+                <TextInput
+                  testID={`board-item-date-${idx}`}
+                  value={item.date || ''}
+                  onChangeText={(date) => onUpdateItem(item.id, { date })}
+                  placeholder="Data"
+                  placeholderTextColor={c.inkMuted}
+                  style={[
+                    styles.inlineInput,
+                    styles.inlineInputSm,
+                    { backgroundColor: c.inputBg, borderColor: c.border, color: c.inkSecondary },
+                  ]}
+                />
+                <TextInput
+                  testID={`board-item-room-${idx}`}
+                  value={item.room || ''}
+                  onChangeText={(room) => onUpdateItem(item.id, { room })}
+                  placeholder="Sala / Ambiente"
+                  placeholderTextColor={c.inkMuted}
+                  style={[
+                    styles.inlineInput,
+                    styles.inlineInputSm,
+                    { backgroundColor: c.inputBg, borderColor: c.border, color: c.inkSecondary },
+                  ]}
+                />
+              </View>
+              <Pressable
+                testID={`board-item-remove-${idx}`}
+                accessibilityLabel={`Remover designação ${idx + 1}`}
+                onPress={() => onRemoveItem(item.id)}
+                style={[styles.removeRowBtn, { backgroundColor: c.dangerSoft }]}
+              >
+                <Text style={{ color: c.danger, fontSize: 12, fontWeight: '800' }}>✕</Text>
+              </Pressable>
+            </View>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
 
 export interface CustomPdfSectionProps {
   uploadedFileName: string | null;
@@ -35,6 +439,8 @@ export function CustomPdfSection({
   onGenerateCustomPDF,
 }: CustomPdfSectionProps) {
   const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>ARQUIVO PDF DO USUÁRIO</Text>
@@ -78,7 +484,7 @@ export function CustomPdfSection({
                   <Text style={styles.fieldIdText}>{m.pdfFieldName}</Text>
                   <Text style={styles.mappedAttrText}>
                     Mapeado para:{' '}
-                    <Text style={{ color: '#38BDF8', fontWeight: '700' }}>
+                    <Text style={{ color: c.accent, fontWeight: '700' }}>
                       {m.matchedAttribute}
                     </Text>
                   </Text>
@@ -115,7 +521,7 @@ export function CustomPdfSection({
             >
               <Text
                 style={{
-                  color: !mailMergeAllRecords ? '#FFB800' : '#94A3B8',
+                  color: !mailMergeAllRecords ? c.amber : c.inkMuted,
                   fontSize: 12,
                   fontWeight: '700',
                 }}
@@ -132,7 +538,7 @@ export function CustomPdfSection({
             >
               <Text
                 style={{
-                  color: mailMergeAllRecords ? '#34D399' : '#94A3B8',
+                  color: mailMergeAllRecords ? c.emerald : c.inkMuted,
                   fontSize: 12,
                   fontWeight: '700',
                 }}
@@ -142,8 +548,11 @@ export function CustomPdfSection({
             </Pressable>
           </View>
 
-          <Pressable onPress={onGenerateCustomPDF} style={styles.fillCustomBtn}>
-            <Text style={styles.fillCustomBtnText}>
+          <Pressable
+            onPress={onGenerateCustomPDF}
+            style={[styles.fillCustomBtn, { backgroundColor: c.emerald }]}
+          >
+            <Text style={[styles.fillCustomBtnText, { color: '#FFFFFF' }]}>
               ⚡ Preencher PDF com Dados do Sekundo (1-Click)
             </Text>
           </Pressable>
@@ -169,6 +578,8 @@ export function TerritoryS13Section({
   onGenerateS13AndCards,
 }: TerritoryS13SectionProps) {
   const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>
@@ -212,10 +623,13 @@ export function TerritoryS13Section({
       )}
       <View style={styles.actionContainer}>
         {loading ? (
-          <ActivityIndicator size="large" color="#FFB800" />
+          <ActivityIndicator size="large" color={c.accent} />
         ) : (
-          <Pressable onPress={onGenerateS13AndCards} style={styles.generateButton}>
-            <Text style={styles.generateButtonText}>
+          <Pressable
+            onPress={onGenerateS13AndCards}
+            style={[styles.generateButton, { backgroundColor: c.accent }]}
+          >
+            <Text style={[styles.generateButtonText, { color: c.accentInk }]}>
               ⚡ Gerar e Baixar PDF Registro Multi-Ciclo + Cartões de Quadra (100% Local)
             </Text>
           </Pressable>
@@ -237,9 +651,13 @@ export function S89AssignmentsSection({
   onGenerateS89,
 }: S89AssignmentsSectionProps) {
   const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
+  const c = theme.colors;
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>DADOS DETECTADOS NA ÁRVORE ATIVA</Text>
+      <Text style={styles.sectionTitle}>
+        FICHAS INDIVIDUAIS 4-UP ({extractedAssignments.length} DETECTADAS)
+      </Text>
       {extractedAssignments.length === 0 ? (
         <View style={styles.emptyBox}>
           <Text style={styles.emptyText}>
@@ -247,13 +665,16 @@ export function S89AssignmentsSection({
           </Text>
         </View>
       ) : (
-        extractedAssignments.map((a, idx) => (
+        extractedAssignments.slice(0, 12).map((a, idx) => (
           <View key={idx} style={styles.assignmentPreviewRow}>
             <View style={styles.badgeQuadrant}>
               <Text style={styles.badgeQuadrantText}>Via {idx + 1}</Text>
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.assigneeName}>{a.studentName}</Text>
+              <Text style={styles.assigneeName}>
+                {a.studentName}
+                {a.assistantName ? ` / ${a.assistantName}` : ''}
+              </Text>
               <Text style={styles.assigneeMeta}>
                 {a.partTitle} • {a.date} • {a.roomOrHall}
               </Text>
@@ -264,11 +685,14 @@ export function S89AssignmentsSection({
 
       <View style={styles.actionContainer}>
         {loading ? (
-          <ActivityIndicator size="large" color="#FFB800" />
+          <ActivityIndicator size="large" color={c.accent} />
         ) : (
-          <Pressable onPress={onGenerateS89} style={styles.generateButton}>
-            <Text style={styles.generateButtonText}>
-              ⚡ Compilar e Baixar PDF Preenchido (1-Click)
+          <Pressable
+            onPress={onGenerateS89}
+            style={[styles.generateButton, { backgroundColor: c.accent }]}
+          >
+            <Text style={[styles.generateButtonText, { color: c.accentInk }]}>
+              ⚡ Compilar e Baixar PDF 4-Up (Cartões Individuais)
             </Text>
           </Pressable>
         )}
@@ -279,7 +703,39 @@ export function S89AssignmentsSection({
 
 const rawStyles = StyleSheet.create({
   section: { marginBottom: 24 },
-  sectionTitle: { fontSize: 12, fontWeight: '700', color: '#6B7A90', letterSpacing: 1, marginBottom: 12 },
+  sectionTitle: { fontSize: 12, fontWeight: '700', color: '#6B7A90', letterSpacing: 1, marginBottom: 10 },
+  boardHeaderRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 12, flexWrap: 'wrap' },
+  helperSub: { fontSize: 12, lineHeight: 18 },
+  subtleChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1 },
+  subtleChipText: { fontSize: 12, fontWeight: '700' },
+  configCard: { borderRadius: 12, borderWidth: 1, padding: 14, gap: 12, marginBottom: 14 },
+  controlsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
+  controlGroup: { gap: 6 },
+  fieldMiniLabel: { fontSize: 10, fontWeight: '700', letterSpacing: 0.7 },
+  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  togglePill: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1 },
+  togglePillText: { fontSize: 11.5, fontWeight: '700' },
+  headerGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  headerInputCol: { flex: 1, minWidth: 210, gap: 4 },
+  boardInput: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 13 },
+  boardActionsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 20 },
+  primaryCtaBtn: { flex: 1, minWidth: 220, paddingVertical: 13, paddingHorizontal: 16, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  secondaryCtaBtn: { flex: 1, minWidth: 190, paddingVertical: 13, paddingHorizontal: 16, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  primaryCtaText: { fontSize: 13.5, fontWeight: '800', textAlign: 'center' },
+  outlineCtaBtn: { flex: 1, minWidth: 185, paddingVertical: 11, paddingHorizontal: 14, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  outlineCtaText: { fontSize: 12.5, fontWeight: '700', textAlign: 'center' },
+  listHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 10 },
+  addSlotBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1 },
+  addSlotBtnText: { fontSize: 12, fontWeight: '700' },
+  editableList: { gap: 8 },
+  boardEditRow: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderRadius: 10, borderWidth: 1 },
+  rowIdxBadge: { paddingHorizontal: 7, paddingVertical: 4, borderRadius: 6, minWidth: 34, alignItems: 'center' },
+  rowIdxText: { fontSize: 11, fontWeight: '800' },
+  rowInputsWrap: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  inlineInput: { flex: 1, minWidth: 135, borderWidth: 1, borderRadius: 7, paddingHorizontal: 8, paddingVertical: 6, fontSize: 12 },
+  inlineInputWide: { minWidth: 190, flex: 1.5 },
+  inlineInputSm: { minWidth: 105, flex: 0.7 },
+  removeRowBtn: { width: 28, height: 28, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
   uploadDropZone: { backgroundColor: '#121722', borderWidth: 2, borderColor: 'rgba(59, 130, 246, 0.4)', borderStyle: 'dashed', borderRadius: 12, padding: 24, alignItems: 'center', justifyContent: 'center', gap: 8 },
   uploadIcon: { fontSize: 32 },
   uploadTitle: { color: '#F0F4F8', fontSize: 15, fontWeight: '700' },
@@ -305,17 +761,15 @@ const rawStyles = StyleSheet.create({
   mergeBtnSampleActive: { borderColor: '#FFB800', backgroundColor: 'rgba(255, 184, 0, 0.14)' },
   mergeBtnAllActive: { borderColor: '#10B981', backgroundColor: 'rgba(16, 185, 129, 0.14)' },
   fillCustomBtn: { backgroundColor: '#10B981', paddingVertical: 12, paddingHorizontal: 20, borderRadius: 8, alignItems: 'center', marginTop: 6 },
-  fillCustomBtnText: { color: '#062016', fontSize: 14, fontWeight: '800' },
-  yearChip: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 8, borderWidth: 1, borderColor: '#263042', backgroundColor: '#121824' },
-  yearChipActive: { borderColor: '#FFB800', backgroundColor: 'rgba(255, 184, 0, 0.16)' },
+  fillCustomBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
   emptyBox: { padding: 20, backgroundColor: '#121722', borderRadius: 8, borderWidth: 1, borderColor: '#1E2638', alignItems: 'center' },
-  emptyText: { color: '#6B7A90', fontSize: 13 },
+  emptyText: { color: '#6B7A90', fontSize: 13, textAlign: 'center' },
   assignmentPreviewRow: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#121722', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: '#1E2638', marginBottom: 8 },
   badgeQuadrant: { backgroundColor: 'rgba(255, 184, 0, 0.15)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 4 },
   badgeQuadrantText: { color: '#FFB800', fontSize: 11, fontWeight: '700' },
   assigneeName: { color: '#F0F4F8', fontSize: 14, fontWeight: '600' },
   assigneeMeta: { color: '#8A99AD', fontSize: 12, marginTop: 2 },
   actionContainer: { marginTop: 12, alignItems: 'center' },
-  generateButton: { backgroundColor: '#FFB800', paddingVertical: 14, paddingHorizontal: 28, borderRadius: 10, alignItems: 'center', width: '100%' },
-  generateButtonText: { color: '#0A0D14', fontSize: 15, fontWeight: '700' },
+  generateButton: { backgroundColor: '#2563EB', paddingVertical: 14, paddingHorizontal: 28, borderRadius: 10, alignItems: 'center', width: '100%' },
+  generateButtonText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700', textAlign: 'center' },
 });

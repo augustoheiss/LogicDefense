@@ -19,11 +19,11 @@ import {
   type ActivityLogEntry,
   type CreateActivityLogInput,
   type ParticipantProfile,
-  appendActivityLogEntry,
-  mergeActivityLogs,
+  appendActivityLogEntryAsync,
+  mergeActivityLogsAsync,
   revalidateSavedSessionPrincipal,
   lockSessionWithPin,
-  unlockSessionWithPin,
+  unlockSessionWithPinAsync,
 } from '@sekundo/core';
 import { storage } from './localStorage';
 
@@ -70,37 +70,35 @@ export async function loadTrustedSessionPrincipal(
   scopeKey: string,
   roster: ParticipantProfile[]
 ): Promise<AuthenticatedSessionPrincipal | null> {
+  // HIGH-02 Fix: Fail-closed if privilege roster is unavailable, and never cross-scope via a global `default` key
+  if (!Array.isArray(roster) || roster.length === 0) {
+    return null;
+  }
   const cleanScope = (scopeKey || 'default').trim();
   const specificKey = `${TRUSTED_SESSION_PREFIX}${cleanScope}`;
-  const fallbackKey = `${TRUSTED_SESSION_PREFIX}default`;
 
   try {
     const raw =
       readSyncWebStorage(specificKey) ??
-      (await storage.getItem(specificKey)) ??
-      readSyncWebStorage(fallbackKey) ??
-      (await storage.getItem(fallbackKey));
+      (await storage.getItem(specificKey));
 
     if (!raw) return null;
     const parsed = JSON.parse(raw) as AuthenticatedSessionPrincipal;
     if (!parsed || !parsed.fullName) return null;
 
-    if (Array.isArray(roster) && roster.length > 0) {
-      const check = revalidateSavedSessionPrincipal(parsed, roster);
-      if (!check.allowed || !check.principal) {
-        return null;
-      }
-      return check.principal;
+    const check = revalidateSavedSessionPrincipal(parsed, roster, undefined, cleanScope);
+    if (!check.allowed || !check.principal) {
+      return null;
     }
-    return parsed;
+    return check.principal;
   } catch {
     return null;
   }
 }
 
 /**
- * Persists a confirmed `AuthenticatedSessionPrincipal` on the device so the user
- * is not prompted for Full Name + Group + PIN on future visits until they Logout.
+ * Persists a confirmed `AuthenticatedSessionPrincipal` scoped strictly to `scopeKey`
+ * (never mirrored globally to `default` so sessions cannot cross event boundaries).
  */
 export async function saveTrustedSessionPrincipal(
   scopeKey: string,
@@ -108,13 +106,10 @@ export async function saveTrustedSessionPrincipal(
 ): Promise<void> {
   const cleanScope = (scopeKey || 'default').trim();
   const specificKey = `${TRUSTED_SESSION_PREFIX}${cleanScope}`;
-  const fallbackKey = `${TRUSTED_SESSION_PREFIX}default`;
-  const serialized = JSON.stringify(principal);
+  const serialized = JSON.stringify({ ...principal, eventId: cleanScope });
 
   writeSyncWebStorage(specificKey, serialized);
-  writeSyncWebStorage(fallbackKey, serialized);
   await storage.setItem(specificKey, serialized).catch(() => undefined);
-  await storage.setItem(fallbackKey, serialized).catch(() => undefined);
 }
 
 /**
@@ -153,7 +148,7 @@ export async function unlockTrustedDeviceSession(
   principal: AuthenticatedSessionPrincipal,
   pin: string
 ): Promise<{ unlocked: boolean; principal: AuthenticatedSessionPrincipal; errorMessage?: string }> {
-  const res = unlockSessionWithPin(principal, pin);
+  const res = await unlockSessionWithPinAsync(principal, pin);
   if (res.unlocked) {
     await saveTrustedSessionPrincipal(scopeKey, res.principal);
   }
@@ -199,7 +194,7 @@ export async function recordPersistedActivityEvent(
 ): Promise<{ entry: ActivityLogEntry; updatedLog: ActivityLogEntry[] }> {
   const eventId = (input.eventId || 'global').trim();
   const existing = await loadPersistedActivityLog(eventId);
-  const { updatedLog, entry } = appendActivityLogEntry(existing, input);
+  const { updatedLog, entry } = await appendActivityLogEntryAsync(existing, input);
   await savePersistedActivityLog(eventId, updatedLog);
   return { entry, updatedLog };
 }
@@ -213,7 +208,7 @@ export async function mergeAndSaveActivityLog(
 ): Promise<ActivityLogEntry[]> {
   const cleanId = (eventId || 'global').trim();
   const existing = await loadPersistedActivityLog(cleanId);
-  const merged = mergeActivityLogs(existing, incomingEntries);
+  const merged = await mergeActivityLogsAsync(existing, incomingEntries);
   await savePersistedActivityLog(cleanId, merged);
   return merged;
 }

@@ -24,7 +24,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth, AuthProvider } from '@coin/hooks/useAuth';
 import { SubscriptionProvider } from '@coin/hooks/useSubscription';
 import { CoinDBProvider, useCoinDB } from '@coin/hooks/useCoinDB';
-import { colors } from '@coin/theme/colors';
+import {
+  colors,
+  CoinThemeProvider,
+  getCoinPalette,
+  applyCoinThemeToDocument,
+} from '@coin/theme/colors';
 import { spacing, radius } from '@coin/theme/spacing';
 import { TimeMachineBar } from '@coin/components/ui/TimeMachineBar';
 import { UniversalHeaderSheetBar } from '@coin/components/ui/UniversalHeaderSheetBar';
@@ -56,7 +61,13 @@ function CoinEngineShell() {
   const pathname = usePathname();
   const router = useRouter();
   const db = useCoinDB();
-  const { openCommandPalette, cycleMode, mode } = useSekundoTheme();
+  const { theme, mode } = useSekundoTheme();
+  const c = theme.colors;
+  const coinPalette = getCoinPalette(mode);
+
+  React.useEffect(() => {
+    applyCoinThemeToDocument(mode);
+  }, [mode]);
 
   useWebKeyboardShortcuts({
     onUndo: () => {
@@ -82,48 +93,50 @@ function CoinEngineShell() {
     db.activeTable?.dashboardConfig?.preferredViewMode !== 'cards';
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      {/* Unified Sekundo Multi-Engine Bar + Assistente Moeda Quick Ribbon */}
-      <View style={styles.sekundoBridgeHeader} testID="coin-engine-sekundo-header">
-        <View style={styles.bridgeTitleRow}>
-          <Text style={styles.bridgeBadge}>🪙 ENGINE FINANCEIRA</Text>
-          <View style={styles.quickSubRoutes}>
-            <Pressable
-              testID="coin-quick-agent-hub"
-              style={styles.quickSubBtn}
-              onPress={() => router.push('/agent-hub' as any)}
-            >
-              <Text style={styles.quickSubBtnText}>Agent Hub · A2A</Text>
-            </Pressable>
-            <Pressable
-              testID="coin-quick-api-test"
-              style={styles.quickSubBtn}
-              onPress={() => router.push('/coin/api-test' as any)}
-            >
-              <Text style={styles.quickSubBtnText}>API & OpenAPI</Text>
-            </Pressable>
-            <Pressable
-              accessibilityLabel="Paleta de comandos"
-              style={styles.quickSubBtn}
-              onPress={openCommandPalette}
-            >
-              <Text style={styles.quickSubBtnText}>⌘K</Text>
-            </Pressable>
-            <Pressable
-              accessibilityLabel="Alternar tema"
-              style={styles.quickSubBtn}
-              onPress={cycleMode}
-            >
-              <SekundoIcon
-                name={mode === 'light' ? 'sun' : mode === 'dark' ? 'moon' : 'contrast'}
-                size={13}
-                color="#F8FAFC"
-              />
-            </Pressable>
+    <CoinThemeProvider mode={mode}>
+      <SafeAreaView
+        style={[styles.container, { backgroundColor: coinPalette.background.primary }]}
+        edges={['top']}
+      >
+        {/* Unified Sekundo Multi-Engine Bar + Assistente Moeda Quick Ribbon */}
+        <View
+          style={[
+            styles.sekundoBridgeHeader,
+            { backgroundColor: c.surface, borderBottomColor: c.border },
+          ]}
+          testID="coin-engine-sekundo-header"
+        >
+          <View style={styles.bridgeTitleRow}>
+            <Text style={[styles.bridgeBadge, { color: c.emerald }]}>🪙 ENGINE FINANCEIRA</Text>
+            <View style={styles.quickSubRoutes}>
+              <Pressable
+                testID="coin-quick-agent-hub"
+                style={[
+                  styles.quickSubBtn,
+                  { backgroundColor: c.surfaceMuted, borderColor: c.border },
+                ]}
+                onPress={() => router.push('/agent-hub' as any)}
+              >
+                <Text style={[styles.quickSubBtnText, { color: c.inkPrimary }]}>
+                  Agent Hub · A2A
+                </Text>
+              </Pressable>
+              <Pressable
+                testID="coin-quick-api-test"
+                style={[
+                  styles.quickSubBtn,
+                  { backgroundColor: c.surfaceMuted, borderColor: c.border },
+                ]}
+                onPress={() => router.push('/coin/api-test' as any)}
+              >
+                <Text style={[styles.quickSubBtnText, { color: c.inkPrimary }]}>
+                  API & OpenAPI
+                </Text>
+              </Pressable>
+            </View>
           </View>
+          <MultiEngineSwitcherBar activeRoute="coin" />
         </View>
-        <MultiEngineSwitcherBar activeRoute="coin" />
-      </View>
 
       <TimeMachineBar />
       {!isCadModeOnHome && <UniversalHeaderSheetBar />}
@@ -171,10 +184,18 @@ function CoinEngineShell() {
           <Tabs
             screenOptions={{
               headerShown: false,
-              sceneStyle: { flex: 1, backgroundColor: colors.background.primary },
-              tabBarStyle: isDesktop ? { display: 'none' } : styles.tabBar,
-              tabBarActiveTintColor: colors.accent.purple,
-              tabBarInactiveTintColor: colors.text.disabled,
+              sceneStyle: { flex: 1, backgroundColor: coinPalette.background.primary },
+              tabBarStyle: isDesktop
+                ? { display: 'none' }
+                : [
+                    styles.tabBar,
+                    {
+                      backgroundColor: coinPalette.background.secondary,
+                      borderTopColor: coinPalette.border.default,
+                    },
+                  ],
+              tabBarActiveTintColor: coinPalette.accent.purple,
+              tabBarInactiveTintColor: coinPalette.text.tertiary,
               tabBarLabelStyle: styles.tabLabel,
             }}
           >
@@ -221,6 +242,7 @@ function CoinEngineShell() {
         </View>
       </View>
     </SafeAreaView>
+    </CoinThemeProvider>
   );
 }
 

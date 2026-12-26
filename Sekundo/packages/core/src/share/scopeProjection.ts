@@ -355,7 +355,7 @@ export function assertScopedProjectionInvariants(
   }
 
   const serialized = JSON.stringify(projection);
-  if (serialized.includes('pinVerifierHash') || serialized.includes('pvh_')) {
+  if (serialized.includes('pinVerifierHash') || serialized.includes('pvh_') || serialized.includes('pvh2$')) {
     throw new Error('ScopeProjectionInvariantError: pinVerifierHash leaked into ScopedProjection.');
   }
 

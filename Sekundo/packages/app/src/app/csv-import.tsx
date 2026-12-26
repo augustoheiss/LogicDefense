@@ -450,6 +450,7 @@ export default function CSVImport() {
             signal,
             onProgress: (p) => reportProgress({ ...p, cancellable: false }),
           });
+          await refreshEvents();
           reportProgress({
             stage: 'opening_table',
             stageLabel: 'Abrindo workspace importado...',
@@ -517,14 +518,15 @@ export default function CSVImport() {
           const cleanedCurrent = hasTerritoryRows
             ? stripSampleTerritorySeedNodes(rawCurrent)
             : rawCurrent;
+          const currentEngines = getActiveEngines(currentEvent.config);
+          const isMultiEngine = currentEngines.length > 1;
           const upsertRes = upsertRegistry(cleanedCurrent, parsedRows, {
             forceOverwriteState: !preserveHistory,
-            preserveUnmatchedCurrent: hasTerritoryRows ? false : true,
+            preserveUnmatchedCurrent: hasTerritoryRows && !isMultiEngine ? false : true,
           });
           updatedRegistry = upsertRes.updatedRegistry;
           await storage.saveSkeleton(targetId, updatedRegistry);
 
-          const currentEngines = getActiveEngines(currentEvent.config);
           const mergedEngines = Array.from(new Set([...currentEngines, ...engines])) as EngineId[];
           await storage.saveEventState(targetId, {
             ...currentEvent,
@@ -627,7 +629,7 @@ export default function CSVImport() {
               variant="success"
               icon="check"
               label="Aplicar Importação"
-              onPress={() => handleCommit('schedule')}
+              onPress={() => handleCommit('auto')}
             />
           ) : null}
           <SekundoButton

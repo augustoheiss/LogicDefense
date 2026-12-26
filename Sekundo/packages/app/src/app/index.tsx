@@ -207,7 +207,7 @@ export default function Dashboard() {
     {
       id: 'agents',
       title: 'Agent Hub · A2A v1.0 & MCP',
-      description: 'Passaporte Pessoal did:key (compatível com OpenRide), servidor MCP de 14 tools, caixa de propostas HITL e BYOK em RAM.',
+      description: 'Passaporte Pessoal did:key (compatível com OpenRide), servidor MCP de 18 tools (incl. Quadro PDF editável), propostas HITL e BYOK em RAM.',
       route: '/agent-hub',
       secondaryLabel: 'Compartilhar E2EE',
       secondaryRoute: '/share',

@@ -28,6 +28,7 @@ import {
   decryptBlobWithReadKey,
   encryptBlobWithReadKey,
   deriveBlobWriteToken,
+  derivePublicKeyFromSeed,
   createLedgerOperation,
   signCollabPacket,
   encodeEncryptedCollabPacket,
@@ -94,16 +95,29 @@ export default function CapabilityRecipientScreen() {
 
       try {
         const rawId = String(params.id || '').trim();
-        const rawHash =
+        let rawHash =
           Platform.OS === 'web' && typeof window !== 'undefined'
             ? window.location.hash
             : '';
+        // Native mobile fallback: reconstruct capability fragment from deep-link query params
+        if (!rawHash && params.r) {
+          rawHash = `#r=${encodeURIComponent(String(params.r))}${params.w ? `&w=${encodeURIComponent(String(params.w))}` : ''}`;
+        }
 
         const parsed = parseCapabilityUrl(`/s/${rawId}`, rawHash);
         if (!parsed) {
           throw new Error(
             'Link incompleto ou chave de leitura ausente no fragmento (#r=...). Verifique se o link foi copiado por completo.'
           );
+        }
+
+        // MEDIUM-04 Fix: Scrub #r and &w cryptographic capability keys from browser URL bar/history immediately
+        if (Platform.OS === 'web' && typeof window !== 'undefined' && window.history?.replaceState && window.location.hash) {
+          try {
+            window.history.replaceState(null, '', window.location.pathname);
+          } catch {
+            // ignore restricted history environments
+          }
         }
 
         setBlobId(parsed.blobId);
@@ -146,6 +160,19 @@ export default function CapabilityRecipientScreen() {
 
         setProjection(decrypted.projection);
         setNodes(decrypted.projection.nodes || []);
+        // MEDIUM-04 Fix: Verify #w signSeed cryptographically matches decrypted.verifyPub before granting edit capability
+        if (parsed.signSeed) {
+          const expectedPub = decrypted.verifyPub || decrypted.projection.verifyPub;
+          let derivedMatches = false;
+          try {
+            derivedMatches = Boolean(expectedPub && derivePublicKeyFromSeed(parsed.signSeed) === expectedPub);
+          } catch {
+            derivedMatches = false;
+          }
+          setSignSeed(derivedMatches ? parsed.signSeed : undefined);
+        } else {
+          setSignSeed(undefined);
+        }
       } catch (err: any) {
         if (!cancelled) {
           setErrorMsg(err?.message || 'Não foi possível descriptografar este link.');
@@ -161,9 +188,9 @@ export default function CapabilityRecipientScreen() {
     return () => {
       cancelled = true;
     };
-  }, [params.id]);
+  }, [params.id, params.r, params.w]);
 
-  const canEdit = Boolean(signSeed);
+  const canEdit = Boolean(signSeed && projection?.verifyPub);
 
   const toggleNodeWorked = useCallback(
     async (targetNode: ScopedProjectionNode) => {

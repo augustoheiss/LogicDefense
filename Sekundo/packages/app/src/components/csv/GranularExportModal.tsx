@@ -115,9 +115,19 @@ export function GranularExportModal({
 
     if (isPresetMode) {
       try {
-        const nodesForPreset = matchingEntries.length > 0 ? matchingEntries : flatRegistry;
+        if (matchingEntries.length === 0) {
+          return {
+            text: '⚠️ Nenhum nó corresponde ao filtro selecionado. Ajuste a subárvore ou escopo antes de exportar.',
+            copyableText: null,
+            bytes: undefined,
+            fileName: `${safePrefix}_vazio.txt`,
+            mimeType: 'text/plain',
+            formatLabel: String(format).toUpperCase(),
+            isBinary: false,
+          };
+        }
         const payload = buildTerritoryExportPayloadByPreset(
-          nodesForPreset,
+          matchingEntries,
           format as TerritoryExportPresetId,
           { privacySafeMode: true }
         );
@@ -242,7 +252,7 @@ export function GranularExportModal({
               placeholder="🔍 Buscar subárvore, grupo ou ramo..."
               selectedId={selectedBranch}
               clearValueId={branchOptions[0]?.key}
-              onSelect={(id) => setSelectedBranch(id || branchOptions[0]?.key || 'ALL')}
+              onSelect={(id) => setSelectedBranch(id || branchOptions[0]?.key || 'all')}
               options={branchOptions.map((b) => ({
                 id: b.key,
                 label: b.label,

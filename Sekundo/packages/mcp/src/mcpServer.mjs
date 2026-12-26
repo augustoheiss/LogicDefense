@@ -4,26 +4,34 @@
  * =========================================================================================
  * Protocol: Model Context Protocol (MCP 2024-11-05) over stdio JSON-RPC 2.0
  *
- * Exposes 14 deterministic (0 LLM tokens) tools, 4 resources, and 3 prompts connecting:
+ * Exposes 18 deterministic (0 LLM tokens) tools, 5 resources, and 4 prompts connecting:
+ *  - Sekundo Single-Sheet Editable Notice Board PDF & `.sdoc.yaml` Engine (100% offline/local!)
  *  - Sekundo A2A v1.0 Gateway (`/.well-known/agent-card.json` + `/a2a/jsonrpc`)
  *  - Coin-Engine Financial Ledger (`/api/v1/public/*` via `X-Spreadsheet-Key`)
  *  - OpenRide Federated Directory & Driver Wallet (`/api/directory/discover`, `/api/v1/finance/*`)
  *  - Heiss-Lab Universal PDF Studio (`/api/v1/documents/pdf`)
- *  - Zero-Knowledge Capability Relay status (`/signal/share/blob/{id}`)
  *
- * Environment variables (all optional; BYOK & Zero-Custody):
- *  - SEKUNDO_API_URL          (default: https://api.heisslab.com.br)
- *  - SEKUNDO_SPREADSHEET_KEY  (optional `am_sheet_live_...` header)
- *  - SEKUNDO_A2A_TOKEN        (optional `skp_...` or OpenRide `orp_...` Bearer token)
- *  - OPENRIDE_API_URL         (default: https://openride.network)
- *  - OPENRIDE_FINANCE_KEY     (optional `orfk_...` OpenRide wallet finance key)
+ * Security Hardening:
+ *  - Strict HTTPS origin allowlist + anti-SSRF IP/scheme/query-fragment guard (`validateOutboundUrl`)
+ *  - Ambient `process.env.*` secrets are NEVER sent to any origin other than the default configured origin
+ *  - `redirect: 'error'`, 10s HTTP timeout, 2 MB response cap, 1 MB stdio JSON-RPC line cap
+ *  - Workspace file path sandbox (`resolveSafeWorkspacePath`) preventing path traversal & symlink escape
+ *  - HITL separation of duty on `sekundo_ritual_approve` (requires explicit `humanConfirmed: true`)
  */
 
 import readline from 'node:readline';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  buildBoardSdocYaml,
+  inspectBoardSdocYaml,
+  patchBoardState,
+  renderBoardToPdfBuffer,
+} from './boardPdfEngine.mjs';
 
 export const SERVER_INFO = {
   name: '@heisslab/sekundo-mcp',
-  version: '3.0.0',
+  version: '3.1.0',
 };
 
 export const PROTOCOL_VERSION = '2024-11-05';
@@ -31,25 +39,30 @@ export const PROTOCOL_VERSION = '2024-11-05';
 const DEFAULT_SEKUNDO_API = (process.env.SEKUNDO_API_URL || 'https://api.heisslab.com.br').replace(/\/+$/, '');
 const DEFAULT_OPENRIDE_API = (process.env.OPENRIDE_API_URL || 'https://openride.network').replace(/\/+$/, '');
 
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_STDIN_LINE_BYTES = 1 * 1024 * 1024;
+const HTTP_TIMEOUT_MS = 10_000;
+const ALLOWED_BOARD_EXTENSIONS = new Set(['.yaml', '.yml', '.json', '.pdf']);
+
 export const MCP_TOOLS = [
   {
     name: 'sekundo_agent_card_discover',
-    description: 'Fetches the A2A v1.0 AgentCard (`/.well-known/agent-card.json`) from Sekundo, Heiss-Lab, or OpenRide.',
+    description: 'Fetches the A2A v1.0 AgentCard (`/.well-known/agent-card.json`) from Sekundo, Heiss-Lab, or OpenRide (strict HTTPS allowlist).',
     inputSchema: {
       type: 'object',
       properties: {
-        baseUrl: { type: 'string', description: 'Target base URL (default: https://api.heisslab.com.br)' },
+        baseUrl: { type: 'string', description: 'Target allowlisted HTTPS base URL (default: https://api.heisslab.com.br)' },
       },
     },
   },
   {
     name: 'sekundo_a2a_send',
-    description: 'Dispatches an A2A v1.0 JSON-RPC `message/send` structured action to Sekundo or any OpenRide A2A endpoint.',
+    description: 'Dispatches an A2A v1.0 JSON-RPC `message/send` structured action to Sekundo or an allowlisted OpenRide A2A endpoint.',
     inputSchema: {
       type: 'object',
       required: ['kind'],
       properties: {
-        endpointUrl: { type: 'string', description: 'JSON-RPC URL (default: https://api.heisslab.com.br/a2a/jsonrpc)' },
+        endpointUrl: { type: 'string', description: 'Allowlisted HTTPS JSON-RPC URL (default: https://api.heisslab.com.br/a2a/jsonrpc)' },
         kind: { type: 'string', description: 'Action kind (e.g. sekundo.capabilities, sekundo.finance.summary, sekundo.ritual.propose)' },
         payload: { type: 'object', description: 'Additional action parameters merged with kind' },
         spreadsheetKey: { type: 'string', description: 'Optional X-Spreadsheet-Key override' },
@@ -73,13 +86,14 @@ export const MCP_TOOLS = [
   },
   {
     name: 'sekundo_ritual_approve',
-    description: 'Approves a pending INPUT_REQUIRED HITL ritual task after explicit human confirmation.',
+    description: 'Approves a pending INPUT_REQUIRED HITL ritual task ONLY after explicit human confirmation (`humanConfirmed: true` + separate human approval token).',
     inputSchema: {
       type: 'object',
-      required: ['taskId'],
+      required: ['taskId', 'humanConfirmed'],
       properties: {
         taskId: { type: 'string', description: 'A2A task ID returned by sekundo_ritual_propose' },
-        bearerToken: { type: 'string' },
+        humanConfirmed: { type: 'boolean', description: 'Must be true after explicit out-of-band human sign-off' },
+        approvalToken: { type: 'string', description: 'Human approval Bearer token (or env SEKUNDO_A2A_APPROVAL_TOKEN)' },
       },
     },
   },
@@ -163,11 +177,11 @@ export const MCP_TOOLS = [
   },
   {
     name: 'sekundo_openride_discover',
-    description: 'Queries OpenRide Federated Directory (`/api/directory/discover`) by serviceRole (e.g. mobility.* or x.sekundo.*), city, state, or H3 cell (Zero-PII).',
+    description: 'Queries OpenRide Federated Directory (`/api/directory/discover`) by serviceRole, city, state, or H3 cell (Zero-PII).',
     inputSchema: {
       type: 'object',
       properties: {
-        openrideUrl: { type: 'string', description: 'Default: https://openride.network' },
+        openrideUrl: { type: 'string', description: 'Allowlisted HTTPS URL (default: https://openride.network)' },
         role: { type: 'string', description: 'Service role filter (e.g. mobility.passenger.private, x.sekundo.territory_ops)' },
         city: { type: 'string' },
         state: { type: 'string' },
@@ -182,8 +196,8 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        openrideUrl: { type: 'string', description: 'Default: https://openride.network' },
-        financeKey: { type: 'string', description: 'OpenRide finance key (`orfk_...`), defaults to env OPENRIDE_FINANCE_KEY' },
+        openrideUrl: { type: 'string', description: 'Allowlisted HTTPS URL (default: https://openride.network)' },
+        financeKey: { type: 'string', description: 'OpenRide finance key (`orfk_...`), defaults to env OPENRIDE_FINANCE_KEY (default origin only)' },
         action: { type: 'string', enum: ['summary', 'export_sekundo_omni'], default: 'summary' },
       },
     },
@@ -197,6 +211,92 @@ export const MCP_TOOLS = [
       properties: {
         yamlContent: { type: 'string', description: 'Structured YAML document payload' },
         preset: { type: 'string', enum: ['executive_brief', 'tech_rfc', 'commercial_proposal'], default: 'executive_brief' },
+      },
+    },
+  },
+  {
+    name: 'sekundo_board_create',
+    description: 'Creates a single-sheet A4 Notice Board ("Quadro de Designações") `.sdoc.yaml` containing ALL assignments on 1 page, fully editable via App or MCP (100% offline, 0 tokens).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Board header title (default: QUADRO DE DESIGNACOES)' },
+        subtitle: { type: 'string', description: 'Unit or subtitle line' },
+        periodLabel: { type: 'string', description: 'Period or date range badge' },
+        footerNote: { type: 'string', description: 'Footer notice line' },
+        orientation: { type: 'string', enum: ['portrait', 'landscape'], default: 'portrait' },
+        columns: { description: 'Column layout: "auto", 1, or 2', default: 'auto' },
+        assignments: {
+          type: 'array',
+          description: 'List of assignments to lay out on the single A4 sheet',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              sessionLabel: { type: 'string' },
+              sectionLabel: { type: 'string' },
+              partTitle: { type: 'string' },
+              assignee: { type: 'string' },
+              assistant: { type: 'string' },
+              date: { type: 'string' },
+              room: { type: 'string' },
+            },
+          },
+        },
+        outputPath: { type: 'string', description: 'Optional relative `.sdoc.yaml` path inside the safe MCP workdir' },
+      },
+    },
+  },
+  {
+    name: 'sekundo_board_inspect',
+    description: 'Reads a single-sheet Notice Board `.sdoc.yaml` (inline or from safe workspace file) and lists all editable header fields and assignment slots.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sdocYaml: { type: 'string', description: 'Inline `.sdoc.yaml` content' },
+        filePath: { type: 'string', description: 'Relative `.sdoc.yaml` path inside the safe MCP workdir' },
+      },
+    },
+  },
+  {
+    name: 'sekundo_board_patch',
+    description: 'Deterministically edits an existing single-sheet Notice Board `.sdoc.yaml` (update headers, reassign/edit slots by 1-based index or ID, add or remove slots) while preserving 1-page A4 layout.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sdocYaml: { type: 'string', description: 'Inline `.sdoc.yaml` content' },
+        filePath: { type: 'string', description: 'Relative `.sdoc.yaml` path inside the safe MCP workdir' },
+        outputPath: { type: 'string', description: 'Optional output `.sdoc.yaml` path (defaults to overwriting filePath when provided)' },
+        title: { type: 'string' },
+        subtitle: { type: 'string' },
+        periodLabel: { type: 'string' },
+        footerNote: { type: 'string' },
+        orientation: { type: 'string', enum: ['portrait', 'landscape'] },
+        columns: { description: '"auto", 1, or 2' },
+        updates: { type: 'array', items: { type: 'object' }, description: 'Slot patches by `index` (1-based) or `id`' },
+        add: { type: 'array', items: { type: 'object' }, description: 'New assignment rows to append' },
+        removeIndices: { type: 'array', items: { type: 'number' }, description: '1-based indices to remove' },
+        removeIds: { type: 'array', items: { type: 'string' }, description: 'Slot IDs to remove' },
+      },
+    },
+  },
+  {
+    name: 'sekundo_board_render_pdf',
+    description: 'Compiles a single-sheet A4 Notice Board (`.sdoc.yaml` or assignments array) directly offline into a 1-page A4 PDF — either print-ready flattened (`editable: false`) or interactive AcroForm PDF (`editable: true`).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sdocYaml: { type: 'string', description: 'Inline `.sdoc.yaml` content' },
+        filePath: { type: 'string', description: 'Relative `.sdoc.yaml` path inside the safe MCP workdir' },
+        title: { type: 'string' },
+        subtitle: { type: 'string' },
+        periodLabel: { type: 'string' },
+        footerNote: { type: 'string' },
+        orientation: { type: 'string', enum: ['portrait', 'landscape'], default: 'portrait' },
+        columns: { description: '"auto", 1, or 2', default: 'auto' },
+        assignments: { type: 'array', items: { type: 'object' } },
+        editable: { type: 'boolean', default: true, description: 'When true, emits native interactive AcroForm fields in the PDF' },
+        outputPath: { type: 'string', description: 'Optional relative `.pdf` path inside the safe MCP workdir to save the file' },
       },
     },
   },
@@ -227,6 +327,12 @@ export const MCP_RESOURCES = [
     description: 'Summary of Capability URLs v3, HLC CRDT sync, and HITL confirmar:true governance.',
     mimeType: 'application/json',
   },
+  {
+    uri: 'sekundo://templates/assignment-board',
+    name: 'Single-Sheet A4 Notice Board Template (.sdoc.yaml)',
+    description: 'Canonical 1-page A4 editable Notice Board template shared by Sekundo App (/pdf-forms, /studio) and MCP.',
+    mimeType: 'text/yaml',
+  },
 ];
 
 export const MCP_PROMPTS = [
@@ -245,22 +351,200 @@ export const MCP_PROMPTS = [
     description: 'Planeja sincronização da carteira OpenRide (`orfk_*`) para o livro-razão Coin-Engine do Sekundo (`sekundo_omni`).',
     arguments: [],
   },
+  {
+    name: 'montar-quadro-designacoes',
+    description: 'Cria, edita e renderiza o Quadro de Designações em 1 única folha A4 editável (SDOC YAML + PDF AcroForm).',
+    arguments: [{ name: 'periodLabel', description: 'Período ou semana do quadro', required: false }],
+  },
 ];
-
-function stripTrailingSlashes(value) {
-  let end = value.length;
-  while (end > 0 && value.charCodeAt(end - 1) === 47) {
-    end -= 1;
-  }
-  return value.slice(0, end);
-}
 
 const DID_KEY_RE = /^did:key:z[1-9A-HJ-NP-Za-km-z]{40,64}$/;
 const PII_RE = /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/;
 
+// ---------------------------------------------------------------------------
+// Security Controls: Anti-SSRF URL Allowlist + Ambient Secret Pinning + File Sandbox
+// ---------------------------------------------------------------------------
+
+function isPrivateOrRestrictedHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'metadata.google.internal'
+  ) {
+    return true;
+  }
+  // IPv4 literal checks (loopback, RFC1918, link-local/metadata, 0.0.0.0)
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  // IPv6 loopback / link-local / unique-local / IPv4-mapped
+  if (
+    host === '::1' ||
+    host === '::' ||
+    host.startsWith('fc') ||
+    host.startsWith('fd') ||
+    host.startsWith('fe80') ||
+    host.startsWith('::ffff:')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function getAllowedOrigins() {
+  const allowed = new Set();
+  for (const base of [DEFAULT_SEKUNDO_API, DEFAULT_OPENRIDE_API]) {
+    try {
+      allowed.add(new URL(base).origin);
+    } catch {
+      // ignore invalid env
+    }
+  }
+  const extra = (process.env.SEKUNDO_MCP_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  for (const raw of extra) {
+    try {
+      const u = new URL(raw);
+      if (u.protocol === 'https:' && !isPrivateOrRestrictedHost(u.hostname)) {
+        allowed.add(u.origin);
+      }
+    } catch {
+      // ignore malformed entry
+    }
+  }
+  return allowed;
+}
+
+/**
+ * Validates any outbound URL before `fetch()` to block SSRF, scheme smuggling,
+ * embedded credentials, query/fragment injection on base URLs, and arbitrary origins.
+ */
+export function validateOutboundUrl(rawUrl, options = {}) {
+  const { requireOriginOnly = false } = options;
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || '').trim());
+  } catch {
+    throw new Error('SSRF Guard: invalid URL format.');
+  }
+
+  if (parsed.username || parsed.password) {
+    throw new Error('SSRF Guard: URL credentials are forbidden.');
+  }
+
+  const allowedOrigins = getAllowedOrigins();
+  if (!allowedOrigins.has(parsed.origin)) {
+    throw new Error(`SSRF Guard: origin "${parsed.origin}" is not in the allowlist.`);
+  }
+
+  const defaultSekundoOrigin = new URL(DEFAULT_SEKUNDO_API).origin;
+  const defaultOpenrideOrigin = new URL(DEFAULT_OPENRIDE_API).origin;
+  const isExplicitDefaultOrigin =
+    parsed.origin === defaultSekundoOrigin || parsed.origin === defaultOpenrideOrigin;
+
+  if (parsed.protocol !== 'https:' && !isExplicitDefaultOrigin) {
+    throw new Error('SSRF Guard: only https:// origins are permitted.');
+  }
+  if (!isExplicitDefaultOrigin && isPrivateOrRestrictedHost(parsed.hostname)) {
+    throw new Error('SSRF Guard: private, loopback, or metadata hosts are blocked.');
+  }
+  if (requireOriginOnly && (parsed.search || parsed.hash)) {
+    throw new Error('SSRF Guard: base URL must not contain query parameters or fragments.');
+  }
+
+  return parsed;
+}
+
+function canAttachAmbientSecret(targetUrl, defaultBaseUrl) {
+  try {
+    return new URL(targetUrl).origin === new URL(defaultBaseUrl).origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sandboxes relative workspace file paths for local Notice Board YAML/PDF operations,
+ * rejecting absolute paths outside workdir, null bytes, `..` traversal, symlink escapes,
+ * and disallowed file extensions.
+ */
+export function resolveSafeWorkspacePath(rawPath, workdirOverride) {
+  const input = String(rawPath || '').trim();
+  if (!input || input.includes('\0')) {
+    throw new Error('Path Guard: invalid or empty file path.');
+  }
+  const baseDir = path.resolve(workdirOverride || process.env.SEKUNDO_MCP_WORKDIR || process.cwd());
+  const realBase = fs.existsSync(baseDir) ? fs.realpathSync(baseDir) : baseDir;
+  const resolved = path.resolve(realBase, input);
+
+  const rel = path.relative(realBase, resolved);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new Error('Path Guard: path traversal outside workspace directory is forbidden.');
+  }
+
+  const ext = path.extname(resolved).toLowerCase();
+  if (!ALLOWED_BOARD_EXTENSIONS.has(ext)) {
+    throw new Error(`Path Guard: disallowed file extension "${ext || '(none)'}". Allowed: .yaml, .yml, .json, .pdf.`);
+  }
+
+  // Check symlink escape on existing target or nearest existing parent directory
+  let checkPath = resolved;
+  while (!fs.existsSync(checkPath)) {
+    const parent = path.dirname(checkPath);
+    if (parent === checkPath) break;
+    checkPath = parent;
+  }
+  if (fs.existsSync(checkPath)) {
+    const realTarget = fs.realpathSync(checkPath);
+    const relReal = path.relative(realBase, realTarget);
+    if (relReal.startsWith('..') || path.isAbsolute(relReal)) {
+      throw new Error('Path Guard: symlink escape outside workspace directory is forbidden.');
+    }
+  }
+
+  return resolved;
+}
+
+async function readBoundedResponseBytes(res, maxBytes = MAX_RESPONSE_BYTES) {
+  const reader = res.body?.getReader?.();
+  if (!reader) {
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > maxBytes) throw new Error(`Response exceeded ${maxBytes} byte safety cap.`);
+    return buf;
+  }
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try { await reader.cancel(); } catch { /* ignore */ }
+      throw new Error(`Response exceeded ${maxBytes} byte safety cap.`);
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks, total);
+}
+
 async function fetchJsonSafe(url, options = {}) {
-  const res = await fetch(url, options);
-  const text = await res.text();
+  const validated = validateOutboundUrl(url);
+  const res = await fetch(validated.toString(), {
+    ...options,
+    redirect: 'error',
+    signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+  });
+  const buf = await readBoundedResponseBytes(res);
+  const text = buf.toString('utf8');
   let parsed = null;
   try {
     parsed = JSON.parse(text);
@@ -270,10 +554,25 @@ async function fetchJsonSafe(url, options = {}) {
   return { ok: res.ok, status: res.status, data: parsed };
 }
 
-export async function executeTool(name, args = {}) {
-  const sheetKey = (args.spreadsheetKey || process.env.SEKUNDO_SPREADSHEET_KEY || '').trim();
-  const bearer = (args.bearerToken || process.env.SEKUNDO_A2A_TOKEN || '').trim();
+function loadBoardSource(args) {
+  if (args.sdocYaml && typeof args.sdocYaml === 'string') {
+    return { yamlText: args.sdocYaml, resolvedPath: null };
+  }
+  if (args.filePath && typeof args.filePath === 'string') {
+    const safePath = resolveSafeWorkspacePath(args.filePath);
+    if (!fs.existsSync(safePath)) {
+      throw new Error(`Board file not found: ${args.filePath}`);
+    }
+    const stat = fs.statSync(safePath);
+    if (stat.size > MAX_RESPONSE_BYTES) {
+      throw new Error('Board file exceeds 2 MB safety limit.');
+    }
+    return { yamlText: fs.readFileSync(safePath, 'utf8'), resolvedPath: safePath };
+  }
+  return { yamlText: null, resolvedPath: null };
+}
 
+export async function executeTool(name, args = {}) {
   switch (name) {
     case 'sekundo_passport_inspect': {
       const did = String(args.agentDid || '').trim();
@@ -290,12 +589,16 @@ export async function executeTool(name, args = {}) {
     }
 
     case 'sekundo_agent_card_discover': {
-      const base = stripTrailingSlashes(String(args.baseUrl || DEFAULT_SEKUNDO_API));
-      return await fetchJsonSafe(`${base}/.well-known/agent-card.json`);
+      const base = validateOutboundUrl(args.baseUrl || DEFAULT_SEKUNDO_API, { requireOriginOnly: true });
+      return await fetchJsonSafe(`${base.origin}/.well-known/agent-card.json`);
     }
 
     case 'sekundo_a2a_send': {
-      const endpoint = String(args.endpointUrl || `${DEFAULT_SEKUNDO_API}/a2a/jsonrpc`);
+      const endpointUrl = String(args.endpointUrl || `${DEFAULT_SEKUNDO_API}/a2a/jsonrpc`);
+      const validated = validateOutboundUrl(endpointUrl);
+      const allowAmbient = canAttachAmbientSecret(validated.toString(), DEFAULT_SEKUNDO_API);
+      const sheetKey = (args.spreadsheetKey || (allowAmbient ? process.env.SEKUNDO_SPREADSHEET_KEY : '') || '').trim();
+      const bearer = (args.bearerToken || (allowAmbient ? process.env.SEKUNDO_A2A_TOKEN : '') || '').trim();
       const headers = { 'Content-Type': 'application/json' };
       if (sheetKey) headers['X-Spreadsheet-Key'] = sheetKey;
       if (bearer) headers['Authorization'] = bearer.startsWith('Bearer ') ? bearer : `Bearer ${bearer}`;
@@ -310,13 +613,13 @@ export async function executeTool(name, args = {}) {
           },
         },
       };
-      return await fetchJsonSafe(endpoint, { method: 'POST', headers, body: JSON.stringify(body) });
+      return await fetchJsonSafe(validated.toString(), { method: 'POST', headers, body: JSON.stringify(body) });
     }
 
     case 'sekundo_ritual_propose':
       return await executeTool('sekundo_a2a_send', {
         kind: 'sekundo.ritual.propose',
-        bearerToken: bearer,
+        bearerToken: args.bearerToken,
         payload: {
           ritualId: args.ritualId,
           summary: args.summary,
@@ -324,12 +627,27 @@ export async function executeTool(name, args = {}) {
         },
       });
 
-    case 'sekundo_ritual_approve':
+    case 'sekundo_ritual_approve': {
+      // HITL separation of duty (MEDIUM-12): prevent autonomous agent self-approval using propose token
+      if (args.humanConfirmed !== true) {
+        return {
+          ok: false,
+          error: 'HITL Guard: explicit humanConfirmed: true is required before approving a governed ritual.',
+        };
+      }
+      const approvalToken = String(args.approvalToken || process.env.SEKUNDO_A2A_APPROVAL_TOKEN || '').trim();
+      if (!approvalToken) {
+        return {
+          ok: false,
+          error: 'HITL Guard: separate human approvalToken (or SEKUNDO_A2A_APPROVAL_TOKEN) is required; ambient proposal token cannot self-approve.',
+        };
+      }
       return await executeTool('sekundo_a2a_send', {
         kind: 'sekundo.ritual.approve',
-        bearerToken: bearer,
-        payload: { taskId: args.taskId },
+        bearerToken: approvalToken,
+        payload: { taskId: args.taskId, humanConfirmed: true },
       });
+    }
 
     case 'sekundo_finance_agent_prompt': {
       const profile = encodeURIComponent(String(args.profile || 'native'));
@@ -337,6 +655,7 @@ export async function executeTool(name, args = {}) {
     }
 
     case 'sekundo_finance_context': {
+      const sheetKey = (args.spreadsheetKey || process.env.SEKUNDO_SPREADSHEET_KEY || '').trim();
       if (!sheetKey) return { ok: false, error: 'Missing spreadsheetKey (or SEKUNDO_SPREADSHEET_KEY env).' };
       const qs = args.asOfDate ? `?as_of_date=${encodeURIComponent(String(args.asOfDate))}` : '';
       return await fetchJsonSafe(`${DEFAULT_SEKUNDO_API}/api/v1/public/analysis-context${qs}`, {
@@ -345,6 +664,7 @@ export async function executeTool(name, args = {}) {
     }
 
     case 'sekundo_finance_summary': {
+      const sheetKey = (args.spreadsheetKey || process.env.SEKUNDO_SPREADSHEET_KEY || '').trim();
       if (!sheetKey) return { ok: false, error: 'Missing spreadsheetKey (or SEKUNDO_SPREADSHEET_KEY env).' };
       return await fetchJsonSafe(`${DEFAULT_SEKUNDO_API}/api/v1/public/summary`, {
         headers: { 'X-Spreadsheet-Key': sheetKey },
@@ -352,13 +672,16 @@ export async function executeTool(name, args = {}) {
     }
 
     case 'sekundo_finance_transactions': {
+      const sheetKey = (args.spreadsheetKey || process.env.SEKUNDO_SPREADSHEET_KEY || '').trim();
       if (!sheetKey) return { ok: false, error: 'Missing spreadsheetKey (or SEKUNDO_SPREADSHEET_KEY env).' };
-      return await fetchJsonSafe(`${DEFAULT_SEKUNDO_API}/api/v1/public/transactions`, {
+      const limit = Math.max(1, Math.min(500, Number(args.limit) || 50));
+      return await fetchJsonSafe(`${DEFAULT_SEKUNDO_API}/api/v1/public/transactions?limit=${limit}`, {
         headers: { 'X-Spreadsheet-Key': sheetKey },
       });
     }
 
     case 'sekundo_finance_batch_sync': {
+      const sheetKey = (args.spreadsheetKey || process.env.SEKUNDO_SPREADSHEET_KEY || '').trim();
       if (!sheetKey) return { ok: false, error: 'Missing spreadsheetKey (or SEKUNDO_SPREADSHEET_KEY env).' };
       return await fetchJsonSafe(`${DEFAULT_SEKUNDO_API}/api/v1/public/spreadsheet/append`, {
         method: 'POST',
@@ -368,6 +691,7 @@ export async function executeTool(name, args = {}) {
     }
 
     case 'sekundo_finance_export': {
+      const sheetKey = (args.spreadsheetKey || process.env.SEKUNDO_SPREADSHEET_KEY || '').trim();
       if (!sheetKey) return { ok: false, error: 'Missing spreadsheetKey (or SEKUNDO_SPREADSHEET_KEY env).' };
       return await fetchJsonSafe(`${DEFAULT_SEKUNDO_API}/api/v1/public/spreadsheet/export?download=false`, {
         headers: { 'X-Spreadsheet-Key': sheetKey },
@@ -375,8 +699,8 @@ export async function executeTool(name, args = {}) {
     }
 
     case 'sekundo_openride_discover': {
-      const orBase = stripTrailingSlashes(String(args.openrideUrl || DEFAULT_OPENRIDE_API));
-      const u = new URL(`${orBase}/api/directory/discover`);
+      const orBase = validateOutboundUrl(args.openrideUrl || DEFAULT_OPENRIDE_API, { requireOriginOnly: true });
+      const u = new URL(`${orBase.origin}/api/directory/discover`);
       if (args.role) u.searchParams.set('role', String(args.role));
       if (args.city) u.searchParams.set('city', String(args.city));
       if (args.state) u.searchParams.set('state', String(args.state));
@@ -386,37 +710,140 @@ export async function executeTool(name, args = {}) {
     }
 
     case 'sekundo_openride_finance_sync': {
-      const orBase = stripTrailingSlashes(String(args.openrideUrl || DEFAULT_OPENRIDE_API));
-      const fKey = String(args.financeKey || process.env.OPENRIDE_FINANCE_KEY || '').trim();
-      if (!fKey) return { ok: false, error: 'Missing financeKey (orfk_...) or OPENRIDE_FINANCE_KEY env.' };
-      const path =
+      const orBase = validateOutboundUrl(args.openrideUrl || DEFAULT_OPENRIDE_API, { requireOriginOnly: true });
+      const allowAmbient = canAttachAmbientSecret(orBase.origin, DEFAULT_OPENRIDE_API);
+      const fKey = String(args.financeKey || (allowAmbient ? process.env.OPENRIDE_FINANCE_KEY : '') || '').trim();
+      if (!fKey) return { ok: false, error: 'Missing financeKey (orfk_...) or OPENRIDE_FINANCE_KEY env (ambient key only sent to default OpenRide origin).' };
+      const reqPath =
         args.action === 'export_sekundo_omni'
           ? '/api/v1/finance/export?format=sekundo_omni'
           : '/api/v1/finance/summary';
-      return await fetchJsonSafe(`${orBase}${path}`, {
+      return await fetchJsonSafe(`${orBase.origin}${reqPath}`, {
         headers: { 'X-OpenRide-Finance-Key': fKey, 'X-Spreadsheet-Key': fKey },
       });
     }
 
     case 'sekundo_doc_compile': {
-      const res = await fetch(`${DEFAULT_SEKUNDO_API}/api/v1/documents/pdf`, {
+      const validated = validateOutboundUrl(`${DEFAULT_SEKUNDO_API}/api/v1/documents/pdf`);
+      const res = await fetch(validated.toString(), {
         method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           yaml_content: String(args.yamlContent || ''),
           preset: String(args.preset || 'executive_brief'),
         }),
       });
+      const buf = await readBoundedResponseBytes(res);
       if (!res.ok) {
-        return { ok: false, status: res.status, error: await res.text() };
+        return { ok: false, status: res.status, error: buf.toString('utf8') };
       }
-      const buf = Buffer.from(await res.arrayBuffer());
       return {
         ok: true,
         status: res.status,
         mimeType: 'application/pdf',
         bytes: buf.length,
         pdfBase64Preview: buf.subarray(0, 48).toString('base64'),
+      };
+    }
+
+    // -----------------------------------------------------------------------
+    // Single-Sheet A4 Editable Notice Board Tools (100% Offline, 0 Tokens)
+    // -----------------------------------------------------------------------
+    case 'sekundo_board_create': {
+      const { sdocYaml, state, geom } = buildBoardSdocYaml(args);
+      let savedPath = null;
+      if (args.outputPath) {
+        savedPath = resolveSafeWorkspacePath(args.outputPath);
+        fs.mkdirSync(path.dirname(savedPath), { recursive: true });
+        fs.writeFileSync(savedPath, sdocYaml, 'utf8');
+      }
+      return {
+        ok: true,
+        pageCount: 1,
+        orientation: state.orientation,
+        columnCount: geom.colCount,
+        itemCount: state.assignments.length,
+        renderedItems: geom.renderedItems,
+        editableFieldCount: geom.fields.length,
+        savedPath,
+        state,
+        sdocYaml,
+      };
+    }
+
+    case 'sekundo_board_inspect': {
+      const { yamlText, resolvedPath } = loadBoardSource(args);
+      if (!yamlText) {
+        return { ok: false, error: 'Provide either sdocYaml or a safe workspace filePath.' };
+      }
+      const inspected = inspectBoardSdocYaml(yamlText);
+      return {
+        ok: true,
+        filePath: resolvedPath,
+        ...inspected,
+      };
+    }
+
+    case 'sekundo_board_patch': {
+      const { yamlText, resolvedPath } = loadBoardSource(args);
+      if (!yamlText) {
+        return { ok: false, error: 'Provide either sdocYaml or a safe workspace filePath to patch.' };
+      }
+      const current = inspectBoardSdocYaml(yamlText);
+      const { sdocYaml, state, geom } = patchBoardState(current, args);
+      let savedPath = null;
+      const targetOut = args.outputPath || (resolvedPath ? args.filePath : null);
+      if (targetOut) {
+        savedPath = resolveSafeWorkspacePath(targetOut);
+        fs.mkdirSync(path.dirname(savedPath), { recursive: true });
+        fs.writeFileSync(savedPath, sdocYaml, 'utf8');
+      }
+      return {
+        ok: true,
+        pageCount: 1,
+        orientation: state.orientation,
+        columnCount: geom.colCount,
+        itemCount: state.assignments.length,
+        renderedItems: geom.renderedItems,
+        editableFieldCount: geom.fields.length,
+        savedPath,
+        state,
+        sdocYaml,
+      };
+    }
+
+    case 'sekundo_board_render_pdf': {
+      let boardInput = args;
+      if (args.sdocYaml || args.filePath) {
+        const { yamlText } = loadBoardSource(args);
+        if (yamlText) {
+          boardInput = { ...inspectBoardSdocYaml(yamlText), ...args };
+        }
+      }
+      const editable = args.editable !== false;
+      const rendered = renderBoardToPdfBuffer(boardInput, { editable });
+      let savedPath = null;
+      if (args.outputPath) {
+        savedPath = resolveSafeWorkspacePath(args.outputPath);
+        if (path.extname(savedPath).toLowerCase() !== '.pdf') {
+          throw new Error('Path Guard: outputPath for sekundo_board_render_pdf must end with .pdf.');
+        }
+        fs.mkdirSync(path.dirname(savedPath), { recursive: true });
+        fs.writeFileSync(savedPath, rendered.pdfBuffer);
+      }
+      return {
+        ok: true,
+        mimeType: 'application/pdf',
+        pageCount: rendered.pageCount,
+        editable: rendered.editable,
+        editableFieldCount: rendered.fieldCount,
+        columnCount: rendered.columnCount,
+        renderedItems: rendered.renderedItems,
+        bytes: rendered.pdfBuffer.length,
+        savedPath,
+        pdfBase64: rendered.pdfBuffer.toString('base64'),
       };
     }
 
@@ -465,7 +892,14 @@ export function readResource(uri) {
           capabilityLinks: 'SEKUNDO_CAP_v3 (#r AES-256-GCM + #w Ed25519 + X-Sekundo-Write-Token)',
           collabRelay: 'SEKUNDO_COLLAB_v2 (Ed25519 signed + HLC CRDT)',
           hitlGovernance: 'sekundo.app.yaml (confirmar: true -> A2A TaskState INPUT_REQUIRED)',
+          assignmentBoardPdf: 'quadro-designacoes.sdoc.yaml (1-page A4 editable via App, AcroForm & MCP)',
         }, null, 2),
+      };
+    case 'sekundo://templates/assignment-board':
+      return {
+        uri,
+        mimeType: 'text/yaml',
+        text: buildBoardSdocYaml({}).sdocYaml,
       };
     default:
       throw new Error(`Unknown MCP resource URI: ${uri}`);
@@ -552,6 +986,12 @@ export async function handleJsonRpcRequest(msg) {
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/'))) {
   const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   rl.on('line', async (line) => {
+    if (Buffer.byteLength(line, 'utf8') > MAX_STDIN_LINE_BYTES) {
+      process.stdout.write(
+        JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request line exceeds 1 MB limit' } }) + '\n'
+      );
+      return;
+    }
     const trimmed = line.trim();
     if (!trimmed) return;
     try {
