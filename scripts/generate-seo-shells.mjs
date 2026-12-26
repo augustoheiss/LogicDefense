@@ -165,13 +165,16 @@ function buildLlmsTxt(staticRoutes, lessonRoutes) {
 ## Ferramentas SaaS do Laboratório
 ${tools.map((t) => `- [${t.title.split('|')[0].trim()}](${SITE_ORIGIN}${t.path}): ${t.description}`).join('\n')}
 
-## APIs Agent-Native, MCP & CLI (CV Maker 3.0 & Sekundo)
-- [Sekundo Standalone PWA](https://sekundo.heisslab.com.br/): Workspace Soberano Local-First com 10 Engines, Finanças Coin-Engine, Mapas CAD/GIS, Estúdio PDF e A2A v1.0 / MCP ([llms.txt do Sekundo](https://sekundo.heisslab.com.br/llms.txt)).
-- [Agent Card A2A](${SITE_ORIGIN}/.well-known/agent.json): Descoberta autônoma de capacidades, endpoints e integrações MCP/CLI do CV Maker 3.0.
-- [OpenAPI 3.1 Unificado](${SITE_ORIGIN}/api/v1/openapi.json): Contrato completo de geração, tailoring ATS e exportação vetorial.
+## APIs Agent-Native, A2A v1.0, MCP & CLI (Sekundo + CV Maker 4.0 + OpenRide Interop)
+- [Sekundo Standalone PWA](https://sekundo.heisslab.com.br/): Workspace Soberano Local-First com 10 Engines, Finanças Coin-Engine, Mapas CAD/GIS, Estúdio PDF e A2A v1.0 / MCP ([llms.txt do Sekundo](https://sekundo.heisslab.com.br/llms.txt) · [llms-full.txt](https://sekundo.heisslab.com.br/llms-full.txt)).
+- [Agent Card A2A v1.0](${SITE_ORIGIN}/.well-known/agent-card.json): Descoberta autônoma A2A v1.0 (\`protocolVersion: "1.0"\`, compatível com OpenRide \`did:key\` e papéis \`x.sekundo.*\`) para Sekundo e CV Maker 4.0.
+- [Endpoint A2A v1.0 JSON-RPC](https://api.heisslab.com.br/a2a/jsonrpc): Despacho determinístico (0 tokens) para \`sekundo.capabilities\`, \`sekundo.finance.summary\`, \`sekundo.ritual.propose\` (HITL \`INPUT_REQUIRED\`) e \`sekundo.openride.bridge_spec\`.
+- [Agent Card Legado](${SITE_ORIGIN}/.well-known/agent.json): Espelho retrocompatível do CV Maker 4.0.
+- [OpenAPI 3.1 Unificado](${SITE_ORIGIN}/api/v1/openapi.json): Contrato completo de geração, tailoring ATS, finanças Coin-Engine e exportação vetorial.
+- MCP Server Sekundo (23 tools + OpenRide Bridge): \`npx -y @heisslab/sekundo-mcp\`
+- MCP Server & CLI CV Maker: \`npx -y @heisslab/cv-maker-mcp\` e \`npx @heisslab/cv-maker\` (Master Career Vault + Overlay + Anti-Hallucination Fact Gate + Application Packager HITL).
 - \`POST ${SITE_ORIGIN}/api/v1/cv/pdf\`: Compilação One-Shot YAML (JSON Resume v1.0.0) → PDF vetorial Tagged (PDF/UA-1) em 1 chamada (10 layouts A4/Letter, 5 temas, auto-fit 1 página).
 - \`POST ${SITE_ORIGIN}/api/v1/cv/ats-audit\`: Auditoria ATS determinística (<5ms, 0 tokens LLM, fórmula Google/IBM X-Y-Z).
-- MCP Server & CLI: \`npx -y @heisslab/cv-maker-mcp\` e \`npx @heisslab/cv-maker\` (Master Career Vault + Overlay + Anti-Hallucination Fact Gate + Application Packager HITL).
 
 ## Jogos Educativos no Navegador
 ${games.map((g) => `- [${g.title.split('|')[0].trim()}](${SITE_ORIGIN}${g.path}): ${g.description}`).join('\n')}
