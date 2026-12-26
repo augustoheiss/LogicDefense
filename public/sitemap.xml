@@ -109,6 +109,12 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://heisslab.com.br/diario/sekundo-arquitetura-agent-native-a2a</loc>
+    <lastmod>2026-12-26</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://heisslab.com.br/repositorio</loc>
     <lastmod>2026-12-26</lastmod>
     <changefreq>weekly</changefreq>
