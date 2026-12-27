@@ -21,10 +21,13 @@ import {
   getConfiguredGooglePickerApiKey,
   extractGoogleCloudProjectNumberFromClientId,
   getActiveGoogleDriveSession,
+  getRememberedGoogleAccount,
+  restorePersistedGoogleDriveSession,
   signInWithGoogleDrive,
   signOutGoogleDriveSession,
   type GoogleDriveDiscoveryMode,
   type GoogleDriveSession,
+  type RememberedGoogleAccount,
 } from '../sync/googleDriveAuth';
 import {
   assertSafeGoogleDriveUrl,
@@ -64,6 +67,10 @@ export default function PrivateDriveViewerScreen() {
   const [clientId, setClientId] = useState<string>(() => getConfiguredGoogleClientId());
   const [clientIdDraft, setClientIdDraft] = useState<string>(() => getConfiguredGoogleClientId());
   const [session, setSession] = useState<GoogleDriveSession | null>(() => getActiveGoogleDriveSession());
+  const [rememberedAccount, setRememberedAccount] = useState<RememberedGoogleAccount | null>(() =>
+    getRememberedGoogleAccount()
+  );
+  const [restoringSession, setRestoringSession] = useState<boolean>(true);
 
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -107,6 +114,24 @@ export default function PrivateDriveViewerScreen() {
     },
     [session?.email]
   );
+
+  // Restore persistent encrypted Google session on mount (survives F5 & PC reboot!)
+  useEffect(() => {
+    let active = true;
+    restorePersistedGoogleDriveSession()
+      .then(({ session: restored, remembered }) => {
+        if (!active) return;
+        if (restored) setSession(restored);
+        if (remembered) setRememberedAccount(remembered);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setRestoringSession(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (session?.accessToken && fileId) {
@@ -368,14 +393,50 @@ export default function PrivateDriveViewerScreen() {
                 </View>
               )}
               <View style={styles.inlineRow}>
+                {rememberedAccount && !restoringSession && (
+                  <Text style={[styles.bodyText, { color: c.emerald, fontWeight: '700', width: '100%' }]}>
+                    ● Conta salva neste dispositivo: {rememberedAccount.email} ({rememberedAccount.name}) — clique para renovar o token Google em 1 segundo.
+                  </Text>
+                )}
                 <SekundoButton
                   size="md"
                   variant="primary"
                   icon="lock"
-                  label={loading ? 'Autenticando...' : 'Entrar com Google'}
+                  label={
+                    restoringSession
+                      ? 'Restaurando sessão salva...'
+                      : loading
+                        ? 'Autenticando...'
+                        : rememberedAccount
+                          ? `Continuar como ${rememberedAccount.email}`
+                          : 'Entrar com Google'
+                  }
                   onPress={() => handleGoogleLogin(false)}
-                  disabled={loading || !clientId}
+                  disabled={loading || restoringSession || !clientId}
                 />
+                {rememberedAccount && (
+                  <>
+                    <SekundoButton
+                      size="md"
+                      variant="secondary"
+                      icon="swap"
+                      label="Trocar Conta"
+                      onPress={() => handleGoogleLogin(true)}
+                      disabled={loading}
+                    />
+                    <SekundoButton
+                      size="md"
+                      variant="ghost"
+                      icon="close"
+                      label="Esquecer Login"
+                      onPress={() => {
+                        signOutGoogleDriveSession();
+                        setSession(null);
+                        setRememberedAccount(null);
+                      }}
+                    />
+                  </>
+                )}
               </View>
             </SekundoCard>
           ) : (

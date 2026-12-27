@@ -77,7 +77,11 @@ import {
   loadCachedFolderDiagnosticsSummary,
   type CachedFolderDiagnosticsSummary,
 } from '../sync/driveWorkspaceStore';
-import { getActiveGoogleDriveSession } from '../sync/googleDriveAuth';
+import {
+  getActiveGoogleDriveSession,
+  getRememberedGoogleAccount,
+  restorePersistedGoogleDriveSession,
+} from '../sync/googleDriveAuth';
 import { SekundoDriveTopBarActions } from '../components/share/SekundoDriveTopBarActions';
 import {
   exportFullSiteOmniCsvFromStorage,
@@ -166,6 +170,9 @@ export default function HojeCockpitScreen() {
   const [folderDiagSummary, setFolderDiagSummary] = useState<CachedFolderDiagnosticsSummary | null>(
     () => loadCachedFolderDiagnosticsSummary()
   );
+  const [googleEmailBadge, setGoogleEmailBadge] = useState<string | null>(
+    () => getActiveGoogleDriveSession()?.email || getRememberedGoogleAccount()?.email || null
+  );
 
   // Quick PDF Template options directly inside Hoje -> Documentos
   const [quickBoardTemplate, setQuickBoardTemplate] = useState<BoardTemplateId>('editorial_slate');
@@ -234,10 +241,17 @@ export default function HojeCockpitScreen() {
   refreshEventsRef.current = refreshEvents;
   const loadInFlightRef = useRef<boolean>(false);
 
-  // One-time Drive snapshot hydration on mount (never inside focus loop!)
+  // One-time Drive snapshot hydration & encrypted Google session restore on mount (never inside focus loop!)
   useEffect(() => {
     let active = true;
     (async () => {
+      const restored = await restorePersistedGoogleDriveSession().catch(() => ({
+        session: null,
+        remembered: null,
+      }));
+      if (active) {
+        setGoogleEmailBadge(restored.session?.email || restored.remembered?.email || null);
+      }
       const hydrated = await hydrateMissingDriveEventsFromStoredSnapshots().catch(() => 0);
       if (active && hydrated > 0) {
         await refreshEventsRef.current().catch(() => undefined);
@@ -826,16 +840,18 @@ export default function HojeCockpitScreen() {
                 )}
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                {!getActiveGoogleDriveSession() && (
-                  <SekundoButton
-                    testID="hoje-google-shared-folder-btn"
-                    size="sm"
-                    variant="secondary"
-                    icon="folder"
-                    label="Entrar com Google (Pasta Sekundo/)"
-                    onPress={() => router.push('/drive' as any)}
-                  />
-                )}
+                <SekundoButton
+                  testID="hoje-google-shared-folder-btn"
+                  size="sm"
+                  variant="secondary"
+                  icon="folder"
+                  label={
+                    googleEmailBadge
+                      ? `Pasta Sekundo/ (${googleEmailBadge})`
+                      : 'Entrar com Google (Pasta Sekundo/)'
+                  }
+                  onPress={() => router.push('/drive' as any)}
+                />
                 {demoPreviewActive && (
                   <SekundoButton
                     size="sm"

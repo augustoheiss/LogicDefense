@@ -1,12 +1,15 @@
 /**
- * Sekundo — Zero-Backend Google Identity Services (GIS) OAuth Client (Phase D2)
+ * Sekundo — Zero-Backend Google Identity Services (GIS) OAuth Client (Phase D2 + Persistent Encrypted Vault)
  *
  * Security invariants:
- * - Strictly minimal scope: `https://www.googleapis.com/auth/drive.file openid email profile`
- *   (app can ONLY access files created by Sekundo or explicitly opened by the user —
- *   NEVER requests broad `drive` read-all access and avoids paid CASA Tier 2 audits).
- * - OAuth access token is kept strictly in RAM (never persisted to localStorage or sent to any backend).
- * - Public OAuth Web Client ID is read from `EXPO_PUBLIC_GOOGLE_CLIENT_ID` or local workspace config.
+ * - Minimal default scope: `https://www.googleapis.com/auth/drive.file openid email profile`
+ *   (optional Dual-Mode `drive.readonly` strictly confined to the `Sekundo/` folder sandbox).
+ * - Session persists across F5 refreshes, browser restarts, and computer reboots using an
+ *   AES-256-GCM encrypted envelope stored in IndexedDB sealed by a non-extractable WebCrypto
+ *   `CryptoKey` (`extractable: false`) — ZERO cleartext tokens or emails in localStorage/IndexedDB.
+ * - When a 1-hour Google access token expires after a long offline gap (e.g. next day after reboot),
+ *   the remembered account stays recognized and renews cleanly via GIS `prompt: ''` + `hint: email`
+ *   until the user explicitly clicks "Sair".
  */
 
 import { Platform } from 'react-native';
@@ -37,6 +40,203 @@ export interface GoogleDriveSession {
   picture?: string;
   discoveryMode: GoogleDriveDiscoveryMode;
   grantedReadonlyDiscovery: boolean;
+}
+
+export interface RememberedGoogleAccount {
+  email: string;
+  name: string;
+  picture?: string;
+  discoveryMode: GoogleDriveDiscoveryMode;
+  grantedReadonlyDiscovery: boolean;
+  lastActiveAtMs: number;
+}
+
+// ---------------------------------------------------------------------------
+// Encrypted IndexedDB Vault (non-extractable AES-256-GCM CryptoKey)
+// Survives F5, tab close, browser restart & PC reboot with ZERO cleartext PII/tokens
+// ---------------------------------------------------------------------------
+const AUTH_VAULT_DB_NAME = 'sekundo_google_session_vault_v1';
+const AUTH_VAULT_DB_VERSION = 1;
+const AUTH_VAULT_STORE_KEYS = 'keys';
+const AUTH_VAULT_STORE_ENVELOPES = 'envelopes';
+const AUTH_VAULT_KEY_ID = 'device_aes_gcm_key_v1';
+const AUTH_VAULT_ENVELOPE_ID = 'active_session_v1';
+
+interface EncryptedVaultRecord {
+  id: string;
+  iv: Uint8Array;
+  ciphertext: ArrayBuffer;
+  savedAtMs: number;
+}
+
+interface VaultSessionPayload {
+  session: GoogleDriveSession;
+  savedAtMs: number;
+}
+
+function canUseEncryptedVault(): boolean {
+  return (
+    Platform.OS === 'web' &&
+    typeof window !== 'undefined' &&
+    typeof window.indexedDB !== 'undefined' &&
+    Boolean(globalThis.crypto?.subtle)
+  );
+}
+
+function openAuthVaultDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = window.indexedDB.open(AUTH_VAULT_DB_NAME, AUTH_VAULT_DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(AUTH_VAULT_STORE_KEYS)) {
+        db.createObjectStore(AUTH_VAULT_STORE_KEYS, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(AUTH_VAULT_STORE_ENVELOPES)) {
+        db.createObjectStore(AUTH_VAULT_STORE_ENVELOPES, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('IndexedDB vault unavailable'));
+  });
+}
+
+async function getOrCreateDeviceVaultKey(db: IDBDatabase): Promise<CryptoKey> {
+  const existing = await new Promise<CryptoKey | null>((resolve) => {
+    const tx = db.transaction(AUTH_VAULT_STORE_KEYS, 'readonly');
+    const req = tx.objectStore(AUTH_VAULT_STORE_KEYS).get(AUTH_VAULT_KEY_ID);
+    req.onsuccess = () => resolve((req.result?.key as CryptoKey) || null);
+    req.onerror = () => resolve(null);
+  });
+  if (existing) return existing;
+
+  const freshKey = await globalThis.crypto.subtle.generateKey(
+    { name: 'AES-GCM', length: 256 },
+    false, // non-extractable device key!
+    ['encrypt', 'decrypt']
+  );
+
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(AUTH_VAULT_STORE_KEYS, 'readwrite');
+    tx.objectStore(AUTH_VAULT_STORE_KEYS).put({ id: AUTH_VAULT_KEY_ID, key: freshKey });
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  return freshKey;
+}
+
+async function persistEncryptedGoogleSession(session: GoogleDriveSession): Promise<void> {
+  if (!canUseEncryptedVault()) return;
+  try {
+    const db = await openAuthVaultDb();
+    try {
+      const key = await getOrCreateDeviceVaultKey(db);
+      const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+      const payload: VaultSessionPayload = { session, savedAtMs: Date.now() };
+      const encoded = new TextEncoder().encode(JSON.stringify(payload));
+      const ciphertext = await globalThis.crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv },
+        key,
+        encoded
+      );
+      const record: EncryptedVaultRecord = {
+        id: AUTH_VAULT_ENVELOPE_ID,
+        iv,
+        ciphertext,
+        savedAtMs: Date.now(),
+      };
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(AUTH_VAULT_STORE_ENVELOPES, 'readwrite');
+        tx.objectStore(AUTH_VAULT_STORE_ENVELOPES).put(record);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  } catch {
+    // Non-fatal if browser blocks IndexedDB in strict private mode
+  }
+}
+
+async function readEncryptedGoogleSession(): Promise<VaultSessionPayload | null> {
+  if (!canUseEncryptedVault()) return null;
+  try {
+    const db = await openAuthVaultDb();
+    try {
+      const key = await new Promise<CryptoKey | null>((resolve) => {
+        const tx = db.transaction(AUTH_VAULT_STORE_KEYS, 'readonly');
+        const req = tx.objectStore(AUTH_VAULT_STORE_KEYS).get(AUTH_VAULT_KEY_ID);
+        req.onsuccess = () => resolve((req.result?.key as CryptoKey) || null);
+        req.onerror = () => resolve(null);
+      });
+      if (!key) return null;
+
+      const record = await new Promise<EncryptedVaultRecord | null>((resolve) => {
+        const tx = db.transaction(AUTH_VAULT_STORE_ENVELOPES, 'readonly');
+        const req = tx.objectStore(AUTH_VAULT_STORE_ENVELOPES).get(AUTH_VAULT_ENVELOPE_ID);
+        req.onsuccess = () => resolve((req.result as EncryptedVaultRecord) || null);
+        req.onerror = () => resolve(null);
+      });
+      if (!record?.iv || !record?.ciphertext) return null;
+
+      const rawIv =
+        record.iv instanceof Uint8Array ? record.iv : new Uint8Array(record.iv as ArrayBuffer);
+      const ivBytes = new Uint8Array(rawIv.byteLength);
+      ivBytes.set(rawIv);
+      const plainBuf = await globalThis.crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: ivBytes },
+        key,
+        record.ciphertext
+      );
+      const jsonText = new TextDecoder().decode(plainBuf);
+      const parsed = JSON.parse(jsonText) as VaultSessionPayload;
+      if (!parsed?.session?.email) return null;
+      return parsed;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+async function clearEncryptedGoogleSession(): Promise<void> {
+  if (!canUseEncryptedVault()) return;
+  try {
+    const db = await openAuthVaultDb();
+    try {
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction(AUTH_VAULT_STORE_ENVELOPES, 'readwrite');
+        tx.objectStore(AUTH_VAULT_STORE_ENVELOPES).delete(AUTH_VAULT_ENVELOPE_ID);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    } finally {
+      db.close();
+    }
+  } catch {
+    // ignore cleanup error
+  }
+}
+
+function emitGoogleSessionChanged(): void {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(new CustomEvent('sekundo:google_session_changed'));
+    } catch {
+      // ignore
+    }
+  }
+}
+
+let rememberedAccount: RememberedGoogleAccount | null = null;
+let restoreVaultPromise: Promise<{
+  session: GoogleDriveSession | null;
+  remembered: RememberedGoogleAccount | null;
+}> | null = null;
+
+export function getRememberedGoogleAccount(): RememberedGoogleAccount | null {
+  return rememberedAccount;
 }
 
 export function getConfiguredDriveDiscoveryMode(): GoogleDriveDiscoveryMode {
@@ -133,6 +333,10 @@ export function getActiveGoogleDriveSession(): GoogleDriveSession | null {
 export function signOutGoogleDriveSession(): void {
   const token = activeRamSession?.accessToken;
   activeRamSession = null;
+  rememberedAccount = null;
+  restoreVaultPromise = null;
+  void clearEncryptedGoogleSession();
+  emitGoogleSessionChanged();
   if (Platform.OS === 'web' && typeof window !== 'undefined' && token) {
     const g = (window as any).google;
     try {
@@ -141,6 +345,81 @@ export function signOutGoogleDriveSession(): void {
       // ignore revoke error
     }
   }
+}
+
+/**
+ * Restores the encrypted Google session from IndexedDB after F5, tab reopen, or PC reboot.
+ * - If the OAuth access token is still valid (< ~1h since last auth/renewal), restores `session` immediately.
+ * - If the token expired after a long reboot/gap, restores `remembered` account identity so the UI
+ *   keeps the user recognized and renews cleanly with `prompt: ''` + `hint: email`.
+ */
+export async function restorePersistedGoogleDriveSession(): Promise<{
+  session: GoogleDriveSession | null;
+  remembered: RememberedGoogleAccount | null;
+}> {
+  const existing = getActiveGoogleDriveSession();
+  if (existing) {
+    return { session: existing, remembered: rememberedAccount };
+  }
+  if (restoreVaultPromise) return restoreVaultPromise;
+
+  restoreVaultPromise = (async () => {
+    const payload = await readEncryptedGoogleSession();
+    if (!payload?.session) {
+      return { session: null, remembered: rememberedAccount };
+    }
+    const stored = payload.session;
+    rememberedAccount = {
+      email: stored.email,
+      name: stored.name,
+      picture: stored.picture,
+      discoveryMode: stored.discoveryMode,
+      grantedReadonlyDiscovery: stored.grantedReadonlyDiscovery,
+      lastActiveAtMs: payload.savedAtMs || Date.now(),
+    };
+
+    if (stored.accessToken && Date.now() < stored.expiresAtMs - 30_000) {
+      activeRamSession = stored;
+      emitGoogleSessionChanged();
+      return { session: stored, remembered: rememberedAccount };
+    }
+    return { session: null, remembered: rememberedAccount };
+  })().finally(() => {
+    restoreVaultPromise = null;
+  });
+
+  return restoreVaultPromise;
+}
+
+/**
+ * Ensures a fresh, valid Google Drive session:
+ * 1. Returns active RAM session if still valid.
+ * 2. Restores encrypted IndexedDB session (survives F5 / restart).
+ * 3. If the 1-hour access token expired (e.g. after PC shutdown/next day), silently renews
+ *    using GIS `prompt: ''` + `hint: rememberedAccount.email` without forcing re-consent!
+ */
+export async function ensureFreshGoogleDriveSession(options: {
+  clientIdOverride?: string;
+  discoveryModeOverride?: GoogleDriveDiscoveryMode;
+  forceSelectAccount?: boolean;
+} = {}): Promise<GoogleDriveSession> {
+  if (!options.forceSelectAccount) {
+    const restored = await restorePersistedGoogleDriveSession();
+    if (
+      restored.session &&
+      (options.discoveryModeOverride !== 'folder_sandbox_readonly' ||
+        restored.session.grantedReadonlyDiscovery)
+    ) {
+      return restored.session;
+    }
+  }
+  return await signInWithGoogleDrive({
+    clientIdOverride: options.clientIdOverride,
+    forceSelectAccount: options.forceSelectAccount,
+    discoveryModeOverride: options.discoveryModeOverride || rememberedAccount?.discoveryMode,
+    loginHint: !options.forceSelectAccount ? rememberedAccount?.email : undefined,
+    preferSilentRenewal: !options.forceSelectAccount && Boolean(rememberedAccount?.email),
+  });
 }
 
 function loadGoogleIdentityScript(): Promise<void> {
@@ -204,17 +483,19 @@ export async function signInWithGoogleDrive(options: {
   clientIdOverride?: string;
   forceSelectAccount?: boolean;
   discoveryModeOverride?: GoogleDriveDiscoveryMode;
+  loginHint?: string;
+  preferSilentRenewal?: boolean;
 } = {}): Promise<GoogleDriveSession> {
   const targetMode: GoogleDriveDiscoveryMode =
     options.discoveryModeOverride || getConfiguredDriveDiscoveryMode();
 
   if (!options.forceSelectAccount) {
-    const existing = getActiveGoogleDriveSession();
+    const restored = await restorePersistedGoogleDriveSession();
     if (
-      existing &&
-      (targetMode === 'folder_sandbox_casa_free' || existing.grantedReadonlyDiscovery)
+      restored.session &&
+      (targetMode === 'folder_sandbox_casa_free' || restored.session.grantedReadonlyDiscovery)
     ) {
-      return existing;
+      return restored.session;
     }
   }
 
@@ -230,6 +511,10 @@ export async function signInWithGoogleDrive(options: {
     targetMode === 'folder_sandbox_readonly'
       ? GOOGLE_DRIVE_READONLY_DISCOVERY_SCOPE
       : GOOGLE_DRIVE_MINIMAL_SCOPE;
+  const effectiveHint =
+    !options.forceSelectAccount
+      ? String(options.loginHint || rememberedAccount?.email || '').trim().toLowerCase()
+      : '';
 
   const tokenResp = await new Promise<{
     access_token: string;
@@ -246,6 +531,7 @@ export async function signInWithGoogleDrive(options: {
         client_id: clientId,
         scope: requestedScope,
         include_granted_scopes: true,
+        ...(effectiveHint ? { hint: effectiveHint } : {}),
         callback: (resp: any) => {
           if (resp?.error) {
             reject(
@@ -298,8 +584,16 @@ export async function signInWithGoogleDrive(options: {
           );
         },
       });
+      const promptValue = options.forceSelectAccount
+        ? 'select_account consent'
+        : options.preferSilentRenewal && effectiveHint
+          ? ''
+          : effectiveHint
+            ? ''
+            : 'consent';
       tokenClient.requestAccessToken({
-        prompt: options.forceSelectAccount ? 'select_account consent' : 'consent',
+        prompt: promptValue,
+        ...(effectiveHint ? { hint: effectiveHint } : {}),
       });
     }
   );
@@ -308,7 +602,7 @@ export async function signInWithGoogleDrive(options: {
   const session: GoogleDriveSession = {
     accessToken: tokenResp.access_token,
     expiresAtMs: Date.now() + Math.max(300, tokenResp.expires_in || 3500) * 1000,
-    email: profile.email,
+    email: profile.email || effectiveHint,
     name: profile.name,
     picture: profile.picture,
     discoveryMode: tokenResp.grantedReadonlyDiscovery
@@ -317,5 +611,15 @@ export async function signInWithGoogleDrive(options: {
     grantedReadonlyDiscovery: tokenResp.grantedReadonlyDiscovery,
   };
   activeRamSession = session;
+  rememberedAccount = {
+    email: session.email,
+    name: session.name,
+    picture: session.picture,
+    discoveryMode: session.discoveryMode,
+    grantedReadonlyDiscovery: session.grantedReadonlyDiscovery,
+    lastActiveAtMs: Date.now(),
+  };
+  await persistEncryptedGoogleSession(session);
+  emitGoogleSessionChanged();
   return session;
 }
