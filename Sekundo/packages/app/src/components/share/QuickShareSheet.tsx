@@ -28,6 +28,7 @@ import {
   extractAvailableWeekDates,
   resolveTerritoryKeysForNumbers,
   extractTerritorySummaries,
+  buildWhatsAppUrl,
   type FlatSkeletonEntry,
   type ShareAccessMode,
   type ShareScopeKind,
@@ -373,7 +374,7 @@ export function QuickShareSheet({
       title: resolvedTitle,
       text: message,
       mapsUrl: '',
-      whatsappUrl: `https://wa.me/?text=${encodeURIComponent(message)}`,
+      whatsappUrl: buildWhatsAppUrl(message),
     });
     setFeedbackBanner('Compartilhamento acionado!');
   };

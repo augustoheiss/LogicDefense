@@ -215,7 +215,11 @@ describe('Automated Participant WhatsApp Numbers & Sherlock Direct Dispatch', ()
     expect(p12.assignments.length).toBeGreaterThanOrEqual(2); // Consolidated Chair + Part 8!
     expect(p12.message).toContain('Eu sou o assistente do *Sekundo*');
     expect(p12.message).toContain('Você tem designação nesta semana!');
-    expect(p12.whatsappUrl.startsWith('https://wa.me/5541991234567?text=')).toBe(true);
+    expect(p12.whatsappUrl.startsWith('https://api.whatsapp.com/send?phone=5541991234567&text=')).toBe(true);
+    expect(p12.whatsappUrl).not.toContain('wa.me');
+    // UTF-8 4-byte emoji (👋 = %F0%9F%91%8B) must be preserved intact (never corrupted to %EF%BF%BD)
+    expect(p12.whatsappUrl).toContain('%F0%9F%91%8B');
+    expect(p12.whatsappUrl).not.toContain('%EF%BF%BD');
 
     // Individual card uses neutral Sekundo greeting by default
     const slot4 = week1.sections[1].slots[0];

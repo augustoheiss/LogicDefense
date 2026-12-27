@@ -643,10 +643,10 @@ export function prepareWhatsAppDispatchOffline(input = {}) {
     if (closingNote) lines.push(renderTpl(closingNote, vars));
 
     const message = lines.join('\n');
-    const encoded = encodeURIComponent(message);
+    const encoded = encodeURIComponent(message.normalize('NFC'));
     const whatsappUrl = phoneE164
-      ? `https://wa.me/${phoneE164}?text=${encoded}`
-      : `https://wa.me/?text=${encoded}`;
+      ? `https://api.whatsapp.com/send?phone=${phoneE164}&text=${encoded}`
+      : `https://api.whatsapp.com/send?text=${encoded}`;
 
     dispatches.push({
       recipient: bucket.recipient,

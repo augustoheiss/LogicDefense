@@ -524,7 +524,9 @@ async function run() {
     assert.equal(dispatchData.readyWithPhoneCount, 2);
     const p1 = dispatchData.dispatches.find((d) => d.recipient === 'Participante 01');
     assert.equal(p1.phoneE164, '5541991112233');
-    assert.ok(p1.whatsappUrl.startsWith('https://wa.me/5541991112233?text='));
+    assert.ok(p1.whatsappUrl.startsWith('https://api.whatsapp.com/send?phone=5541991112233&text='));
+    assert.ok(!p1.whatsappUrl.includes('wa.me'));
+    assert.ok(p1.whatsappUrl.includes('%F0%9F%91%8B'));
     assert.ok(p1.message.includes('Eu sou o assistente do *Sekundo*'));
     assert.ok(fs.existsSync(path.join(tmpDir, 'sekundo_whatsapp_queue.json')));
 
