@@ -20,7 +20,7 @@ export const SEKUNDO_GUIDE_VIDEOS: Record<SekundoGuideTrackId, SekundoGuideVideo
     title: 'Sekundo v3.3 — Pasta Sandbox no Google Drive: 5 Compartimentos Isolados, Zero-Link e Diagnóstico',
     durationLabel: '5m25 · Passo a passo v3.3',
     summary:
-      'Configure o Google Cloud em modo Dual-Mode (drive.file / drive.readonly), crie a Pasta Sandbox Sekundo/ com 5 compartimentos isolados, proteja contra vazamento por herança e Drive Phishing e resolva erros de planilhas com Diagnóstico Inteligente.',
+      'No site oficial, o Login Google e o Picker já vêm prontos (zero Google Cloud — pule para 1:13 no vídeo!). Crie a Pasta Sandbox Sekundo/ com 5 compartimentos isolados, convide e-mails (Leitor ou Editor), proteja contra vazamento por herança e resolva erros com Diagnóstico Inteligente.',
   },
   import_export: {
     id: 'import_export',

@@ -774,14 +774,11 @@ export function GoogleDrivePrivateSharePanel({
         {showSetupGuide && (
           <View style={[styles.setupBox, { backgroundColor: c.surfaceMuted, borderColor: c.border }]}>
             <Text style={[styles.setupTitle, { color: c.inkPrimary }]}>
-              Configuração rápida no Google Cloud Console (5 min · gratuito)
+              Avançado / Self-Hosting — Credenciais Google Cloud (Opcional)
             </Text>
             <Text style={[styles.setupStep, { color: c.inkSecondary }]}>
-              1. Ative Google Drive API + Google Sheets API (+ Google Picker API para convidados).{'\n'}
-              2. Em Tela de Permissão OAuth, adicione drive.file (padrão CASA-free) — e opcionalmente drive.readonly para Modo Zero-Click por e-mail na pasta Sekundo/ (grátis até 100 contas de teste / Workspace).{'\n'}
-              3. Em Credenciais → ID do Cliente OAuth (Web), adicione origens:{'\n'}
-              {'   '}https://sekundo.heisslab.com.br · https://heisslab.com.br · http://localhost:8081{'\n'}
-              4. Cole o Client ID público (.apps.googleusercontent.com) abaixo e gerencie seus 5 compartimentos isolados em /drive:
+              No site oficial (sekundo.heisslab.com.br), o Login Google e o botão Picker já vêm prontos — basta clicar em "Entrar com Google" sem configurar nada aqui.{'\n\n'}
+              Só altere os campos abaixo se você estiver hospedando o Sekundo em um domínio próprio ou usando um projeto Google Cloud corporativo (ative Google Drive API + Google Sheets API + Google Picker API com escopo drive.file):
             </Text>
             <View style={styles.inlineInputRow}>
               <TextInput
