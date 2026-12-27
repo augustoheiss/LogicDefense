@@ -157,7 +157,7 @@ export default function PDFMapperWeb() {
 
       const pdfjsLib = await loadPdfJsLocalFirst();
       try {
-        const doc = await pdfjsLib.getDocument({ data: typedarray.slice(0) }).promise;
+        const doc = await pdfjsLib.getDocument({ data: typedarray.slice(0), isEvalSupported: false }).promise;
         setPdfDoc(doc);
         setTotalPages(doc.numPages);
         renderPage(1, doc);

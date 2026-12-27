@@ -81,12 +81,7 @@ export function generateSecureLocalApiKey(tableId?: string): string {
     globalThis.crypto.getRandomValues(bytes);
     randomHex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   } else {
-    // Fallback when Web Crypto is unavailable in constrained test runtimes
-    const ts = Date.now().toString(16);
-    const p1 = Math.random().toString(16).slice(2);
-    const p2 = Math.random().toString(16).slice(2);
-    const p3 = Math.random().toString(16).slice(2);
-    randomHex = `${ts}${p1}${p2}${p3}`;
+    throw new Error('CSPRNG unavailable: Web Crypto getRandomValues is required to generate local API keys.');
   }
 
   const combined = `${cleanId}${randomHex}`.padEnd(48, '0').slice(0, 48);

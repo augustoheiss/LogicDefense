@@ -8,8 +8,9 @@
  * Zero telemetry, zero external analytics.
  */
 
-const SHELL_CACHE = 'sekundo-shell-v5';
+const SHELL_CACHE = 'sekundo-shell-v6';
 const TILE_CACHE = 'sekundo-osm-tiles-v2';
+const MAX_TILE_CACHE_ENTRIES = 300;
 
 const BASE_PATH = self.location.pathname.replace(/\/sw\.js$/, '') || '';
 
@@ -71,7 +72,13 @@ self.addEventListener('fetch', (event) => {
         try {
           const networkResp = await fetch(req);
           if (networkResp && networkResp.ok) {
-            cache.put(req, networkResp.clone());
+            cache.put(req, networkResp.clone()).then(async () => {
+              const keys = await cache.keys();
+              if (keys.length > MAX_TILE_CACHE_ENTRIES) {
+                const excess = keys.slice(0, keys.length - MAX_TILE_CACHE_ENTRIES);
+                await Promise.all(excess.map((k) => cache.delete(k)));
+              }
+            }).catch(() => {});
           }
           return networkResp;
         } catch {
@@ -97,10 +104,16 @@ self.addEventListener('fetch', (event) => {
       relPath.startsWith('/s/') ||
       relPath === '/view' ||
       relPath.startsWith('/view/') ||
+      relPath === '/drive' ||
+      relPath.startsWith('/drive/') ||
       relPath.startsWith('/webhooks/') ||
       relPath.endsWith('/sw.js') ||
       url.searchParams.has('api_key') ||
       url.searchParams.has('token') ||
+      url.searchParams.has('access_token') ||
+      url.searchParams.has('code') ||
+      url.searchParams.has('state') ||
+      url.searchParams.has('fileId') ||
       url.searchParams.has('data') ||
       url.searchParams.has('r') ||
       url.searchParams.has('w'))

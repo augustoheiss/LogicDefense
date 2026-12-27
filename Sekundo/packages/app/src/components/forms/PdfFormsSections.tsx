@@ -16,6 +16,7 @@ import type {
   FieldMappingCandidate,
   TemplateRecognitionResult,
   TerritoryRecencyItem,
+  TerritoryPdfRenderMode,
   PageOrientation,
 } from '@sekundo/core';
 import { BOARD_TEMPLATE_LIST, BOARD_PAGE_FORMAT_OPTIONS } from '@sekundo/core';
@@ -30,6 +31,10 @@ export interface AssignmentBoardSectionProps {
   boardFooter: string;
   template: BoardTemplateId;
   pageFormat: PageFormatId;
+  customWidthMm?: string;
+  customHeightMm?: string;
+  accentColor?: string;
+  fontScale?: number;
   orientation: PageOrientation;
   columns: BoardColumnsOption;
   selectedSessionKey: string;
@@ -44,6 +49,9 @@ export interface AssignmentBoardSectionProps {
   }) => void;
   onChangeTemplate: (tpl: BoardTemplateId) => void;
   onChangePageFormat: (fmt: PageFormatId) => void;
+  onChangeCustomDimensions?: (patch: { widthMm?: string; heightMm?: string }) => void;
+  onChangeAccentColor?: (color: string) => void;
+  onChangeFontScale?: (scale: number) => void;
   onChangeOrientation: (ori: PageOrientation) => void;
   onChangeColumns: (cols: BoardColumnsOption) => void;
   onSelectSessionKey: (key: string) => void;
@@ -53,6 +61,7 @@ export interface AssignmentBoardSectionProps {
   onResetFromSchedule: () => void;
   onImportExistingBoard: () => void;
   onGenerateBoardPdf: (editableAcroForm: boolean) => void;
+  onAuditViaBackendApi?: () => void;
   onOpenInStudio: () => void;
   onDownloadBoardYaml: () => void;
 }
@@ -64,6 +73,10 @@ export function AssignmentBoardSection({
   boardFooter,
   template,
   pageFormat,
+  customWidthMm = '210',
+  customHeightMm = '297',
+  accentColor = '',
+  fontScale = 1,
   orientation,
   columns,
   selectedSessionKey,
@@ -73,6 +86,9 @@ export function AssignmentBoardSection({
   onChangeHeader,
   onChangeTemplate,
   onChangePageFormat,
+  onChangeCustomDimensions,
+  onChangeAccentColor,
+  onChangeFontScale,
   onChangeOrientation,
   onChangeColumns,
   onSelectSessionKey,
@@ -82,6 +98,7 @@ export function AssignmentBoardSection({
   onResetFromSchedule,
   onImportExistingBoard,
   onGenerateBoardPdf,
+  onAuditViaBackendApi,
   onOpenInStudio,
   onDownloadBoardYaml,
 }: AssignmentBoardSectionProps) {
@@ -238,7 +255,133 @@ export function AssignmentBoardSection({
                 </Pressable>
               );
             })}
+            <Pressable
+              testID="board-format-custom"
+              onPress={() => onChangePageFormat('custom')}
+              style={[
+                styles.togglePill,
+                {
+                  backgroundColor: pageFormat === 'custom' ? c.accent : c.surfaceMuted,
+                  borderColor: pageFormat === 'custom' ? c.accent : c.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.togglePillText,
+                  { color: pageFormat === 'custom' ? c.accentInk : c.inkSecondary },
+                ]}
+              >
+                Personalizado (mm)
+              </Text>
+            </Pressable>
           </View>
+          {pageFormat === 'custom' && onChangeCustomDimensions && (
+            <View style={[styles.headerGrid, { marginTop: 8 }]}>
+              <View style={styles.headerInputCol}>
+                <Text style={[styles.fieldMiniLabel, { color: c.inkMuted }]}>LARGURA (MM, 50–600)</Text>
+                <TextInput
+                  testID="board-input-width-mm"
+                  value={customWidthMm}
+                  onChangeText={(widthMm) => onChangeCustomDimensions({ widthMm })}
+                  keyboardType="numeric"
+                  style={[styles.boardInput, { backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary }]}
+                  placeholder="210"
+                  placeholderTextColor={c.inkMuted}
+                />
+              </View>
+              <View style={styles.headerInputCol}>
+                <Text style={[styles.fieldMiniLabel, { color: c.inkMuted }]}>ALTURA (MM, 50–900)</Text>
+                <TextInput
+                  testID="board-input-height-mm"
+                  value={customHeightMm}
+                  onChangeText={(heightMm) => onChangeCustomDimensions({ heightMm })}
+                  keyboardType="numeric"
+                  style={[styles.boardInput, { backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary }]}
+                  placeholder="297"
+                  placeholderTextColor={c.inkMuted}
+                />
+              </View>
+            </View>
+          )}
+        </View>
+
+        {/* Accent Color & Font Scale (Full Parity with Backend API & MCP) */}
+        <View style={styles.controlsRow}>
+          {onChangeFontScale && (
+            <View style={styles.controlGroup}>
+              <Text style={[styles.fieldMiniLabel, { color: c.inkMuted }]}>ESCALA TIPOGRÁFICA (FONTSCALE)</Text>
+              <View style={styles.pillRow}>
+                {[0.85, 0.95, 1, 1.1, 1.25].map((sc) => {
+                  const active = Math.abs((fontScale || 1) - sc) < 0.01;
+                  return (
+                    <Pressable
+                      key={String(sc)}
+                      testID={`board-fontscale-${sc}`}
+                      onPress={() => onChangeFontScale(sc)}
+                      style={[
+                        styles.togglePill,
+                        {
+                          backgroundColor: active ? c.accent : c.surfaceMuted,
+                          borderColor: active ? c.accent : c.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.togglePillText,
+                          { color: active ? c.accentInk : c.inkSecondary },
+                        ]}
+                      >
+                        {Math.round(sc * 100)}%
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          {onChangeAccentColor && (
+            <View style={styles.controlGroup}>
+              <Text style={[styles.fieldMiniLabel, { color: c.inkMuted }]}>COR DE DESTAQUE (ACCENT OVERRIDE)</Text>
+              <View style={[styles.pillRow, { alignItems: 'center' }]}>
+                {[
+                  ['', 'Padrão'],
+                  ['#1D4ED8', 'Azul'],
+                  ['#DC2626', 'Vermelho'],
+                  ['#B45309', 'Ouro'],
+                  ['#047857', 'Sálvia'],
+                  ['#0F172A', 'Preto'],
+                ].map(([hex, label]) => {
+                  const active = (accentColor || '').toLowerCase() === hex.toLowerCase();
+                  return (
+                    <Pressable
+                      key={label}
+                      testID={`board-accent-${label.toLowerCase()}`}
+                      onPress={() => onChangeAccentColor(hex)}
+                      style={[
+                        styles.togglePill,
+                        {
+                          backgroundColor: active ? (hex || c.accent) : c.surfaceMuted,
+                          borderColor: active ? (hex || c.accent) : c.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.togglePillText,
+                          { color: active ? '#FFFFFF' : c.inkSecondary },
+                        ]}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
         </View>
 
         <View style={styles.controlsRow}>
@@ -431,6 +574,21 @@ export function AssignmentBoardSection({
                 💾 Baixar .sdoc.yaml (MCP)
               </Text>
             </Pressable>
+
+            {onAuditViaBackendApi && (
+              <Pressable
+                testID="board-backend-api-audit-btn"
+                onPress={onAuditViaBackendApi}
+                style={[
+                  styles.outlineCtaBtn,
+                  { backgroundColor: c.surface, borderColor: c.violet },
+                ]}
+              >
+                <Text style={[styles.outlineCtaText, { color: c.violet }]}>
+                  🧪 Render & Auditoria Visual (API PyMuPDF)
+                </Text>
+              </Pressable>
+            )}
           </>
         )}
       </View>
@@ -691,6 +849,10 @@ export function CustomPdfSection({
 export interface TerritoryS13SectionProps {
   s13ServiceYear: 'all' | '2027' | '2026';
   onSetS13ServiceYear: (yr: 'all' | '2027' | '2026') => void;
+  territoryPdfMode?: TerritoryPdfRenderMode;
+  onSetTerritoryPdfMode?: (mode: TerritoryPdfRenderMode) => void;
+  boardTemplate?: BoardTemplateId;
+  onSetBoardTemplate?: (tpl: BoardTemplateId) => void;
   territoryRecencySummary: TerritoryRecencyItem[];
   loading: boolean;
   onGenerateS13AndCards: () => void;
@@ -699,6 +861,10 @@ export interface TerritoryS13SectionProps {
 export function TerritoryS13Section({
   s13ServiceYear,
   onSetS13ServiceYear,
+  territoryPdfMode = 'multi_cycle_with_cards',
+  onSetTerritoryPdfMode,
+  boardTemplate = 'editorial_slate',
+  onSetBoardTemplate,
   territoryRecencySummary,
   loading,
   onGenerateS13AndCards,
@@ -706,11 +872,102 @@ export function TerritoryS13Section({
   const styles = useThemedStyles(rawStyles);
   const { theme } = useSekundoTheme();
   const c = theme.colors;
+  const modeOptions: Array<{ id: TerritoryPdfRenderMode; label: string; desc: string }> = [
+    {
+      id: 'multi_cycle_with_cards',
+      label: 'Registro 4 Colunas + Cartões',
+      desc: 'Tabela histórica + cartões táticos de quadras',
+    },
+    {
+      id: 'multi_cycle',
+      label: 'Somente Registro 4 Colunas',
+      desc: 'Folha histórica multi-ciclo (compacta)',
+    },
+    {
+      id: 'quadra_cards',
+      label: 'Somente Cartões de Quadra',
+      desc: 'Checklists de ruas para trabalho de campo (paridade MCP)',
+    },
+    {
+      id: 'priority_board',
+      label: 'Quadro de Prioridade (Recência)',
+      desc: 'Mural 1 folha ordenado por territórios mais atrasados (paridade MCP)',
+    },
+  ];
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>
-        RESUMO DE TERRITÓRIOS PARA REGISTRO MULTI-CICLO (4 COLUNAS) & CARTÕES DE QUADRA
+        TERRITÓRIOS PDF — REGISTRO MULTI-CICLO, CARTÕES DE QUADRA & QUADRO DE PRIORIDADE
       </Text>
+      {onSetTerritoryPdfMode && (
+        <View style={[styles.configCard, { backgroundColor: c.surface, borderColor: c.border, marginBottom: 14 }]}>
+          <Text style={[styles.fieldMiniLabel, { color: c.inkMuted }]}>
+            MODO DE DOCUMENTO DE TERRITÓRIOS (PARIDADE TOTAL COM MCP)
+          </Text>
+          <View style={styles.pillRow}>
+            {modeOptions.map((opt) => {
+              const active = territoryPdfMode === opt.id;
+              return (
+                <Pressable
+                  key={opt.id}
+                  testID={`territory-pdf-mode-${opt.id}`}
+                  onPress={() => onSetTerritoryPdfMode(opt.id)}
+                  style={[
+                    styles.togglePill,
+                    {
+                      backgroundColor: active ? c.accent : c.surfaceMuted,
+                      borderColor: active ? c.accent : c.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.togglePillText,
+                      { color: active ? c.accentInk : c.inkSecondary },
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {territoryPdfMode === 'priority_board' && onSetBoardTemplate && (
+            <View style={{ marginTop: 8 }}>
+              <Text style={[styles.fieldMiniLabel, { color: c.inkMuted }]}>
+                TEMA EDITORIAL DO QUADRO DE PRIORIDADE
+              </Text>
+              <View style={styles.pillRow}>
+                {BOARD_TEMPLATE_LIST.map((tpl) => {
+                  const active = boardTemplate === tpl.id;
+                  return (
+                    <Pressable
+                      key={tpl.id}
+                      onPress={() => onSetBoardTemplate(tpl.id)}
+                      style={[
+                        styles.togglePill,
+                        {
+                          backgroundColor: active ? c.accent : c.surfaceMuted,
+                          borderColor: active ? c.accent : c.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.togglePillText,
+                          { color: active ? c.accentInk : c.inkSecondary },
+                        ]}
+                      >
+                        {tpl.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+        </View>
+      )}
       <View style={{ marginBottom: 14 }}>
         <SearchableVerticalFilter
           label="Ciclo Operacional"
@@ -752,11 +1009,12 @@ export function TerritoryS13Section({
           <ActivityIndicator size="large" color={c.accent} />
         ) : (
           <Pressable
+            testID="territory-pdf-generate-btn"
             onPress={onGenerateS13AndCards}
             style={[styles.generateButton, { backgroundColor: c.accent }]}
           >
             <Text style={[styles.generateButtonText, { color: c.accentInk }]}>
-              ⚡ Gerar e Baixar PDF Registro Multi-Ciclo + Cartões de Quadra (100% Local)
+              ⚡ Gerar e Baixar PDF ({modeOptions.find((m) => m.id === territoryPdfMode)?.label || 'Territórios'})
             </Text>
           </Pressable>
         )}

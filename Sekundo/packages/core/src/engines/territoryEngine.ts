@@ -173,13 +173,27 @@ export const territoryEngine: EventEngine = {
 };
 
 /**
- * Calculates calendar day difference between now and a reference date (YYYY-MM-DD or ISO).
+ * Calculates calendar day difference between now and a reference date
+ * (`YYYY-MM-DD`, ISO timestamp, or Brazilian `DD/MM/YYYY` / `DD-MM-YYYY`).
  * Returns positive integer for past dates (e.g. 15 days ago -> 15), 0 for today, negative for future.
  */
 export function calculateDaysDifference(targetDate?: string, now: Date = new Date()): number | null {
   if (!targetDate || typeof targetDate !== 'string' || !targetDate.trim()) return null;
   const clean = targetDate.trim();
-  const d = new Date(clean.includes('T') ? clean : `${clean}T00:00:00`);
+  let d: Date;
+  const brMatch = clean.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (brMatch) {
+    const day = Number(brMatch[1]);
+    const month = Number(brMatch[2]);
+    const year = Number(brMatch[3]);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    d = new Date(year, month - 1, day);
+    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) {
+      return null;
+    }
+  } else {
+    d = new Date(clean.includes('T') ? clean : `${clean}T00:00:00`);
+  }
   if (isNaN(d.getTime())) return null;
 
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());

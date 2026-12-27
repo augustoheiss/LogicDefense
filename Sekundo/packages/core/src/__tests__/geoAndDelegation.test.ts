@@ -97,7 +97,12 @@ describe('Spatial & Delegation Capabilities Suite', () => {
       expect(typeof encoded).toBe('string');
       expect(encoded.length).toBeGreaterThan(20);
 
-      const verified = decodeAndVerifyToken(encoded);
+      // Fail-closed by default for unsigned tokens (MED-03)
+      const defaultCheck = decodeAndVerifyToken(encoded);
+      expect(defaultCheck.valid).toBe(false);
+
+      // Explicit legacy opt-in still decodes validly for backward compatibility
+      const verified = decodeAndVerifyToken(encoded, { allowUnsignedLegacy: true });
       expect(verified.valid).toBe(true);
       expect(verified.payload?.subjectId).toBe('vol_pedro');
       expect(verified.payload?.scopePrefix).toBe('01-03');

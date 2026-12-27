@@ -37,6 +37,7 @@ import {
   type GoogleDriveSession,
 } from '../../sync/googleDriveAuth';
 import {
+  assertSafeGoogleDriveUrl,
   loadAllDriveSpaceBindings,
   saveDriveSpaceBinding,
   clearDriveSpaceBinding,
@@ -433,7 +434,8 @@ export function GoogleDrivePrivateSharePanel({
       setBusyLabel('Sincronizando (merge 3-vias)...');
       setFeedback(null);
       const driveEventId = buildDriveEventId(selectedSpace, activeBinding.fileId);
-      const [driveSkeleton, drivePrivs] = await Promise.all([
+      const [driveEventState, driveSkeleton, drivePrivs] = await Promise.all([
+        localStore.loadEventState(driveEventId).catch(() => null),
         localStore.loadSkeleton(driveEventId).catch(() => null),
         loadEventScopedParticipants(driveEventId).catch(() => null),
       ]);
@@ -444,9 +446,16 @@ export function GoogleDrivePrivateSharePanel({
         ? selectEnginePartitionNodes(driveSkeleton, 'territory_logistics')
         : [];
 
-      const freshSchedules = driveScheds.length > 0 ? driveScheds : scheduleRegistry;
-      const freshTerritories = driveTerrs.length > 0 ? driveTerrs : territoryRegistry;
-      const freshParticipants = drivePrivs && drivePrivs.length > 0 ? drivePrivs : participants;
+      // Strict Drive vs Local PC Isolation: once the Drive base exists, NEVER leak local PC data into its push!
+      const hasInitializedDriveBase = Boolean(driveEventState?.config?.driveSync);
+      const freshSchedules =
+        driveScheds.length > 0 || hasInitializedDriveBase ? driveScheds : scheduleRegistry;
+      const freshTerritories =
+        driveTerrs.length > 0 || hasInitializedDriveBase ? driveTerrs : territoryRegistry;
+      const freshParticipants =
+        (drivePrivs && drivePrivs.length > 0) || hasInitializedDriveBase
+          ? drivePrivs || []
+          : participants;
 
       const res = await pushSpaceToDriveWithMerge(
         session.accessToken,
@@ -647,6 +656,28 @@ export function GoogleDrivePrivateSharePanel({
 
   return (
     <View style={styles.root}>
+      {/* Shortcut to Confined Folder Sandbox `Sekundo/` & Spreadsheet Diagnostics */}
+      <SekundoCard style={styles.card}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+          <View style={{ flex: 1, minWidth: 220, gap: 2 }}>
+            <Text style={{ fontSize: 13.5, fontWeight: '800', color: c.inkPrimary }}>
+              📁 Novo: Pasta Sandbox Sekundo/ (5 Compartimentos Isolados + Auto-Diagnóstico)
+            </Text>
+            <Text style={[styles.descText, { color: c.inkSecondary }]}>
+              Organize suas planilhas na pasta privada Sekundo/ (00 Privado a 04 Consulta Geral). O app lê somente essa pasta, audita vazamento por herança e diagnostica planilhas com erro automaticamente.
+            </Text>
+          </View>
+          <SekundoButton
+            testID="share-open-folder-sandbox-btn"
+            size="sm"
+            variant="primary"
+            icon="folder"
+            label="Abrir Pasta Sekundo/"
+            onPress={() => router.push('/drive' as any)}
+          />
+        </View>
+      </SekundoCard>
+
       {/* Space Isolation Selector */}
       <SekundoCard style={styles.card}>
         <SekundoSectionHeader
@@ -926,7 +957,16 @@ export function GoogleDrivePrivateSharePanel({
                   variant="secondary"
                   icon="externalLink"
                   label="Planilhas"
-                  onPress={() => Linking.openURL(activeBinding.webViewLink)}
+                  onPress={() => {
+                    try {
+                      Linking.openURL(assertSafeGoogleDriveUrl(activeBinding.webViewLink));
+                    } catch (err: any) {
+                      setFeedback({
+                        tone: 'danger',
+                        text: err?.message || 'URL do Google Drive bloqueada por política de segurança.',
+                      });
+                    }
+                  }}
                 />
                 <SekundoButton
                   size="sm"

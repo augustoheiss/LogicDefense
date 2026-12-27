@@ -23,11 +23,13 @@ import {
   getActiveGoogleDriveSession,
   signInWithGoogleDrive,
   signOutGoogleDriveSession,
+  type GoogleDriveDiscoveryMode,
   type GoogleDriveSession,
 } from '../sync/googleDriveAuth';
 import {
+  assertSafeGoogleDriveUrl,
   pullSpaceFromDrive,
-  openGoogleDriveSpreadsheetPicker,
+  openGoogleDriveMultiSpreadsheetPicker,
   extractDriveFileIdFromInput,
   saveDriveSpaceBinding,
   type DrivePullResult,
@@ -35,8 +37,10 @@ import {
 } from '../sync/googleDriveSheetsAdapter';
 import {
   buildDriveEventId,
+  loadApprovedHostDigests,
   upsertDriveLinkedEventFromDecoded,
 } from '../sync/driveWorkspaceStore';
+import { DriveFolderHealthPanel } from '../components/share/DriveFolderHealthPanel';
 import { useSekundoTheme } from '../theme/ThemeContext';
 import {
   SekundoAppShell,
@@ -65,19 +69,31 @@ export default function PrivateDriveViewerScreen() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [pullResult, setPullResult] = useState<DrivePullResult | null>(null);
-  const [activeTab, setActiveTab] = useState<'schedules' | 'territories'>('schedules');
+  const [activeTab, setActiveTab] = useState<'schedules' | 'territories' | 'privileges' | 'finance' | 'extra'>('schedules');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   const loadRemoteFile = useCallback(
-    async (tok: string, targetFileId: string) => {
+    async (tok: string, targetFileId: string, opts?: { autoShiftHeaders?: boolean }) => {
       if (!targetFileId) return;
       try {
         setLoading(true);
         setErrorMsg(null);
-        const res = await pullSpaceFromDrive(tok, targetFileId);
+        const approvedDigests = loadApprovedHostDigests(session?.email).map((h) => h.hostDigest);
+        const res = await pullSpaceFromDrive(tok, targetFileId, {
+          autoShiftHeaders: opts?.autoShiftHeaders,
+          trustedHostDigests: approvedDigests,
+        });
         setPullResult(res);
-        if (res.decoded.scheduleRegistry.length === 0 && res.decoded.territoryRegistry.length > 0) {
+        if (res.decoded.scheduleRegistry.length > 0) {
+          setActiveTab('schedules');
+        } else if (res.decoded.territoryRegistry.length > 0) {
           setActiveTab('territories');
+        } else if (res.decoded.participants.length > 0) {
+          setActiveTab('privileges');
+        } else if ((res.decoded.financeRows?.length || 0) > 0) {
+          setActiveTab('finance');
+        } else if ((res.decoded.extraEngineTabs?.length || 0) > 0) {
+          setActiveTab('extra');
         }
       } catch (err: any) {
         setPullResult(null);
@@ -89,7 +105,7 @@ export default function PrivateDriveViewerScreen() {
         setLoading(false);
       }
     },
-    []
+    [session?.email]
   );
 
   useEffect(() => {
@@ -98,13 +114,17 @@ export default function PrivateDriveViewerScreen() {
     }
   }, [session?.accessToken, fileId, loadRemoteFile]);
 
-  const handleGoogleLogin = async (forceSwitch = false) => {
+  const handleGoogleLogin = async (
+    forceSwitch = false,
+    discoveryModeOverride?: GoogleDriveDiscoveryMode
+  ) => {
     try {
       setLoading(true);
       setErrorMsg(null);
       const next = await signInWithGoogleDrive({
         clientIdOverride: clientId,
         forceSelectAccount: forceSwitch,
+        discoveryModeOverride,
       });
       setSession(next);
     } catch (err: any) {
@@ -119,15 +139,62 @@ export default function PrivateDriveViewerScreen() {
     try {
       setLoading(true);
       setErrorMsg(null);
-      const picked = await openGoogleDriveSpreadsheetPicker({
+      const pickedList = await openGoogleDriveMultiSpreadsheetPicker({
         accessToken: session.accessToken,
         apiKey: getConfiguredGooglePickerApiKey(),
         appId: extractGoogleCloudProjectNumberFromClientId(clientId),
+        multiSelect: true,
       });
-      if (picked?.fileId) {
-        setFileId(picked.fileId);
-        setFileIdInput(picked.fileId);
-        await loadRemoteFile(session.accessToken, picked.fileId);
+      if (pickedList.length > 0) {
+        // Load first selected sheet into viewer and auto-import any additional selected sheets!
+        const first = pickedList[0];
+        setFileId(first.fileId);
+        setFileIdInput(first.fileId);
+        await loadRemoteFile(session.accessToken, first.fileId);
+        if (pickedList.length > 1) {
+          let extraImported = 0;
+          for (const item of pickedList.slice(1)) {
+            try {
+              const pulled = await pullSpaceFromDrive(session.accessToken, item.fileId);
+              const spaceId: SekundoSpaceId = pulled.decoded.spaceId || 'unit_operations';
+              const inferredMods =
+                pulled.decoded.modules.length > 0
+                  ? pulled.decoded.modules
+                  : spaceId === 'unit_finance'
+                    ? (['unit_finance'] as any)
+                    : spaceId === 'admin_governance'
+                      ? (['privilege_matrix'] as any)
+                      : (['schedules', 'territories', 'territory_cycles'] as any);
+              const b: DriveSpaceBinding = {
+                spaceId,
+                fileId: pulled.meta.fileId,
+                title: pulled.meta.name,
+                webViewLink: pulled.meta.webViewLink,
+                modules: inferredMods,
+                role: pulled.effectiveRole,
+                canShare: pulled.meta.canShare,
+                lastRevisionId: pulled.meta.headRevisionId,
+                lastSyncedAtIso: new Date().toISOString(),
+                lastSyncedByEmail: session.email,
+              };
+              await upsertDriveLinkedEventFromDecoded({
+                binding: b,
+                role: pulled.effectiveRole,
+                scheduleRegistry: pulled.decoded.scheduleRegistry,
+                territoryRegistry: pulled.decoded.territoryRegistry,
+                participants: pulled.effectiveRole === 'admin' ? pulled.decoded.participants : [],
+                detectedEngines: pulled.decoded.detectedEngines,
+                extraEngineEntries: (pulled.decoded.extraEngineTabs || []).flatMap((t) => t.entries),
+              });
+              extraImported++;
+            } catch {
+              // continue batch
+            }
+          }
+          if (extraImported > 0) {
+            setStatusMsg(`✅ ${extraImported + 1} planilhas selecionadas e classificadas automaticamente no Sekundo!`);
+          }
+        }
       }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Não foi possível abrir o Google Picker.');
@@ -136,43 +203,51 @@ export default function PrivateDriveViewerScreen() {
     }
   };
 
-  const handleLoadIntoWorkspace = async () => {
-    if (!pullResult || !session) return;
+  const handleLoadIntoWorkspace = async (): Promise<boolean> => {
+    if (!pullResult || !session) return false;
     try {
       setLoading(true);
       const { decoded, meta } = pullResult;
       const spaceId: SekundoSpaceId =
         decoded.spaceId || (params.space as SekundoSpaceId) || 'unit_operations';
+      const defaultModulesBySpace =
+        spaceId === 'unit_finance'
+          ? (['unit_finance'] as any)
+          : spaceId === 'admin_governance'
+            ? (['privilege_matrix'] as any)
+            : (['schedules', 'territories', 'territory_cycles'] as any);
       const binding: DriveSpaceBinding = {
         spaceId,
         fileId: meta.fileId,
         title: meta.name,
         webViewLink: meta.webViewLink,
-        modules:
-          decoded.modules.length > 0
-            ? decoded.modules
-            : ['schedules', 'territories', 'territory_cycles'],
+        modules: decoded.modules.length > 0 ? decoded.modules : defaultModulesBySpace,
         role: pullResult.effectiveRole,
         canShare: meta.canShare,
         lastRevisionId: meta.headRevisionId,
         lastSyncedAtIso: new Date().toISOString(),
         lastSyncedByEmail: session.email,
       };
-      saveDriveSpaceBinding(binding);
       await upsertDriveLinkedEventFromDecoded({
         binding,
         role: pullResult.effectiveRole,
         scheduleRegistry: decoded.scheduleRegistry,
         territoryRegistry: decoded.territoryRegistry,
         participants: pullResult.effectiveRole === 'admin' ? decoded.participants : [],
+        detectedEngines: decoded.detectedEngines,
+        extraEngineEntries: (decoded.extraEngineTabs || []).flatMap((t) => t.entries),
       });
+      saveDriveSpaceBinding(binding);
+      const enginesSummary = (decoded.detectedEngines || []).join(', ');
       setStatusMsg(
         pullResult.effectiveRole === 'admin'
-          ? `Base "${meta.name}" importada separadamente no Sekundo (Modo Admin). Suas planilhas locais do PC continuam intactas!`
-          : `Base "${meta.name}" importada para consulta rápida (Modo Leitor).`
+          ? `Base "${meta.name}" importada separadamente (Modo Admin${enginesSummary ? ` · Engines: ${enginesSummary}` : ''}). Suas planilhas locais do PC continuam intactas!`
+          : `Base "${meta.name}" importada para consulta rápida (Modo Leitor${enginesSummary ? ` · Engines: ${enginesSummary}` : ''}).`
       );
+      return true;
     } catch (err: any) {
       setErrorMsg(err?.message || 'Falha ao salvar no workspace local.');
+      return false;
     } finally {
       setLoading(false);
     }
@@ -240,7 +315,14 @@ export default function PrivateDriveViewerScreen() {
                 variant="secondary"
                 icon="externalLink"
                 label="Planilhas"
-                onPress={() => Linking.openURL(pullResult.meta.webViewLink)}
+                onPress={() => {
+                  try {
+                    const safe = assertSafeGoogleDriveUrl(pullResult.meta.webViewLink);
+                    Linking.openURL(safe);
+                  } catch (err: any) {
+                    setErrorMsg(err?.message || 'URL externa bloqueada.');
+                  }
+                }}
               />
             )}
           </>
@@ -296,45 +378,62 @@ export default function PrivateDriveViewerScreen() {
                 />
               </View>
             </SekundoCard>
-          ) : !fileId ? (
-            <SekundoCard style={styles.card}>
-              <SekundoSectionHeader
-                title="Abrir Planilha Privada do Google Drive"
-                meta={`Conectado como ${session.email}`}
+          ) : (
+            <>
+              <DriveFolderHealthPanel
+                session={session}
+                onRequestReauthForMode={async (mode) => {
+                  await handleGoogleLogin(false, mode);
+                }}
+                onSelectPulledSpreadsheet={(pulled) => {
+                  setPullResult(pulled);
+                  setFileId(pulled.meta.fileId);
+                  setFileIdInput(pulled.meta.fileId);
+                }}
+                onStatusMessage={(msg) => setStatusMsg(msg)}
               />
-              <View style={styles.inlineRow}>
-                <TextInput
-                  value={fileIdInput}
-                  onChangeText={setFileIdInput}
-                  placeholder="Cole o link da planilha Google ou o link Sekundo..."
-                  placeholderTextColor={c.inkMuted}
-                  style={[
-                    styles.input,
-                    { flex: 1, backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
-                  ]}
-                />
-                <SekundoButton
-                  size="sm"
-                  variant="primary"
-                  icon="search"
-                  label="Abrir"
-                  onPress={() => {
-                    const parsed = extractDriveFileIdFromInput(fileIdInput);
-                    if (parsed) setFileId(parsed);
-                    else setErrorMsg('Link ou ID de planilha inválido.');
-                  }}
-                />
-                <SekundoButton
-                  size="sm"
-                  variant="secondary"
-                  icon="folder"
-                  label="Picker"
-                  onPress={handleOpenPickerForShared}
-                  disabled={loading}
-                />
-              </View>
-            </SekundoCard>
-          ) : null}
+
+              {!fileId && (
+                <SekundoCard style={styles.card}>
+                  <SekundoSectionHeader
+                    title="Abrir Planilha por Link ou ID (Opcional)"
+                    meta={`Conectado como ${session.email} — você também pode abrir diretamente qualquer planilha privada pelo link.`}
+                  />
+                  <View style={styles.inlineRow}>
+                    <TextInput
+                      value={fileIdInput}
+                      onChangeText={setFileIdInput}
+                      placeholder="Cole o link da planilha Google ou o link Sekundo..."
+                      placeholderTextColor={c.inkMuted}
+                      style={[
+                        styles.input,
+                        { flex: 1, backgroundColor: c.inputBg, borderColor: c.inputBorder, color: c.inkPrimary },
+                      ]}
+                    />
+                    <SekundoButton
+                      size="sm"
+                      variant="primary"
+                      icon="search"
+                      label="Abrir"
+                      onPress={() => {
+                        const parsed = extractDriveFileIdFromInput(fileIdInput);
+                        if (parsed) setFileId(parsed);
+                        else setErrorMsg('Link ou ID de planilha inválido.');
+                      }}
+                    />
+                    <SekundoButton
+                      size="sm"
+                      variant="secondary"
+                      icon="folder"
+                      label="Picker"
+                      onPress={handleOpenPickerForShared}
+                      disabled={loading}
+                    />
+                  </View>
+                </SekundoCard>
+              )}
+            </>
+          )}
 
           {errorMsg && (
             <SekundoCard style={{ gap: 12, borderColor: c.danger, backgroundColor: c.dangerSoft }}>
@@ -398,7 +497,66 @@ export default function PrivateDriveViewerScreen() {
                 ]}
               />
 
-              {/* Action Strip */}
+              {/* Live Spreadsheet Diagnostics Banner (if warnings/errors detected on opened file) */}
+              {pullResult.diagnosis && pullResult.diagnosis.status !== 'ok' && (
+                <View testID="drive-opened-file-diagnosis-card">
+                  <SekundoCard
+                    style={{
+                      gap: 8,
+                      borderColor: pullResult.diagnosis.status === 'error' ? c.danger : c.amber,
+                      backgroundColor:
+                        pullResult.diagnosis.status === 'error' ? c.dangerSoft : c.amberSoft,
+                    }}
+                  >
+                    <View style={styles.inlineRow}>
+                      <Text
+                        style={{
+                          color: pullResult.diagnosis.status === 'error' ? c.danger : c.inkPrimary,
+                          fontSize: 13,
+                          fontWeight: '800',
+                          flex: 1,
+                        }}
+                      >
+                        {pullResult.diagnosis.status === 'error'
+                          ? '🔴 Diagnóstico de Leitura da Planilha'
+                          : '🟡 Avisos Encontrados na Planilha'}
+                      </Text>
+                      {pullResult.diagnosis.canAutoShiftHeaders && session && (
+                        <SekundoButton
+                          size="sm"
+                          variant="primary"
+                          icon="sparkles"
+                          label="Auto-ajustar Cabeçalhos"
+                          onPress={() =>
+                            loadRemoteFile(session.accessToken, pullResult.meta.fileId, {
+                              autoShiftHeaders: true,
+                            })
+                          }
+                        />
+                      )}
+                    </View>
+                    {pullResult.diagnosis.issues.slice(0, 6).map((iss, idx) => (
+                      <Text key={`${iss.code}-${idx}`} style={[styles.rowSub, { color: c.inkPrimary }]}>
+                        • [{iss.code}] {iss.titlePtBr}: {iss.messagePtBr} — 💡 {iss.howToFixPtBr}
+                      </Text>
+                    ))}
+                  </SekundoCard>
+                </View>
+              )}
+
+              {/* Detected Engines Strip */}
+              {(pullResult.decoded.detectedEngines?.length || 0) > 0 && (
+                <View style={styles.inlineRow}>
+                  <Text style={[styles.rowSub, { color: c.inkSecondary, fontWeight: '700' }]}>
+                    Engines auto-detectadas:
+                  </Text>
+                  {(pullResult.decoded.detectedEngines || []).map((eng) => (
+                    <SekundoBadge key={eng} label={eng} tone="accent" />
+                  ))}
+                </View>
+              )}
+
+              {/* Action Strip (dynamic by auto-detected engines!) */}
               <View style={styles.inlineRow}>
                 <SekundoButton
                   size="sm"
@@ -411,13 +569,29 @@ export default function PrivateDriveViewerScreen() {
                 <SekundoButton
                   size="sm"
                   variant="secondary"
+                  icon="home"
+                  label="Hoje"
+                  onPress={async () => {
+                    const ok = await handleLoadIntoWorkspace();
+                    if (ok) {
+                      router.push(
+                        `/hoje${importedDriveEventId ? `?id=${encodeURIComponent(importedDriveEventId)}` : ''}` as any
+                      );
+                    }
+                  }}
+                />
+                <SekundoButton
+                  size="sm"
+                  variant="secondary"
                   icon="calendar"
                   label="Escalas"
                   onPress={async () => {
-                    await handleLoadIntoWorkspace();
-                    router.push(
-                      `/schedule-hub${importedDriveEventId ? `?id=${encodeURIComponent(importedDriveEventId)}` : ''}` as any
-                    );
+                    const ok = await handleLoadIntoWorkspace();
+                    if (ok) {
+                      router.push(
+                        `/schedule-hub${importedDriveEventId ? `?id=${encodeURIComponent(importedDriveEventId)}` : ''}` as any
+                      );
+                    }
                   }}
                 />
                 <SekundoButton
@@ -426,18 +600,81 @@ export default function PrivateDriveViewerScreen() {
                   icon="map"
                   label="Mapa"
                   onPress={async () => {
-                    await handleLoadIntoWorkspace();
-                    router.push(
-                      `/territory-map${importedDriveEventId ? `?id=${encodeURIComponent(importedDriveEventId)}` : ''}` as any
-                    );
+                    const ok = await handleLoadIntoWorkspace();
+                    if (ok) {
+                      router.push(
+                        `/territory-map${importedDriveEventId ? `?id=${encodeURIComponent(importedDriveEventId)}` : ''}` as any
+                      );
+                    }
                   }}
                 />
+                {pullResult.decoded.detectedEngines?.includes('incident_command') && (
+                  <SekundoButton
+                    size="sm"
+                    variant="secondary"
+                    icon="shield"
+                    label="ICS"
+                    onPress={async () => {
+                      const ok = await handleLoadIntoWorkspace();
+                      if (ok && importedDriveEventId) {
+                        router.push(`/ics-command?id=${encodeURIComponent(importedDriveEventId)}` as any);
+                      }
+                    }}
+                  />
+                )}
+                {pullResult.decoded.detectedEngines?.includes('live_production_ros') && (
+                  <SekundoButton
+                    size="sm"
+                    variant="secondary"
+                    icon="play"
+                    label="Régie"
+                    onPress={async () => {
+                      const ok = await handleLoadIntoWorkspace();
+                      if (ok && importedDriveEventId) {
+                        router.push(`/run-of-show?id=${encodeURIComponent(importedDriveEventId)}` as any);
+                      }
+                    }}
+                  />
+                )}
+                {pullResult.decoded.detectedEngines?.includes('tournament_pairings') && (
+                  <SekundoButton
+                    size="sm"
+                    variant="secondary"
+                    icon="layers"
+                    label="Torneio"
+                    onPress={async () => {
+                      const ok = await handleLoadIntoWorkspace();
+                      if (ok && importedDriveEventId) {
+                        router.push(`/tournament-bracket?id=${encodeURIComponent(importedDriveEventId)}` as any);
+                      }
+                    }}
+                  />
+                )}
                 <SekundoButton
                   size="sm"
                   variant="secondary"
                   icon="fileText"
                   label="PDF"
-                  onPress={() => router.push('/pdf-forms' as any)}
+                  onPress={async () => {
+                    const ok = await handleLoadIntoWorkspace();
+                    if (ok) {
+                      router.push(
+                        `/pdf-forms${importedDriveEventId ? `?id=${encodeURIComponent(importedDriveEventId)}` : ''}` as any
+                      );
+                    }
+                  }}
+                />
+                <SekundoButton
+                  size="sm"
+                  variant="secondary"
+                  icon="layers"
+                  label="Árvore"
+                  onPress={async () => {
+                    const ok = await handleLoadIntoWorkspace();
+                    if (ok && importedDriveEventId) {
+                      router.push(`/skeleton-editor?id=${encodeURIComponent(importedDriveEventId)}` as any);
+                    }
+                  }}
                 />
                 {pullResult.effectiveRole === 'admin' && (
                   <SekundoButton
@@ -459,7 +696,9 @@ export default function PrivateDriveViewerScreen() {
                 <View style={styles.inlineRow}>
                   <SekundoSegmentedTabs
                     value={activeTab}
-                    onChange={(t) => setActiveTab(t as 'schedules' | 'territories')}
+                    onChange={(t) =>
+                      setActiveTab(t as 'schedules' | 'territories' | 'privileges' | 'finance' | 'extra')
+                    }
                     options={[
                       {
                         id: 'schedules',
@@ -471,6 +710,33 @@ export default function PrivateDriveViewerScreen() {
                         label: 'Territórios',
                         count: pullResult.decoded.territoryRegistry.length,
                       },
+                      ...(pullResult.decoded.participants.length > 0
+                        ? [
+                            {
+                              id: 'privileges',
+                              label: 'Privilégios',
+                              count: pullResult.decoded.participants.length,
+                            },
+                          ]
+                        : []),
+                      ...((pullResult.decoded.financeRows?.length || 0) > 0
+                        ? [
+                            {
+                              id: 'finance',
+                              label: 'Financeiro',
+                              count: pullResult.decoded.financeRows?.length || 0,
+                            },
+                          ]
+                        : []),
+                      ...((pullResult.decoded.extraEngineTabs?.length || 0) > 0
+                        ? [
+                            {
+                              id: 'extra',
+                              label: 'Outras Engines',
+                              count: pullResult.decoded.extraEngineTabs?.length || 0,
+                            },
+                          ]
+                        : []),
                     ]}
                   />
                   <TextInput
@@ -516,6 +782,69 @@ export default function PrivateDriveViewerScreen() {
                         </View>
                       );
                     })}
+                  </View>
+                ) : activeTab === 'privileges' ? (
+                  <View style={{ gap: 6 }}>
+                    {pullResult.decoded.participants.slice(0, 80).map((p) => (
+                      <View
+                        key={p.id}
+                        style={[
+                          styles.dataRow,
+                          { backgroundColor: c.surfaceMuted, borderColor: c.border },
+                        ]}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.rowTitle, { color: c.inkPrimary }]}>{p.name}</Text>
+                          <Text style={[styles.rowSub, { color: c.inkSecondary }]}>
+                            {p.groupTag || 'Grupo 1'} · {p.roleTier || 'operador_base'}
+                            {p.phone ? ` · ${p.phone}` : ''}
+                          </Text>
+                        </View>
+                        <SekundoBadge label={p.active === false ? 'Inativo' : 'Ativo'} tone={p.active === false ? 'amber' : 'emerald'} />
+                      </View>
+                    ))}
+                  </View>
+                ) : activeTab === 'finance' ? (
+                  <View style={{ gap: 6 }}>
+                    {(pullResult.decoded.financeRows || []).slice(0, 80).map((f) => (
+                      <View
+                        key={f.id}
+                        style={[
+                          styles.dataRow,
+                          { backgroundColor: c.surfaceMuted, borderColor: c.border },
+                        ]}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.rowTitle, { color: c.inkPrimary }]}>{f.description}</Text>
+                          <Text style={[styles.rowSub, { color: c.inkSecondary }]}>
+                            {f.date} · {f.category} · {f.entryType}
+                          </Text>
+                        </View>
+                        <SekundoBadge label={`R$ ${f.amount.toFixed(2)}`} tone={f.entryType === 'income' || f.entryType === 'revenue' ? 'emerald' : 'amber'} />
+                      </View>
+                    ))}
+                  </View>
+                ) : activeTab === 'extra' ? (
+                  <View style={{ gap: 10 }}>
+                    {(pullResult.decoded.extraEngineTabs || []).map((tab) => (
+                      <View
+                        key={tab.tabTitle}
+                        style={[
+                          styles.dataRow,
+                          { backgroundColor: c.surfaceMuted, borderColor: c.border, flexDirection: 'column', alignItems: 'stretch', gap: 6 },
+                        ]}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <Text style={[styles.rowTitle, { color: c.inkPrimary }]}>
+                            Aba "{tab.tabTitle}" ({tab.rowCount} linhas)
+                          </Text>
+                          <SekundoBadge label={`${tab.classification.primaryEngine} (${tab.classification.confidence}%)`} tone="accent" />
+                        </View>
+                        <Text style={[styles.rowSub, { color: c.inkSecondary }]}>
+                          {tab.classification.reasons.join(' · ')}
+                        </Text>
+                      </View>
+                    ))}
                   </View>
                 ) : (
                   <View style={{ gap: 6 }}>

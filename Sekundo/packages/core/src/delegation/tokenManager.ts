@@ -112,6 +112,8 @@ export interface DecodeVerifyTokenOptions {
   expectedVerifyPub?: string;
   /** When true, rejects a token whose nonce was already consumed before expiry. */
   enforceSingleUseNonce?: boolean;
+  /** Explicitly opt into accepting unsigned legacy tokens (default false: fail closed). */
+  allowUnsignedLegacy?: boolean;
 }
 
 /**
@@ -178,6 +180,11 @@ export function decodeAndVerifyToken(
           error: 'Corrupted or tampered Ed25519 token signature.',
         };
       }
+    } else if (!options?.allowUnsignedLegacy) {
+      return {
+        valid: false,
+        error: 'Unsigned delegation token rejected (Ed25519 signature required).',
+      };
     }
 
     // Optional single-use nonce replay protection

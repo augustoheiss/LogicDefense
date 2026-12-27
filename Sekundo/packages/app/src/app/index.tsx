@@ -189,15 +189,25 @@ export default function Dashboard() {
   const mapRoute = activeTerritoryEvent
     ? `/territory-map?id=${encodeURIComponent(activeTerritoryEvent.config.id)}`
     : '/territory-map';
+  const primaryActiveEventId = activeScheduleEvent?.config.id || activeTerritoryEvent?.config.id || '';
+  const hojeRoute = primaryActiveEventId
+    ? `/hoje?id=${encodeURIComponent(primaryActiveEventId)}`
+    : '/hoje';
+  const studioRoute = primaryActiveEventId
+    ? `/studio?id=${encodeURIComponent(primaryActiveEventId)}`
+    : '/studio';
+  const pdfFormsRoute = primaryActiveEventId
+    ? `/pdf-forms?id=${encodeURIComponent(primaryActiveEventId)}`
+    : '/pdf-forms';
 
   const railItems: Array<{ label: string; shortLabel: string; route: string; icon: SekundoIconName; active?: boolean }> = [
     { label: 'Início', shortLabel: 'Início', route: '/', icon: 'home', active: true },
-    { label: 'Hoje & Rituais', shortLabel: 'Hoje', route: '/hoje', icon: 'sparkles' },
+    { label: 'Hoje & Rituais', shortLabel: 'Hoje', route: hojeRoute, icon: 'sparkles' },
     { label: 'Finanças', shortLabel: 'Finanças', route: '/coin', icon: 'wallet' },
     { label: 'Territórios', shortLabel: 'Territórios', route: territoryRoute, icon: 'checklist' },
     { label: 'Mapa CAD 2D', shortLabel: 'Mapa', route: mapRoute, icon: 'map' },
     { label: 'Escalas & Agenda', shortLabel: 'Escalas', route: scheduleRoute, icon: 'calendar' },
-    { label: 'Estúdio PDF', shortLabel: 'Estúdio', route: '/studio', icon: 'studio' },
+    { label: 'Estúdio PDF', shortLabel: 'Estúdio', route: studioRoute, icon: 'studio' },
     { label: 'Google Drive', shortLabel: 'Drive', route: '/share', icon: 'share' },
     { label: 'Guia & Vídeos', shortLabel: 'Guia', route: '/guia', icon: 'info' },
     { label: 'Agent Hub (A2A)', shortLabel: 'Agentes', route: '/agent-hub', icon: 'bot' },
@@ -239,10 +249,10 @@ export default function Dashboard() {
     {
       id: 'studio',
       title: 'Estúdio Documental SDOC',
-      description: 'Editor bidirecional YAML em milímetros, preenchimento AcroForm 4-Up e geração de PDF vetorial sem servidor.',
-      route: '/studio',
+      description: 'Editor bidirecional YAML em milímetros, 6 Templates Editoriais (A3/A4/A5/Carta/Tabloid), AcroForms e Smart PDF offline.',
+      route: studioRoute,
       secondaryLabel: 'Formulários 1-Click',
-      secondaryRoute: '/pdf-forms',
+      secondaryRoute: pdfFormsRoute,
       icon: 'studio',
       accentTone: 'violet',
       meta: 'YAML ⇄ SVG ⇄ PDF',
@@ -250,8 +260,8 @@ export default function Dashboard() {
     {
       id: 'hoje',
       title: 'Cockpit Hoje & Rituais HITL',
-      description: 'Compõe pranchetas declarativas (sekundo.app.yaml) e executa rituais sob confirmação humana explícita.',
-      route: '/hoje',
+      description: 'Consolida dados reais da base ativa (Drive ou Local), Coin-Engine, WhatsApp, PDFs e rituais sob confirmação humana.',
+      route: hojeRoute,
       secondaryLabel: 'Importar CSV/GIS',
       secondaryRoute: '/csv-import',
       icon: 'sparkles',

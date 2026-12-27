@@ -1421,15 +1421,18 @@ function parseKmlCoordinateTuples(coordText: string): [number, number][] {
 }
 
 function parseExtendedDataFromKmlBlock(blockXml: string): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
+  const forbidden = new Set(['__proto__', 'constructor', 'prototype']);
   const dataRegex = /<Data\s+name="([^"]+)"[^>]*>[\s\S]*?<value>([\s\S]*?)<\/value>[\s\S]*?<\/Data>/gi;
   let m: RegExpExecArray | null;
   while ((m = dataRegex.exec(blockXml)) !== null) {
-    out[m[1].trim()] = unescapeXmlEntities(m[2].trim());
+    const key = m[1].trim();
+    if (key && !forbidden.has(key)) out[key] = unescapeXmlEntities(m[2].trim());
   }
   const simpleRegex = /<SimpleData\s+name="([^"]+)"[^>]*>([\s\S]*?)<\/SimpleData>/gi;
   while ((m = simpleRegex.exec(blockXml)) !== null) {
-    out[m[1].trim()] = unescapeXmlEntities(m[2].trim());
+    const key = m[1].trim();
+    if (key && !forbidden.has(key)) out[key] = unescapeXmlEntities(m[2].trim());
   }
   return out;
 }

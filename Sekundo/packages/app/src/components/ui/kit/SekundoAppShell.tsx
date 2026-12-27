@@ -129,7 +129,7 @@ export function SekundoAppShell({
       label: 'Hoje & Rituais',
       shortLabel: 'Hoje',
       icon: 'sparkles',
-      href: '/hoje',
+      href: `/hoje${query}`,
       matchKeys: ['hoje'],
     },
     {

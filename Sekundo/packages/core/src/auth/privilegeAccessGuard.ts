@@ -573,7 +573,7 @@ export function revalidateSavedSessionPrincipal(
     };
   }
 
-  // HIGH-02 Fix: Invalidate saved sessions immediately if the participant's PIN was rotated
+  // HIGH-02 / HIGH-05 Fix: Invalidate saved sessions immediately if the participant's PIN was rotated
   if (policy.requirePinMatch) {
     if (matched.pinVerifierHash && savedPrincipal.pinVerifierHash) {
       if (!constantTimeEqualStrings(matched.pinVerifierHash, savedPrincipal.pinVerifierHash)) {
@@ -585,11 +585,17 @@ export function revalidateSavedSessionPrincipal(
           errorMessage: 'Seu PIN foi alterado pelo Administrador. Faça login novamente.',
         };
       }
-    } else if (
-      matched.accessPin &&
-      savedPrincipal.pinVerifierHash &&
-      !isPbkdf2PinVerifier(savedPrincipal.pinVerifierHash)
-    ) {
+    } else if (matched.accessPin && savedPrincipal.pinVerifierHash) {
+      if (isPbkdf2PinVerifier(savedPrincipal.pinVerifierHash)) {
+        // Fail closed in sync revalidation: PBKDF2 verifiers require async verification against rotated plaintext PINs
+        return {
+          allowed: false,
+          role: 'UNAUTHORIZED',
+          rejectionReason: 'PIN_MISMATCH',
+          matchedParticipant: matched,
+          errorMessage: 'Sessão requer revalidação assíncrona de PIN. Faça login novamente.',
+        };
+      }
       const legacyHash = computePinVerifierHash(matched.accessPin, matched.id);
       if (!constantTimeEqualStrings(legacyHash, savedPrincipal.pinVerifierHash)) {
         return {
@@ -634,6 +640,119 @@ export function revalidateSavedSessionPrincipal(
     allowed: true,
     role,
     principal: refreshedPrincipal,
+    matchedParticipant: matched,
+  };
+}
+
+/**
+ * Async session revalidation supporting PBKDF2-SHA256 (`pvh2$`) session verifiers
+ * against rotated plaintext `accessPin` entries as well as stored `pinVerifierHash`.
+ */
+export async function revalidateSavedSessionPrincipalAsync(
+  savedPrincipal: AuthenticatedSessionPrincipal | null | undefined,
+  roster: ParticipantProfile[],
+  expectedEventId?: string,
+  policy: CollaborativeGovernancePolicy = COLLAB_GOVERNANCE_POLICY
+): Promise<AdmissionVerificationResult> {
+  if (!savedPrincipal) {
+    return {
+      allowed: false,
+      role: 'UNAUTHORIZED',
+      rejectionReason: 'NOT_IN_PRIVILEGE_LIST',
+      errorMessage: 'Nenhuma sessão ativa encontrada.',
+    };
+  }
+
+  if (expectedEventId && savedPrincipal.eventId && savedPrincipal.eventId !== expectedEventId) {
+    return {
+      allowed: false,
+      role: 'UNAUTHORIZED',
+      rejectionReason: 'NOT_IN_PRIVILEGE_LIST',
+      errorMessage: 'Sessão pertence a outro evento.',
+    };
+  }
+
+  const matched =
+    roster.find((p) => p.id === savedPrincipal.participantId) ||
+    roster.find((p) => normalizePersonKey(p.name) === normalizePersonKey(savedPrincipal.fullName));
+
+  if (!matched) {
+    return {
+      allowed: false,
+      role: 'UNAUTHORIZED',
+      rejectionReason: 'NOT_IN_PRIVILEGE_LIST',
+      errorMessage: 'Seu cadastro foi removido da Lista de Privilégios.',
+    };
+  }
+
+  if (matched.active === false) {
+    return {
+      allowed: false,
+      role: 'UNAUTHORIZED',
+      rejectionReason: 'INACTIVE_PARTICIPANT',
+      matchedParticipant: matched,
+      errorMessage: 'Seu cadastro foi desativado na Lista de Privilégios.',
+    };
+  }
+
+  if (policy.requirePinMatch) {
+    if (matched.pinVerifierHash && savedPrincipal.pinVerifierHash) {
+      if (!constantTimeEqualStrings(matched.pinVerifierHash, savedPrincipal.pinVerifierHash)) {
+        return {
+          allowed: false,
+          role: 'UNAUTHORIZED',
+          rejectionReason: 'PIN_MISMATCH',
+          matchedParticipant: matched,
+          errorMessage: 'Seu PIN foi alterado pelo Administrador. Faça login novamente.',
+        };
+      }
+    } else if (matched.accessPin && savedPrincipal.pinVerifierHash) {
+      const ok = await verifyPinVerifierAsync(
+        matched.accessPin,
+        matched.id,
+        savedPrincipal.pinVerifierHash
+      );
+      if (!ok) {
+        return {
+          allowed: false,
+          role: 'UNAUTHORIZED',
+          rejectionReason: 'PIN_MISMATCH',
+          matchedParticipant: matched,
+          errorMessage: 'Seu PIN foi alterado pelo Administrador. Faça login novamente.',
+        };
+      }
+    }
+  }
+
+  const activePrivKeys = getActivePrivilegeKeys(matched);
+  const isAdmin = hasAdminSealPrivilege(matched);
+
+  if (policy.requireAtLeastOneActivePrivilege && activePrivKeys.length === 0 && !isAdmin) {
+    return {
+      allowed: false,
+      role: 'UNAUTHORIZED',
+      rejectionReason: 'ZERO_ACTIVE_PRIVILEGES',
+      matchedParticipant: matched,
+      errorMessage: 'Você não possui mais privilégios ativos para visualizar esta planilha.',
+    };
+  }
+
+  const role: SpreadsheetAccessRole = isAdmin ? 'ADMIN_SEAL' : 'VIEWER';
+  return {
+    allowed: true,
+    role,
+    principal: {
+      ...savedPrincipal,
+      participantId: matched.id,
+      fullName: matched.name,
+      groupTag: matched.groupTag || savedPrincipal.groupTag,
+      role,
+      hasAdminSeal: isAdmin,
+      activePrivilegeCount: activePrivKeys.length + (isAdmin ? 1 : 0),
+      activePrivilegeKeys: activePrivKeys,
+      lastActiveAt: new Date().toISOString(),
+      permissions: buildPermissionsForRole(role, policy),
+    },
     matchedParticipant: matched,
   };
 }

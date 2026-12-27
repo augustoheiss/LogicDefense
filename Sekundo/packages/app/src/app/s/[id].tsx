@@ -88,6 +88,22 @@ export default function CapabilityRecipientScreen() {
 
   useEffect(() => {
     let cancelled = false;
+    let scrubTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scrubSensitiveUrl = () => {
+      if (
+        Platform.OS === 'web' &&
+        typeof window !== 'undefined' &&
+        window.history?.replaceState &&
+        (window.location.hash || window.location.search)
+      ) {
+        try {
+          window.history.replaceState(window.history.state, '', window.location.pathname);
+        } catch {
+          // ignore restricted history environments
+        }
+      }
+    };
 
     async function loadAndDecryptScope() {
       setLoading(true);
@@ -95,29 +111,26 @@ export default function CapabilityRecipientScreen() {
 
       try {
         const rawId = String(params.id || '').trim();
-        let rawHash =
-          Platform.OS === 'web' && typeof window !== 'undefined'
-            ? window.location.hash
-            : '';
-        // Native mobile fallback: reconstruct capability fragment from deep-link query params
-        if (!rawHash && params.r) {
+        let rawHash = '';
+        let urlForParser = `/s/${rawId}`;
+
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+          rawHash = window.location.hash || '';
+          urlForParser = window.location.href;
+          // HIGH-02 Fix: Immediately scrub BOTH query string (?r=&w=) and fragment (#r=&w=) from browser URL/history
+          // and re-scrub post-commit in case Expo Router's web linking layer rewrites the URL on initial mount.
+          scrubSensitiveUrl();
+          scrubTimer = setTimeout(scrubSensitiveUrl, 60);
+        } else if (params.r) {
+          // Native mobile deep-link fallback ONLY (never active on web where query strings leak to servers/logs)
           rawHash = `#r=${encodeURIComponent(String(params.r))}${params.w ? `&w=${encodeURIComponent(String(params.w))}` : ''}`;
         }
 
-        const parsed = parseCapabilityUrl(`/s/${rawId}`, rawHash);
+        const parsed = parseCapabilityUrl(urlForParser, rawHash);
         if (!parsed) {
           throw new Error(
-            'Link incompleto ou chave de leitura ausente no fragmento (#r=...). Verifique se o link foi copiado por completo.'
+            'Link inválido, incompleto ou com chaves expostas na query (?r=...). Use um link oficial com fragmento (#r=...).'
           );
-        }
-
-        // MEDIUM-04 Fix: Scrub #r and &w cryptographic capability keys from browser URL bar/history immediately
-        if (Platform.OS === 'web' && typeof window !== 'undefined' && window.history?.replaceState && window.location.hash) {
-          try {
-            window.history.replaceState(null, '', window.location.pathname);
-          } catch {
-            // ignore restricted history environments
-          }
         }
 
         setBlobId(parsed.blobId);
@@ -187,6 +200,7 @@ export default function CapabilityRecipientScreen() {
     loadAndDecryptScope();
     return () => {
       cancelled = true;
+      if (scrubTimer) clearTimeout(scrubTimer);
     };
   }, [params.id, params.r, params.w]);
 

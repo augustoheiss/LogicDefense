@@ -76,6 +76,46 @@ export default function TournamentBracketConsole() {
         return;
       }
 
+      // Hydrate real matches from flatRegistry (CSV / Google Drive imported tournament_pairings)
+      if (flatRegistry && flatRegistry.length > 0) {
+        const importedMatches: MatchItem[] = [];
+        flatRegistry.forEach((entry, idx) => {
+          if (entry.type === 'header') return;
+          const m = (entry.meta || {}) as Record<string, any>;
+          const contestantA = String(m.contestantA || m.contestanta || m.jogador_a || entry.value || '').trim();
+          const contestantB = String(m.contestantB || m.contestantb || m.jogador_b || '').trim();
+          if (!contestantA && !contestantB) return;
+          const roundIndex = Number(m.roundIndex || m.roundindex || m.rodada || 1) || 1;
+          const boardNumber = Number(m.boardNumber || m.boardnumber || m.mesa || idx + 1) || idx + 1;
+          const rawScoreA = m.scoreA ?? m.scorea ?? m.placar_a;
+          const rawScoreB = m.scoreB ?? m.scoreb ?? m.placar_b;
+          const scoreA = rawScoreA !== undefined && rawScoreA !== '' ? Number(rawScoreA) : undefined;
+          const scoreB = rawScoreB !== undefined && rawScoreB !== '' ? Number(rawScoreB) : undefined;
+          const isBye = m.isBye === true || m.is_bye === '1' || m.is_bye === 'true' || !contestantB;
+          let winner: string | undefined;
+          if (isBye && contestantA) winner = contestantA;
+          else if (scoreA !== undefined && scoreB !== undefined && !Number.isNaN(scoreA) && !Number.isNaN(scoreB)) {
+            winner = scoreA > scoreB ? contestantA : scoreB > scoreA ? contestantB : 'DRAW';
+          }
+          importedMatches.push({
+            id: entry.key || `m-${roundIndex}-${boardNumber}`,
+            roundIndex,
+            boardNumber,
+            contestantA: contestantA || 'Competidor A',
+            contestantB: contestantB || 'BYE',
+            scoreA,
+            scoreB,
+            winner,
+            isBye,
+          });
+        });
+        if (importedMatches.length > 0) {
+          setMatches(importedMatches);
+          setSelectedRound(Math.max(...importedMatches.map((m) => m.roundIndex), 1));
+          return;
+        }
+      }
+
       // Default sample tournament if empty
       const initialMatches: MatchItem[] = [
         {
@@ -123,7 +163,7 @@ export default function TournamentBracketConsole() {
       setSelectedRound(1);
     }
     init();
-  }, [eventId]);
+  }, [eventId, flatRegistry]);
 
   const saveMatches = async (updated: MatchItem[]) => {
     setMatches(updated);

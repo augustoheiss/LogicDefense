@@ -95,9 +95,11 @@ import {
   buildWhatsAppUrl,
   generateCommitmentICS,
   generateTerritoryS13AndCardsPDF,
-  compileSdocToPdf,
   generateAssignmentBoardPdf,
   extractAssignmentBoardItemsFromRegistry,
+  BOARD_TEMPLATES,
+  BOARD_TEMPLATE_LIST,
+  BOARD_PAGE_FORMAT_OPTIONS,
   sanitizeLegacySensitiveText,
   exportScheduleHubToCsv,
   importScheduleHubFromCsv,
@@ -112,6 +114,10 @@ import {
   ensureParticipantPrivilegeMatrix,
   getEffectiveCapabilityColumns,
   yieldToUiFrame,
+  type BoardTemplateId,
+  type PageFormatId,
+  type PageOrientation,
+  type TerritoryPdfRenderMode,
   type FlatSkeletonEntry,
   type ParticipantProfile,
   type StructuredProgramSession,
@@ -142,70 +148,6 @@ const SUNLIGHT_MODE_STORAGE_KEY = 'sekundo:sunlight_mode';
 const LOCAL_BUNDLE_STORAGE_KEY = 'sekundo:loaded_schedule_bundle_v1';
 const PRIVILEGE_DIRECTORY_STORAGE_KEY = 'sekundo:privilege_directory_v1';
 const WHATSAPP_ASSISTANT_CONFIG_STORAGE_KEY = 'sekundo:whatsapp_assistant_config_v1';
-
-/**
- * Generates an A4 `.sdoc.yaml` specification for the full vertical event sheet
- * (where roll-down of the complete event happens on the printed PDF page).
- */
-function buildFullEventSheetSdocYaml(
-  session: StructuredProgramSession,
-  unitName: string
-): string {
-  const lines: string[] = [
-    'sdoc: 1',
-    `name: "Folha Completa do Evento — ${session.label.replace(/"/g, '')}"`,
-    'page:',
-    '  format: a4',
-    '  orientation: portrait',
-    '  unit: mm',
-    'fonts:',
-    '  body:',
-    '    family: Helvetica',
-    'layers:',
-    '  - id: folha_evento',
-    '    name: Folha Completa de Designacoes',
-    '    items:',
-    '      - { id: hdr_bg, type: rect, x: 10, y: 10, w: 190, h: 18, fill: "#0F172A", stroke: "#0F172A", stroke_width: 0.3 }',
-    `      - { id: hdr_title, type: text, x: 14, y: 14, w: 180, text: "${unitName.replace(/"/g, '')} — FOLHA COMPLETA DO EVENTO", size: 11, weight: bold, color: "#F8FAFC" }`,
-    `      - { id: hdr_sub, type: text, x: 14, y: 21, w: 180, text: "${session.label.replace(/"/g, '')} | Presidente: ${session.chairPerson || '—'} | Abertura: ${session.openingPrayer || '—'}", size: 8.5, color: "#38BDF8" }`,
-  ];
-
-  let y = 33;
-  let itemCounter = 1;
-
-  for (const sec of session.sections) {
-    const bandColor = sec.accentColor || '#1E293B';
-    lines.push(
-      `      - { id: sec_bg_${itemCounter}, type: rect, x: 10, y: ${y}, w: 190, h: 7, fill: "${bandColor}", stroke: "${bandColor}", stroke_width: 0.2 }`,
-      `      - { id: sec_txt_${itemCounter}, type: text, x: 13, y: ${y + 1.8}, w: 184, text: "${sec.label.replace(/"/g, '')}", size: 8.5, weight: bold, color: "#FFFFFF" }`
-    );
-    y += 9;
-    itemCounter++;
-
-    for (const slot of sec.slots) {
-      const meta = (slot.meta || {}) as Record<string, any>;
-      const primary = meta.assignedTo || slot.value || 'A designar';
-      const assistant = meta.assistantTo ? ` / Par: ${meta.assistantTo}` : '';
-      const dur = meta.durationMinutes || 5;
-      const grp = meta.groupTag ? ` [${meta.groupTag}]` : '';
-
-      lines.push(
-        `      - { id: slot_bg_${itemCounter}, type: rect, x: 10, y: ${y}, w: 190, h: 11, fill: "#F8FAFC", stroke: "#CBD5E1", stroke_width: 0.25 }`,
-        `      - { id: slot_lbl_${itemCounter}, type: text, x: 13, y: ${y + 2}, w: 115, text: "${slot.label.replace(/"/g, '')} (${dur} min)", size: 8.5, weight: bold, color: "#0F172A" }`,
-        `      - { id: slot_who_${itemCounter}, type: text, x: 13, y: ${y + 6.3}, w: 180, text: "Designado: ${primary.replace(/"/g, '')}${assistant.replace(/"/g, '')}${grp}", size: 8, color: "#334155" }`
-      );
-      y += 12.5;
-      itemCounter++;
-    }
-    y += 2;
-  }
-
-  lines.push(
-    `      - { id: ftr_txt, type: text, x: 10, y: ${Math.min(282, y + 4)}, w: 190, text: "Encerramento: ${session.closingPrayer || '—'} • Gerado via Sekundo CAD Engine (Folha A4 Completa)", size: 8, color: "#475569" }`
-  );
-
-  return lines.join('\n');
-}
 
 export default function ScheduleHubConsole() {
   const router = useRouter();
@@ -372,6 +314,15 @@ export default function ScheduleHubConsole() {
   const [selectedSessionIdx, setSelectedSessionIdx] = useState(0);
   const currentSession: StructuredProgramSession | undefined =
     sessions[selectedSessionIdx] || sessions[0];
+
+  // Quick PDF Template & Format Picker Modal state (Full parity with Core / API / MCP)
+  const [showPdfOptionsModal, setShowPdfOptionsModal] = useState(false);
+  const [pdfBoardTemplate, setPdfBoardTemplate] = useState<BoardTemplateId>('editorial_slate');
+  const [pdfPageFormat, setPdfPageFormat] = useState<PageFormatId>('a4');
+  const [pdfOrientation, setPdfOrientation] = useState<PageOrientation>('portrait');
+  const [pdfEditableAcroForm, setPdfEditableAcroForm] = useState(false);
+  const [pdfBoardScope, setPdfBoardScope] = useState<'current_session' | 'all_sessions'>('current_session');
+  const [pdfTerritoryMode, setPdfTerritoryMode] = useState<TerritoryPdfRenderMode>('multi_cycle_with_cards');
 
   // AutoCAD Selected Slot / Selected Territory in the Fixed Viewport Inspector
   const [selectedSlotKey, setSelectedSlotKey] = useState<string>('');
@@ -886,27 +837,39 @@ export default function ScheduleHubConsole() {
     setStatusBanner(`📤 Arquivo "${filename}" exportado!`);
   };
 
-  // Print Single-Sheet Notice Board PDF ("Quadro de Designações" — Guaranteed 1 Page A4, zero overflow)
+  // Print Single-Sheet Notice Board PDF ("Quadro de Designações" — 6 Templates × 7 Formats + AcroForm)
   const handlePrintFullEventPdf = async () => {
-    if (!currentSession) return;
+    if (!currentSession && pdfBoardScope === 'current_session') return;
     try {
       setGeneratingPdf(true);
       const boardItems = extractAssignmentBoardItemsFromRegistry(activeScheduleRegistry, {
-        sessionKey: currentSession.key,
+        sessionKey: pdfBoardScope === 'current_session' ? currentSession?.key : undefined,
       });
+      const tplSpec = BOARD_TEMPLATES[pdfBoardTemplate];
+      const fmtUpper = pdfPageFormat.toUpperCase();
       const res = await generateAssignmentBoardPdf(boardItems, {
         title: 'QUADRO DE DESIGNACOES',
-        subtitle: `${activeUnitName} — ${currentSession.label}`,
-        periodLabel: currentSession.sessionDate || undefined,
-        editableAcroForm: false,
+        subtitle:
+          pdfBoardScope === 'all_sessions'
+            ? `${activeUnitName} — Todas as Semanas`
+            : `${activeUnitName} — ${currentSession?.label || ''}`,
+        periodLabel:
+          pdfBoardScope === 'current_session' ? currentSession?.sessionDate || undefined : undefined,
+        template: pdfBoardTemplate,
+        pageFormat: pdfPageFormat,
+        orientation: pdfOrientation,
+        editableAcroForm: pdfEditableAcroForm,
+        embedSource: true,
       });
+      const scopeTag = pdfBoardScope === 'all_sessions' ? 'Todas' : currentSession?.key || 'Semana';
       await deliverFile(
         res.pdfBytes,
-        `Quadro_Designacoes_${currentSession.key}.pdf`,
+        `Quadro_${pdfBoardTemplate}_${fmtUpper}_${scopeTag}${pdfEditableAcroForm ? '_Editavel' : ''}.pdf`,
         'application/pdf'
       );
+      setShowPdfOptionsModal(false);
       setStatusBanner(
-        `🖨️ Quadro PDF gerado em ${res.pageCount} única folha A4 para "${currentSession.label}" (${res.renderedItemCount} designações)!`
+        `🖨️ Smart PDF "${tplSpec.name}" (${fmtUpper} · ${pdfOrientation === 'landscape' ? 'Paisagem' : 'Retrato'}) gerado com ${res.renderedItemCount} designações${pdfEditableAcroForm ? ' (AcroForm editável)' : ''}!`
       );
     } catch (e: any) {
       setStatusBanner(`❌ Erro ao gerar PDF do evento: ${e.message}`);
@@ -921,14 +884,19 @@ export default function ScheduleHubConsole() {
       const res = await generateTerritoryS13AndCardsPDF(territoryRegistry, {
         eventName: activeUnitName,
         serviceYear: s13ServiceYear,
-        includeQuadraCards: false,
+        mode: pdfTerritoryMode,
+        boardTemplate: pdfBoardTemplate,
+        pageFormat: pdfPageFormat,
+        orientation: pdfOrientation,
+        editableAcroForm: pdfEditableAcroForm,
       });
       await deliverFile(
         res.pdfBytes,
-        `Registro_Territorios_${s13ServiceYear}.pdf`,
+        `Territorios_${pdfTerritoryMode}_${s13ServiceYear}.pdf`,
         'application/pdf'
       );
-      setStatusBanner(`🖨️ PDF Multi-Ciclo de Territórios gerado (${res.territoryCount} setores)!`);
+      setShowPdfOptionsModal(false);
+      setStatusBanner(`🖨️ PDF Territórios (${pdfTerritoryMode}) gerado (${res.territoryCount} setores)!`);
     } catch (e: any) {
       setStatusBanner(`❌ Erro ao gerar PDF de Territórios: ${e.message}`);
     } finally {
@@ -978,6 +946,12 @@ export default function ScheduleHubConsole() {
 
     if (eventId && flatRegistry.length > 0) {
       await updateNode(slot.key, { meta: nextMeta });
+      if (!isDriveBase) {
+        const updatedLocal = activeScheduleRegistry.map((entry) =>
+          entry.key === slot.key ? { ...entry, meta: nextMeta } : entry
+        );
+        saveScheduleRegistry(updatedLocal).catch(() => undefined);
+      }
     } else {
       setLocalScheduleRegistry((prev) => {
         const next = prev.map((entry) =>
@@ -1008,6 +982,12 @@ export default function ScheduleHubConsole() {
 
     if (eventId && flatRegistry.length > 0) {
       await updateNode(slot.key, { value: newValue, meta });
+      if (!isDriveBase) {
+        const updatedLocal = activeScheduleRegistry.map((entry) =>
+          entry.key === slot.key ? { ...entry, value: newValue, meta } : entry
+        );
+        saveScheduleRegistry(updatedLocal).catch(() => undefined);
+      }
     } else {
       setLocalScheduleRegistry((prev) => {
         const next = prev.map((entry) =>
@@ -1428,7 +1408,7 @@ export default function ScheduleHubConsole() {
             icon="printer"
             label={generatingPdf ? 'Gerando…' : 'PDF'}
             disabled={generatingPdf}
-            onPress={activeTab === 'schedule' ? handlePrintFullEventPdf : handleDownloadS13PDF}
+            onPress={() => setShowPdfOptionsModal(true)}
           />
           <SekundoOverflowMenu
             triggerLabel="Mais"
@@ -1499,6 +1479,24 @@ export default function ScheduleHubConsole() {
                 icon: 'check',
                 section: 'Dados & Backup',
                 onPress: () => handleSaveSeedToAppEvents(),
+              },
+              {
+                id: 'open-pdf-forms',
+                label: 'Formulários & Modelos PDF (6 Temas)',
+                description: 'Quadro A3/A4/A5, 4-Up, AcroForm e Territórios',
+                icon: 'printer',
+                section: 'Documentos',
+                onPress: () =>
+                  router.push(`/pdf-forms${eventId ? `?id=${encodeURIComponent(eventId)}` : ''}` as any),
+              },
+              {
+                id: 'open-studio-pdf',
+                label: 'Abrir no Estúdio PDF (YAML ⇄ mm)',
+                description: 'Editor visual em milímetros e Smart PDF',
+                icon: 'studio',
+                section: 'Documentos',
+                onPress: () =>
+                  router.push(`/studio${eventId ? `?id=${encodeURIComponent(eventId)}` : ''}` as any),
               },
               {
                 id: 'share-google-drive',
@@ -2070,7 +2068,7 @@ export default function ScheduleHubConsole() {
                           variant="secondary"
                           icon="printer"
                           label="Imprimir PDF"
-                          onPress={handlePrintFullEventPdf}
+                          onPress={() => setShowPdfOptionsModal(true)}
                         />
                       </View>
                     </View>
@@ -2310,8 +2308,8 @@ export default function ScheduleHubConsole() {
                         variant="primary"
                         icon="printer"
                         label="PDF"
-                        accessibilityLabel="Folha PDF 4 Colunas"
-                        onPress={handleDownloadS13PDF}
+                        accessibilityLabel="Escolher Modelo PDF de Territórios"
+                        onPress={() => setShowPdfOptionsModal(true)}
                       />
                     </View>
                   </View>
@@ -2685,6 +2683,194 @@ export default function ScheduleHubConsole() {
                 </View>
               </>
             )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* ================================================================= */}
+      {/* MODAL: QUICK PDF TEMPLATE & FORMAT SELECTOR (6 TEMPLATES + MCP)   */}
+      {/* ================================================================= */}
+      <Modal visible={showPdfOptionsModal} transparent animationType="fade">
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { maxWidth: 640 }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                🖨️ Escolher Modelo PDF ({activeTab === 'schedule' ? 'Quadro de Designações' : 'Territórios'})
+              </Text>
+              <Pressable onPress={() => setShowPdfOptionsModal(false)}>
+                <Text style={{ color: '#94A3B8', fontSize: 13, fontWeight: '800' }}>✕ Fechar</Text>
+              </Pressable>
+            </View>
+            <ScrollView style={{ maxHeight: 460 }}>
+              <View style={{ gap: 12 }}>
+                {activeTab === 'territories' && (
+                  <View style={{ gap: 6 }}>
+                    <Text style={{ color: '#94A3B8', fontSize: 11, fontWeight: '800' }}>
+                      MODO DE TERRITÓRIOS (PARIDADE MCP)
+                    </Text>
+                    <View style={styles.compactRow}>
+                      {(
+                        [
+                          ['multi_cycle_with_cards', '4 Colunas + Cartões'],
+                          ['multi_cycle', 'Só Registro 4 Colunas'],
+                          ['quadra_cards', 'Só Cartões de Quadra'],
+                          ['priority_board', 'Quadro de Prioridade'],
+                        ] as const
+                      ).map(([modeId, lbl]) => (
+                        <Pressable
+                          key={modeId}
+                          testID={`sched-pdf-terr-mode-${modeId}`}
+                          onPress={() => setPdfTerritoryMode(modeId)}
+                          style={[
+                            styles.microChip,
+                            pdfTerritoryMode === modeId && { backgroundColor: '#2563EB', borderColor: '#60A5FA' },
+                          ]}
+                        >
+                          <Text style={styles.microChipText}>{lbl}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                )}
+
+                {(activeTab === 'schedule' || pdfTerritoryMode === 'priority_board') && (
+                  <>
+                    <View style={{ gap: 6 }}>
+                      <Text style={{ color: '#94A3B8', fontSize: 11, fontWeight: '800' }}>
+                        TEMA EDITORIAL (6 TEMPLATES OFICIAIS)
+                      </Text>
+                      <View style={styles.compactRow}>
+                        {BOARD_TEMPLATE_LIST.map((tpl) => (
+                          <Pressable
+                            key={tpl.id}
+                            testID={`sched-pdf-tpl-${tpl.id}`}
+                            onPress={() => setPdfBoardTemplate(tpl.id)}
+                            style={[
+                              styles.microChip,
+                              pdfBoardTemplate === tpl.id && { backgroundColor: '#2563EB', borderColor: '#60A5FA' },
+                            ]}
+                          >
+                            <Text style={styles.microChipText}>{tpl.name}</Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                    </View>
+
+                    <View style={{ gap: 6 }}>
+                      <Text style={{ color: '#94A3B8', fontSize: 11, fontWeight: '800' }}>
+                        FORMATO FÍSICO DA FOLHA
+                      </Text>
+                      <View style={styles.compactRow}>
+                        {BOARD_PAGE_FORMAT_OPTIONS.map((fmt) => (
+                          <Pressable
+                            key={fmt.id}
+                            testID={`sched-pdf-fmt-${fmt.id}`}
+                            onPress={() => setPdfPageFormat(fmt.id)}
+                            style={[
+                              styles.microChip,
+                              pdfPageFormat === fmt.id && { backgroundColor: '#2563EB', borderColor: '#60A5FA' },
+                            ]}
+                          >
+                            <Text style={styles.microChipText}>{fmt.name} · {fmt.badge}</Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                    </View>
+
+                    <View style={{ gap: 6 }}>
+                      <Text style={{ color: '#94A3B8', fontSize: 11, fontWeight: '800' }}>
+                        ORIENTAÇÃO, ESCOPO & ACROFORM
+                      </Text>
+                      <View style={styles.compactRow}>
+                        {(['portrait', 'landscape'] as const).map((ori) => (
+                          <Pressable
+                            key={ori}
+                            onPress={() => setPdfOrientation(ori)}
+                            style={[
+                              styles.microChip,
+                              pdfOrientation === ori && { backgroundColor: '#2563EB', borderColor: '#60A5FA' },
+                            ]}
+                          >
+                            <Text style={styles.microChipText}>
+                              {ori === 'portrait' ? 'Retrato' : 'Paisagem'}
+                            </Text>
+                          </Pressable>
+                        ))}
+                        {activeTab === 'schedule' && (
+                          <>
+                            <Pressable
+                              onPress={() => setPdfBoardScope('current_session')}
+                              style={[
+                                styles.microChip,
+                                pdfBoardScope === 'current_session' && { backgroundColor: '#059669', borderColor: '#34D399' },
+                              ]}
+                            >
+                              <Text style={styles.microChipText}>Semana Atual</Text>
+                            </Pressable>
+                            <Pressable
+                              onPress={() => setPdfBoardScope('all_sessions')}
+                              style={[
+                                styles.microChip,
+                                pdfBoardScope === 'all_sessions' && { backgroundColor: '#059669', borderColor: '#34D399' },
+                              ]}
+                            >
+                              <Text style={styles.microChipText}>Todas as Semanas</Text>
+                            </Pressable>
+                          </>
+                        )}
+                        <Pressable
+                          onPress={() => setPdfEditableAcroForm((v) => !v)}
+                          style={[
+                            styles.microChip,
+                            pdfEditableAcroForm && { backgroundColor: '#D97706', borderColor: '#FDE68A' },
+                          ]}
+                        >
+                          <Text style={styles.microChipText}>
+                            {pdfEditableAcroForm ? '✓ Editável (AcroForm)' : 'Somente Impressão (Smart PDF)'}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  </>
+                )}
+
+                <View style={[styles.compactRow, { marginTop: 8 }]}>
+                  <SekundoButton
+                    testID="sched-pdf-confirm-download-btn"
+                    size="sm"
+                    variant="primary"
+                    icon="download"
+                    label={generatingPdf ? 'Gerando PDF...' : 'Baixar Smart PDF Agora'}
+                    disabled={generatingPdf}
+                    onPress={activeTab === 'schedule' ? handlePrintFullEventPdf : handleDownloadS13PDF}
+                  />
+                  <SekundoButton
+                    size="sm"
+                    variant="secondary"
+                    icon="printer"
+                    label="Console Completo (/pdf-forms)"
+                    onPress={() => {
+                      setShowPdfOptionsModal(false);
+                      router.push(`/pdf-forms${eventId ? `?id=${encodeURIComponent(eventId)}` : ''}` as any);
+                    }}
+                  />
+                  <SekundoButton
+                    size="sm"
+                    variant="secondary"
+                    icon="studio"
+                    label="Abrir no Estúdio mm"
+                    onPress={() => {
+                      setShowPdfOptionsModal(false);
+                      router.push(
+                        `/studio?id=${encodeURIComponent(eventId || '')}&preset=${encodeURIComponent(
+                          `board:${pdfBoardTemplate}:${pdfPageFormat}:${pdfOrientation}`
+                        )}` as any
+                      );
+                    }}
+                  />
+                </View>
+              </View>
+            </ScrollView>
           </View>
         </View>
       </Modal>

@@ -175,3 +175,310 @@ export function assertPrivateDrivePermissionOnly(
     role: permission.role,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Folder Sandbox `Sekundo/` — Compartmentalized Hierarchy & Anti-Leak Guards
+// ---------------------------------------------------------------------------
+
+export const SEKUNDO_FOLDER_ROOT_NAME = 'Sekundo';
+
+export type SekundoFolderCompartmentId =
+  | 'root_private'
+  | 'private_host'
+  | 'admin_governance'
+  | 'unit_finance'
+  | 'unit_operations'
+  | 'public_readonly';
+
+export type SekundoFolderIsolationPolicy =
+  | 'strict_no_share'
+  | 'admins_only'
+  | 'finance_restricted'
+  | 'team_mixed_rbac'
+  | 'readonly_audience';
+
+export interface SekundoFolderCompartmentDef {
+  id: SekundoFolderCompartmentId;
+  folderName: string;
+  label: string;
+  shortLabel: string;
+  description: string;
+  isolation: SekundoFolderIsolationPolicy;
+  shareable: boolean;
+  /** Whether writers (`role: 'writer'`) are allowed inside this compartment */
+  allowsEditors: boolean;
+  defaultSpaceId: SekundoSpaceId;
+  driveProperties: Record<string, string>;
+}
+
+export const SEKUNDO_FOLDER_COMPARTMENTS: Record<
+  SekundoFolderCompartmentId,
+  SekundoFolderCompartmentDef
+> = {
+  root_private: {
+    id: 'root_private',
+    folderName: SEKUNDO_FOLDER_ROOT_NAME,
+    label: 'Sekundo/ (Raiz Privada do Host)',
+    shortLabel: 'Raiz Privada',
+    description:
+      'Pasta-mãe privada no Meu Drive do Anfitrião. NUNCA deve ser compartilhada para impedir vazamento por herança nas subpastas internas.',
+    isolation: 'strict_no_share',
+    shareable: false,
+    allowsEditors: false,
+    defaultSpaceId: 'personal_finance',
+    driveProperties: {
+      sekundo_app: 'sekundo',
+      sekundo_root: 'true',
+      sekundo_compartment: 'root_private',
+      sekundo_isolation: 'strict_no_share',
+    },
+  },
+  private_host: {
+    id: 'private_host',
+    folderName: '00_Privado_Host',
+    label: '00 · Privado do Anfitrião (Isolado)',
+    shortLabel: 'Privado',
+    description:
+      'Compartimento 100% isolado mesmo dentro de Sekundo/. Finanças pessoais, rascunhos e backups privados. Bloqueado fisicamente contra compartilhamento.',
+    isolation: 'strict_no_share',
+    shareable: false,
+    allowsEditors: false,
+    defaultSpaceId: 'personal_finance',
+    driveProperties: {
+      sekundo_app: 'sekundo',
+      sekundo_compartment: 'private_host',
+      sekundo_isolation: 'strict_no_share',
+    },
+  },
+  admin_governance: {
+    id: 'admin_governance',
+    folderName: '01_Admins_Governanca',
+    label: '01 · Somente Admins (Governança)',
+    shortLabel: 'Só Admins',
+    description:
+      'Restrito ao Anfitrião e Co-Admins (Matriz de Privilégios, Cadastros e Auditoria). Leitores da equipe não enxergam esta subpasta.',
+    isolation: 'admins_only',
+    shareable: true,
+    allowsEditors: true,
+    defaultSpaceId: 'admin_governance',
+    driveProperties: {
+      sekundo_app: 'sekundo',
+      sekundo_compartment: 'admin_governance',
+      sekundo_isolation: 'admins_only',
+    },
+  },
+  unit_finance: {
+    id: 'unit_finance',
+    folderName: '02_Financeiro_Unidade',
+    label: '02 · Financeiro da Unidade (Tesouraria)',
+    shortLabel: 'Financeiro',
+    description:
+      'Isolado inclusive dos admins operacionais. Apenas tesoureiros (Editores) e auditores (Leitores) autorizados por e-mail.',
+    isolation: 'finance_restricted',
+    shareable: true,
+    allowsEditors: true,
+    defaultSpaceId: 'unit_finance',
+    driveProperties: {
+      sekundo_app: 'sekundo',
+      sekundo_compartment: 'unit_finance',
+      sekundo_isolation: 'finance_restricted',
+    },
+  },
+  unit_operations: {
+    id: 'unit_operations',
+    folderName: '03_Equipe_Operacoes',
+    label: '03 · Equipe & Operações (Leitores + Editores)',
+    shortLabel: 'Equipe',
+    description:
+      'Compartimento operacional da unidade (Escalas, Territórios, Torneios, ICS, Run-of-Show). Alguns e-mails só consultam (Leitor) e outros editam (Editor).',
+    isolation: 'team_mixed_rbac',
+    shareable: true,
+    allowsEditors: true,
+    defaultSpaceId: 'unit_operations',
+    driveProperties: {
+      sekundo_app: 'sekundo',
+      sekundo_compartment: 'unit_operations',
+      sekundo_isolation: 'team_mixed_rbac',
+    },
+  },
+  public_readonly: {
+    id: 'public_readonly',
+    folderName: '04_Consulta_Publica',
+    label: '04 · Consulta Geral (Somente Leitura)',
+    shortLabel: 'Consulta Geral',
+    description:
+      'Subpasta somente leitura para todos os participantes convidados por e-mail. Bloqueia papel de Editor para proteger contra alterações acidentais.',
+    isolation: 'readonly_audience',
+    shareable: true,
+    allowsEditors: false,
+    defaultSpaceId: 'unit_operations',
+    driveProperties: {
+      sekundo_app: 'sekundo',
+      sekundo_compartment: 'public_readonly',
+      sekundo_isolation: 'readonly_audience',
+    },
+  },
+};
+
+export const SEKUNDO_SUBFOLDER_COMPARTMENTS: readonly SekundoFolderCompartmentDef[] = [
+  SEKUNDO_FOLDER_COMPARTMENTS.private_host,
+  SEKUNDO_FOLDER_COMPARTMENTS.admin_governance,
+  SEKUNDO_FOLDER_COMPARTMENTS.unit_finance,
+  SEKUNDO_FOLDER_COMPARTMENTS.unit_operations,
+  SEKUNDO_FOLDER_COMPARTMENTS.public_readonly,
+];
+
+export function resolveCompartmentIdFromFolderMeta(input: {
+  folderName?: string;
+  properties?: Record<string, string | undefined> | null;
+}): SekundoFolderCompartmentId | null {
+  const propVal = String(input.properties?.sekundo_compartment || '').trim() as SekundoFolderCompartmentId;
+  if (propVal && Object.prototype.hasOwnProperty.call(SEKUNDO_FOLDER_COMPARTMENTS, propVal)) {
+    return propVal;
+  }
+  if (String(input.properties?.sekundo_root || '').trim() === 'true') {
+    return 'root_private';
+  }
+  const normName = String(input.folderName || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+  if (!normName) return null;
+  if (normName === 'sekundo') return 'root_private';
+  if (normName.includes('00_privado') || normName.includes('privado_host')) return 'private_host';
+  if (normName.includes('01_admin') || normName.includes('governanca')) return 'admin_governance';
+  if (normName.includes('02_financ') || normName.includes('tesouraria')) return 'unit_finance';
+  if (normName.includes('03_equipe') || normName.includes('operacoes')) return 'unit_operations';
+  if (normName.includes('04_consulta') || normName.includes('publica')) return 'public_readonly';
+  return null;
+}
+
+/**
+ * Hard security guard preventing sharing of the root `Sekundo/` folder (inheritance leak)
+ * or `00_Privado_Host/`, and blocking `writer` grants on `04_Consulta_Publica/`.
+ */
+export function assertFolderCompartmentShareAllowed(
+  compartmentId: SekundoFolderCompartmentId,
+  role: PrivateDriveRole
+): void {
+  const def = SEKUNDO_FOLDER_COMPARTMENTS[compartmentId];
+  if (!def) {
+    throw new Error(`Folder Guard: compartimento desconhecido "${String(compartmentId)}".`);
+  }
+  if (!def.shareable || def.isolation === 'strict_no_share') {
+    throw new Error(
+      `Folder Guard (Anti-Herança): "${def.folderName}" é estritamente privado e NUNCA pode ser compartilhado. Compartilhe apenas as subpastas 01 a 04.`
+    );
+  }
+  if (role === 'writer' && !def.allowsEditors) {
+    throw new Error(
+      `Folder Guard: o compartimento "${def.folderName}" permite somente papel "reader" (Leitor). Para conceder edição, use "03_Equipe_Operacoes" ou "01_Admins_Governanca".`
+    );
+  }
+}
+
+export interface FolderPermissionAuditEntry {
+  id: string;
+  type: string;
+  role: string;
+  emailAddress?: string;
+}
+
+export interface FolderInheritanceAuditResult {
+  compartmentId: SekundoFolderCompartmentId;
+  folderName: string;
+  safe: boolean;
+  hasInheritanceLeak: boolean;
+  hasPublicLinkLeak: boolean;
+  hasUnexpectedWriterLeak: boolean;
+  offendingPermissionIds: string[];
+  offendingEmails: string[];
+  messagePtBr: string;
+}
+
+/**
+ * Audits Google Drive permissions on any `Sekundo/` folder compartment to detect:
+ * 1. ANY non-owner sharing on `root_private` (`Sekundo/`) or `private_host` (`00_Privado_Host/`)
+ *    which would leak private subfolders by Google Drive permission inheritance.
+ * 2. ANY accidental `anyone` / `domain` public permission on any compartment.
+ * 3. ANY unexpected `writer` permission on `public_readonly` (`04_Consulta_Publica/`).
+ */
+export function auditFolderPermissionsForInheritanceLeak(
+  compartmentId: SekundoFolderCompartmentId,
+  permissions: readonly FolderPermissionAuditEntry[]
+): FolderInheritanceAuditResult {
+  const def = SEKUNDO_FOLDER_COMPARTMENTS[compartmentId];
+  const list = Array.isArray(permissions) ? permissions : [];
+  const publicPerms = list.filter((p) => p.type === 'anyone' || p.type === 'domain');
+  const nonOwnerPerms = list.filter((p) => String(p.role || '').toLowerCase() !== 'owner');
+  const unexpectedWriters =
+    compartmentId === 'public_readonly'
+      ? nonOwnerPerms.filter((p) => {
+          const r = String(p.role || '').toLowerCase();
+          return r === 'writer' || r === 'organizer' || r === 'fileorganizer';
+        })
+      : [];
+
+  const isStrictPrivate = def.isolation === 'strict_no_share';
+  const hasInheritanceLeak = isStrictPrivate && nonOwnerPerms.length > 0;
+  const hasPublicLinkLeak = publicPerms.length > 0;
+  const hasUnexpectedWriterLeak = unexpectedWriters.length > 0;
+
+  const offendingMap = new Map<string, FolderPermissionAuditEntry>();
+  if (hasInheritanceLeak) {
+    for (const p of nonOwnerPerms) offendingMap.set(p.id, p);
+  }
+  for (const p of publicPerms) offendingMap.set(p.id, p);
+  for (const p of unexpectedWriters) offendingMap.set(p.id, p);
+
+  const offending = Array.from(offendingMap.values());
+  const offendingPermissionIds = offending.map((p) => p.id).filter(Boolean);
+  const offendingEmails = offending
+    .map((p) => (p.emailAddress ? p.emailAddress.toLowerCase() : p.type))
+    .filter(Boolean);
+
+  let messagePtBr = `Compartimento "${def.folderName}" íntegro e isolado.`;
+  if (hasInheritanceLeak) {
+    messagePtBr =
+      compartmentId === 'root_private'
+        ? `PERIGO DE VAZAMENTO POR HERANÇA: a pasta raiz "${def.folderName}/" tem ${nonOwnerPerms.length} permissão(ões) externa(s) (${offendingEmails.join(', ')}), expondo automaticamente 00_Privado_Host e 01_Admins_Governanca! Remova os acessos da raiz e compartilhe apenas as subpastas 01..04.`
+        : `PERIGO DE VAZAMENTO: o compartimento privado "${def.folderName}/" está compartilhado com ${offendingEmails.join(', ')}. Revogue imediatamente para restaurar o isolamento total.`;
+  } else if (hasPublicLinkLeak) {
+    messagePtBr = `LINK PÚBLICO DETECTADO em "${def.folderName}/": permissões "anyone/domain" violam o isolamento privado do Sekundo. Revogue o link público e convide apenas por e-mail.`;
+  } else if (hasUnexpectedWriterLeak) {
+    messagePtBr = `PAPEL INDEVIDO em "${def.folderName}/": ${unexpectedWriters.length} conta(s) com permissão de Editor numa pasta somente leitura.`;
+  }
+
+  return {
+    compartmentId,
+    folderName: def.folderName,
+    safe: !hasInheritanceLeak && !hasPublicLinkLeak && !hasUnexpectedWriterLeak,
+    hasInheritanceLeak,
+    hasPublicLinkLeak,
+    hasUnexpectedWriterLeak,
+    offendingPermissionIds,
+    offendingEmails,
+    messagePtBr,
+  };
+}
+
+/**
+ * Runtime Zero-Scan Security Guard:
+ * Ensures Sekundo NEVER executes an open/unbounded scan across the user's personal Google Drive.
+ * Every `files.list` query MUST be strictly confined to either:
+ *   1. Direct children of an explicitly authorized folder (`'<folderId>' in parents`), OR
+ *   2. Explicit Sekundo metadata tags (`sekundo_root`, `sekundo_compartment`, `sekundo_app`).
+ */
+export function assertConfinedDriveQuery(query: string): string {
+  const q = String(query || '').trim();
+  const hasParentConfinement = /'[A-Za-z0-9_-]{8,100}'\s+in\s+parents/i.test(q);
+  const hasSekundoTagConfinement =
+    /properties\s+has\s+\{\s*key='(?:sekundo_root|sekundo_compartment|sekundo_app)'/i.test(q);
+  if (!hasParentConfinement && !hasSekundoTagConfinement) {
+    throw new Error(
+      'Zero-Scan Security Guard: consulta Drive bloqueada porque não está confinada a uma pasta Sekundo/ nem a metadados sekundo_*.'
+    );
+  }
+  return q;
+}

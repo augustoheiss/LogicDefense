@@ -35,6 +35,7 @@ import {
   inspectAssignmentBoardSdocYaml,
   generateAssignmentBoardPdf,
   compileSdocToPdf,
+  autoGenerateSdocFromRegistry,
   S89_4UP_SDOC_YAML,
   isSampleTerritorySeedRegistry,
   selectEnginePartitionNodes,
@@ -48,9 +49,11 @@ import {
   type BoardColumnsOption,
   type PageFormatId,
   type PageOrientation,
+  type TerritoryPdfRenderMode,
   type FieldMappingCandidate,
   type TemplateRecognitionResult,
 } from '@sekundo/core';
+import { API, getHeaders } from '../config/api';
 import { deliverFile } from '../utils/deliverFile';
 import { loadPDFMap, saveSdocTemplate, saveFormYaml } from '../storage/localStorage';
 import {
@@ -85,9 +88,10 @@ export default function PDFFormsConsole() {
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [selectedTemplate, setSelectedTemplate] = useState<
-    'assignment_board' | 'slips_4up' | 'territory_ledger' | 'custom'
-  >(() => (template ? normalizePdfTemplateId(template) : 'assignment_board'));
+    'assignment_board' | 'slips_4up' | 'territory_ledger' | 'auto_template' | 'custom'
+  >(() => (template === 'auto' || template === 'auto_template' ? 'auto_template' : template ? normalizePdfTemplateId(template) : 'assignment_board'));
   const [s13ServiceYear, setS13ServiceYear] = useState<'all' | '2027' | '2026'>('all');
+  const [territoryPdfMode, setTerritoryPdfMode] = useState<TerritoryPdfRenderMode>('multi_cycle_with_cards');
   const [mailMergeAllRecords, setMailMergeAllRecords] = useState<boolean>(false);
 
   const [customPdfBytes, setCustomPdfBytes] = useState<Uint8Array | null>(null);
@@ -107,6 +111,10 @@ export default function PDFFormsConsole() {
   const [selectedSessionKey, setSelectedSessionKey] = useState<string>('ALL');
   const [boardTemplate, setBoardTemplate] = useState<BoardTemplateId>('editorial_slate');
   const [boardPageFormat, setBoardPageFormat] = useState<PageFormatId>('a4');
+  const [boardCustomWidthMm, setBoardCustomWidthMm] = useState<string>('210');
+  const [boardCustomHeightMm, setBoardCustomHeightMm] = useState<string>('297');
+  const [boardAccentColor, setBoardAccentColor] = useState<string>('');
+  const [boardFontScale, setBoardFontScale] = useState<number>(1);
   const [boardOrientation, setBoardOrientation] = useState<PageOrientation>('portrait');
   const [boardColumns, setBoardColumns] = useState<BoardColumnsOption>('auto');
   const [boardTitle, setBoardTitle] = useState<string>('QUADRO DE DESIGNACOES');
@@ -239,30 +247,40 @@ export default function PDFFormsConsole() {
     'hierarchical'
   );
 
-  const currentBoardConfig = useMemo(
-    () => ({
+  const currentBoardConfig = useMemo(() => {
+    const parsedW = Number(boardCustomWidthMm);
+    const parsedH = Number(boardCustomHeightMm);
+    return {
       title: boardTitle,
       subtitle: boardSubtitle,
       periodLabel: boardPeriod || undefined,
       footerNote: boardFooter,
       template: boardTemplate,
       pageFormat: boardPageFormat,
+      ...(boardPageFormat === 'custom' && Number.isFinite(parsedW) && Number.isFinite(parsedH)
+        ? { widthMm: Math.max(50, Math.min(600, parsedW)), heightMm: Math.max(50, Math.min(900, parsedH)) }
+        : {}),
+      ...(boardAccentColor.trim() ? { accentColor: boardAccentColor.trim() } : {}),
+      fontScale: boardFontScale,
       orientation: boardOrientation,
       columns: boardColumns,
       includeEditableFields: true,
       embedSource: true,
-    }),
-    [
-      boardTitle,
-      boardSubtitle,
-      boardPeriod,
-      boardFooter,
-      boardTemplate,
-      boardPageFormat,
-      boardOrientation,
-      boardColumns,
-    ]
-  );
+    };
+  }, [
+    boardTitle,
+    boardSubtitle,
+    boardPeriod,
+    boardFooter,
+    boardTemplate,
+    boardPageFormat,
+    boardCustomWidthMm,
+    boardCustomHeightMm,
+    boardAccentColor,
+    boardFontScale,
+    boardOrientation,
+    boardColumns,
+  ]);
 
   const applyImportedBoardBytesOrYaml = async (fileName: string, bytes: Uint8Array) => {
     const lower = fileName.toLowerCase();
@@ -283,6 +301,10 @@ export default function PDFFormsConsole() {
     setBoardFooter(inspected.footerNote);
     setBoardTemplate(inspected.template);
     setBoardPageFormat(inspected.pageFormat);
+    if (inspected.widthMm) setBoardCustomWidthMm(String(inspected.widthMm));
+    if (inspected.heightMm) setBoardCustomHeightMm(String(inspected.heightMm));
+    setBoardAccentColor(inspected.accentColor || '');
+    setBoardFontScale(inspected.fontScale ?? 1);
     setBoardOrientation(inspected.orientation);
     setBoardColumns(inspected.columns);
     setCustomBoardItems(inspected.assignments);
@@ -422,22 +444,85 @@ export default function PDFFormsConsole() {
     }
   };
 
+  const handleAuditViaBackendApi = async () => {
+    try {
+      setLoading(true);
+      setStatusMessage('Consultando API Backend PyMuPDF (/api/v1/boards/pdf) para auditoria visual...');
+      const res = await fetch(API.boards.pdf, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({
+          ...currentBoardConfig,
+          assignments: activeBoardItems,
+          editable: false,
+          embedSource: true,
+          returnFormat: 'json_bundle',
+          includePngs: false,
+          filename: `Quadro_${boardTemplate}_${boardPageFormat.toUpperCase()}_API.pdf`,
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} — verifique se a API Sekundo está online (o modo 100% offline continua ativo).`);
+      }
+      const data = await res.json();
+      const rawBin = atob(String(data.pdfBase64 || ''));
+      const pdfBytes = new Uint8Array(rawBin.length);
+      for (let i = 0; i < rawBin.length; i++) pdfBytes[i] = rawBin.charCodeAt(i);
+      await deliverFile(pdfBytes, data.filename || 'Quadro_API.pdf', 'application/pdf');
+      const v = data.visualAudit || {};
+      setStatusMessage(
+        `✅ API PyMuPDF: Score Visual ${v.visualScore ?? 100}/100 · ${v.pageCount ?? 1} pág. · Type3=${v.type3Fonts ?? 0} · SmartPDF=${v.isSmartHybridPdf ? 'SIM' : 'NÃO'} (${data.pdfBytes} bytes).`
+      );
+    } catch (err: any) {
+      setStatusMessage(`⚠️ API Backend indisponível (${err?.message ?? err}). Use os botões locais 100% offline.`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGenerateAutoTemplate = async () => {
+    try {
+      setLoading(true);
+      setStatusMessage('Sintetizando Auto-Template a partir dos dados ativos...');
+      const sourceEntries = flatRegistry.length > 0 ? flatRegistry : effectiveScheduleRegistry;
+      const autoYaml = autoGenerateSdocFromRegistry(sourceEntries, boardSubtitle || PROGRAMACAO_UNIT_NAME);
+      const { pdfBytes, displayList } = await compileSdocToPdf(autoYaml, sourceEntries, {
+        embedSource: { sdocYaml: autoYaml },
+      });
+      await deliverFile(
+        pdfBytes,
+        `Sekundo_AutoTemplate_${new Date().toISOString().slice(0, 10)}.pdf`,
+        'application/pdf'
+      );
+      setStatusMessage(
+        `✅ Auto-Template Smart PDF compilado (${displayList.pages.length} página(s), ${sourceEntries.length} registros)!`
+      );
+    } catch (err: any) {
+      setStatusMessage(`❌ Erro ao compilar Auto-Template: ${err?.message ?? err}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleGenerateS13AndCards = async () => {
     try {
       setLoading(true);
       setStatusMessage(
-        `Gerando Registro Multi-Ciclo (4 Colunas — Ciclo ${s13ServiceYear}) e Cartões de Quadra (100% local)...`
+        `Gerando PDF de Territórios (${territoryPdfMode} · Ciclo ${s13ServiceYear}) 100% local...`
       );
       const res = await generateTerritoryS13AndCardsPDF(effectiveTerritoryRegistry, {
         eventName: eventId ? `Territórios (${eventId})` : PROGRAMACAO_UNIT_NAME,
         serviceYear: s13ServiceYear,
-        includeQuadraCards: true,
+        mode: territoryPdfMode,
+        boardTemplate,
+        pageFormat: boardPageFormat,
+        orientation: boardOrientation,
       });
 
-      const filename = `Registro_Territorios_${s13ServiceYear}_e_Cartoes_${new Date().toISOString().slice(0, 10)}.pdf`;
+      const filename = `Territorios_${territoryPdfMode}_${s13ServiceYear}_${new Date().toISOString().slice(0, 10)}.pdf`;
       await deliverFile(res.pdfBytes, filename, 'application/pdf');
       setStatusMessage(
-        `✅ PDF Registro (4 Colunas) + Cartões gerado com sucesso! ${res.territoryCount} territórios, ${res.quadraCount} quadras (${res.workedUnits}/${res.totalUnits} unidades concluídas).`
+        `✅ PDF Territórios (${territoryPdfMode}) gerado! ${res.territoryCount} territórios, ${res.quadraCount} quadras (${res.workedUnits}/${res.totalUnits} unidades concluídas).`
       );
     } catch (err: any) {
       setStatusMessage(`❌ Erro ao gerar PDF de Territórios: ${err.message}`);
@@ -602,7 +687,7 @@ export default function PDFFormsConsole() {
     <SekundoAppShell
       activeRoute="pdf-forms"
       title="Formulários & Quadro PDF"
-      subtitle="Quadro único A4 editável (App & MCP), AcroForm, Mala Direta e Territórios 100% offline"
+      subtitle="6 Templates Editoriais, A3/A4/A5/Carta/Custom, Territórios (4 Modos MCP), AcroForm & Smart PDF 100% offline"
       eventId={eventId}
       toastMessage={statusMessage}
       headerRight={
@@ -636,8 +721,8 @@ export default function PDFFormsConsole() {
                 [
                   'assignment_board',
                   'calendar' as SekundoIconName,
-                  'Quadro de Designações (1 Folha A4)',
-                  'Todas as designações em uma única folha A4 para fixar no quadro. Editável no App, em AcroForm PDF e via MCP.',
+                  'Quadro de Designações (6 Estilos · A3/A4/A5/Custom)',
+                  'Todas as designações em 1 folha para mural (6 temas editoriais, A3/A4/A5/Carta/Ofício/Tabloid/Custom). Smart PDF editável no App, API e MCP.',
                 ],
                 [
                   'slips_4up',
@@ -648,8 +733,14 @@ export default function PDFFormsConsole() {
                 [
                   'territory_ledger',
                   'map' as SekundoIconName,
-                  'Registro Multi-Ciclo de Territórios',
-                  'Tabela histórica em 4 colunas + cartões táticos de quadras para trabalho de campo.',
+                  'Territórios (4 Modos: Multi-Ciclo, Quadras & Prioridade)',
+                  'Registro 4 colunas, Cartões Táticos de Quadras avulsos e Quadro de Prioridade por recência (paridade total MCP).',
+                ],
+                [
+                  'auto_template',
+                  'sparkles' as SekundoIconName,
+                  'Auto-Template Inteligente (Qualquer Engine)',
+                  'Sintetiza automaticamente um Smart PDF em grade 2×4 a partir de qualquer planilha/engine ativa.',
                 ],
                 [
                   'custom',
@@ -703,6 +794,10 @@ export default function PDFFormsConsole() {
             boardFooter={boardFooter}
             template={boardTemplate}
             pageFormat={boardPageFormat}
+            customWidthMm={boardCustomWidthMm}
+            customHeightMm={boardCustomHeightMm}
+            accentColor={boardAccentColor}
+            fontScale={boardFontScale}
             orientation={boardOrientation}
             columns={boardColumns}
             selectedSessionKey={selectedSessionKey}
@@ -720,6 +815,12 @@ export default function PDFFormsConsole() {
             }}
             onChangeTemplate={setBoardTemplate}
             onChangePageFormat={setBoardPageFormat}
+            onChangeCustomDimensions={(patch) => {
+              if (patch.widthMm !== undefined) setBoardCustomWidthMm(patch.widthMm);
+              if (patch.heightMm !== undefined) setBoardCustomHeightMm(patch.heightMm);
+            }}
+            onChangeAccentColor={setBoardAccentColor}
+            onChangeFontScale={setBoardFontScale}
             onChangeOrientation={setBoardOrientation}
             onChangeColumns={setBoardColumns}
             onSelectSessionKey={handleSelectSessionScope}
@@ -733,9 +834,34 @@ export default function PDFFormsConsole() {
             }}
             onImportExistingBoard={handleImportExistingBoard}
             onGenerateBoardPdf={handleGenerateAssignmentBoard}
+            onAuditViaBackendApi={handleAuditViaBackendApi}
             onOpenInStudio={handleOpenBoardInStudio}
             onDownloadBoardYaml={handleDownloadBoardYaml}
           />
+        ) : selectedTemplate === 'auto_template' ? (
+          <View style={styles.section}>
+            <SekundoSectionHeader
+              title="Auto-Template Inteligente (Inferência de Dados)"
+              meta="Gera automaticamente um Smart PDF em grade 2×4 para qualquer engine (Torneios, ICS, Run-of-Show, Estudos, WBS, Escalas)"
+            />
+            <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
+              <SekundoButton
+                size="md"
+                variant="primary"
+                icon="sparkles"
+                label={loading ? 'Compilando...' : 'Gerar Auto-Template Smart PDF'}
+                disabled={loading}
+                onPress={handleGenerateAutoTemplate}
+              />
+              <SekundoButton
+                size="md"
+                variant="secondary"
+                icon="studio"
+                label="Abrir Auto-Template no Estúdio"
+                onPress={() => router.push(`/studio?id=${encodeURIComponent(eventId || '')}&preset=auto` as any)}
+              />
+            </View>
+          </View>
         ) : selectedTemplate === 'custom' ? (
           <CustomPdfSection
             uploadedFileName={uploadedFileName}
@@ -750,6 +876,10 @@ export default function PDFFormsConsole() {
           <TerritoryS13Section
             s13ServiceYear={s13ServiceYear}
             onSetS13ServiceYear={setS13ServiceYear}
+            territoryPdfMode={territoryPdfMode}
+            onSetTerritoryPdfMode={setTerritoryPdfMode}
+            boardTemplate={boardTemplate}
+            onSetBoardTemplate={setBoardTemplate}
             territoryRecencySummary={territoryRecencySummary}
             loading={loading}
             onGenerateS13AndCards={handleGenerateS13AndCards}

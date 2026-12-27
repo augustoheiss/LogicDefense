@@ -1024,11 +1024,22 @@ export function extractBoardFromPdfBuffer(pdfBuffer) {
     if (buf[dataStart] === 0x0d && buf[dataStart + 1] === 0x0a) dataStart += 2;
     else if (buf[dataStart] === 0x0a || buf[dataStart] === 0x0d) dataStart += 1;
 
-    const endStreamRel = entry.raw.lastIndexOf('endstream');
-    if (endStreamRel < 0) return null;
-    let dataEnd = entry.start + endStreamRel;
-    if (dataEnd > dataStart && buf[dataEnd - 1] === 0x0a) dataEnd -= 1;
-    if (dataEnd > dataStart && buf[dataEnd - 1] === 0x0d) dataEnd -= 1;
+    // Honor explicit integer /Length when present (prevents premature endobj/endstream truncation)
+    const lenMatch = dictPart.match(/\/Length\s+(\d+)\b/);
+    let dataEnd;
+    if (lenMatch) {
+      const declaredLen = Number(lenMatch[1]);
+      if (declaredLen < 0 || declaredLen > MAX_EMBEDDED_BYTES * 2 || dataStart + declaredLen > buf.length) {
+        return null;
+      }
+      dataEnd = dataStart + declaredLen;
+    } else {
+      const endStreamRel = entry.raw.lastIndexOf('endstream');
+      if (endStreamRel < 0) return null;
+      dataEnd = entry.start + endStreamRel;
+      if (dataEnd > dataStart && buf[dataEnd - 1] === 0x0a) dataEnd -= 1;
+      if (dataEnd > dataStart && buf[dataEnd - 1] === 0x0d) dataEnd -= 1;
+    }
 
     const rawSlice = buf.subarray(dataStart, dataEnd);
     if (rawSlice.length > MAX_EMBEDDED_BYTES * 2) return null;
@@ -1036,7 +1047,7 @@ export function extractBoardFromPdfBuffer(pdfBuffer) {
     let decoded = rawSlice;
     if (isFlate) {
       try {
-        decoded = zlib.inflateSync(rawSlice);
+        decoded = zlib.inflateSync(rawSlice, { maxOutputLength: MAX_EMBEDDED_BYTES });
       } catch {
         return null;
       }

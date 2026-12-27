@@ -283,13 +283,9 @@ export function saveDBToIndexedDB(db: DB): Promise<void> {
             isPrivacyMode: !!db.isPrivacyMode,
           };
           window.localStorage.setItem(L1_SUMMARY_KEY, JSON.stringify(l1Summary));
-          // Keep legacy key mirrored only if payload is small (< 2MB); otherwise purge stale copy
-          const serialized = JSON.stringify(db);
-          if (serialized.length < 2_000_000) {
-            window.localStorage.setItem(LEGACY_STORAGE_KEY, serialized);
-          } else {
-            window.localStorage.removeItem(LEGACY_STORAGE_KEY);
-          }
+          // MED-07 Security Hardening: Once IndexedDB commits transactionally, never mirror
+          // cleartext financial rows/PII into localStorage; evict any stale legacy key.
+          window.localStorage.removeItem(LEGACY_STORAGE_KEY);
         } catch {
           // If localStorage is full, IndexedDB already succeeded transactionally!
         }

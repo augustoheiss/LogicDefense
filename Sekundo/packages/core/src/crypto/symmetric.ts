@@ -227,6 +227,13 @@ export async function decrypt(
   const iv = fromBase64(ivB64);
   const ciphertext = fromBase64(cipherB64);
 
+  if (iv.length !== IV_LENGTH) {
+    throw new Error(`Invalid AES-GCM IV length (expected ${IV_LENGTH} bytes).`);
+  }
+  if (salt.length < 16) {
+    throw new Error('Invalid PBKDF2 salt length.');
+  }
+
   const key = await deriveKey(passphrase, salt, iterations);
 
   try {

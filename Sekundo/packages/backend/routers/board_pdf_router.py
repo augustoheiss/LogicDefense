@@ -8,13 +8,14 @@ Endpoints (100% stateless, zero database, zero external network):
 - `POST /api/v1/boards/patch`     — Patch an existing Smart PDF or YAML (restyle/resize/edit slots) -> updated Smart PDF
 """
 
-from __future__ import annotations
-
 import base64
+import logging
 import re
+import threading
+import time
 from typing import Any, Dict, List, Literal, Optional, Union
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
 from services.board_pdf_service import (
@@ -28,7 +29,42 @@ from services.board_pdf_service import (
     render_board_to_smart_pdf,
 )
 
+logger = logging.getLogger("sekundo.board_pdf")
 router = APIRouter(prefix="/api/v1/boards", tags=["Smart Notice Board PDF Engine"])
+
+# CRIT-01: Per-IP rate limiting and concurrency semaphore to prevent PDF CPU/RAM exhaustion
+BOARD_RATE_WINDOW_SECONDS = 60
+BOARD_MAX_POSTS_PER_IP = 30
+BOARD_MAX_RATE_BUCKETS = 10_000
+_board_rate_buckets: Dict[str, List[float]] = {}
+_board_render_semaphore = threading.BoundedSemaphore(3)
+
+_SWATCH_HEADER_OVERRIDES: Dict[str, str] = {
+    "swiss_grid": "#09090B",
+    "blueprint_cad": "#0A2540",
+}
+
+
+def _check_board_rate_limit(request: Optional[Request]) -> None:
+    now = time.time()
+    ip = request.client.host if (request and request.client and request.client.host) else "unknown"
+    if ip not in _board_rate_buckets and len(_board_rate_buckets) >= BOARD_MAX_RATE_BUCKETS:
+        cutoff = now - BOARD_RATE_WINDOW_SECONDS
+        stale = [k for k, v in _board_rate_buckets.items() if not v or v[-1] <= cutoff]
+        for k in stale:
+            _board_rate_buckets.pop(k, None)
+        if len(_board_rate_buckets) >= BOARD_MAX_RATE_BUCKETS:
+            raise HTTPException(status_code=503, detail="Board PDF rate-limit capacity reached.")
+    cutoff = now - BOARD_RATE_WINDOW_SECONDS
+    ts = [t for t in _board_rate_buckets.get(ip, []) if t > cutoff]
+    if len(ts) >= BOARD_MAX_POSTS_PER_IP:
+        _board_rate_buckets[ip] = ts
+        raise HTTPException(
+            status_code=429,
+            detail="Rate limit exceeded for board PDF operations. Please retry in a minute.",
+        )
+    ts.append(now)
+    _board_rate_buckets[ip] = ts
 
 
 def _sanitize_filename(raw: Optional[str], default: str = "quadro_designacoes.pdf") -> str:
@@ -41,47 +77,47 @@ def _sanitize_filename(raw: Optional[str], default: str = "quadro_designacoes.pd
 
 
 class BoardCompileRequest(BaseModel):
-    yaml_content: Optional[str] = Field(default=None, alias="yaml", max_length=256_000)
-    title: Optional[str] = None
-    subtitle: Optional[str] = None
-    periodLabel: Optional[str] = None
-    footerNote: Optional[str] = None
-    template: Optional[str] = Field(default=None, description="editorial_slate | swiss_grid | imperial_gold | botanical_sage | blueprint_cad | high_contrast_mural")
-    pageFormat: Optional[str] = Field(default=None, description="a4 | a3 | a5 | letter | legal | tabloid | executive | custom")
-    widthMm: Optional[float] = None
-    heightMm: Optional[float] = None
+    yaml_content: Optional[str] = Field(default=None, validation_alias="yaml", max_length=256_000)
+    title: Optional[str] = Field(default=None, max_length=240)
+    subtitle: Optional[str] = Field(default=None, max_length=320)
+    periodLabel: Optional[str] = Field(default=None, max_length=160)
+    footerNote: Optional[str] = Field(default=None, max_length=320)
+    template: Optional[str] = Field(default=None, max_length=64, description="editorial_slate | swiss_grid | imperial_gold | botanical_sage | blueprint_cad | high_contrast_mural")
+    pageFormat: Optional[str] = Field(default=None, max_length=32, description="a4 | a3 | a5 | letter | legal | tabloid | executive | custom")
+    widthMm: Optional[float] = Field(default=None, ge=50, le=600)
+    heightMm: Optional[float] = Field(default=None, ge=50, le=900)
     orientation: Optional[Literal["portrait", "landscape"]] = None
     columns: Optional[Union[Literal["auto"], int]] = None
-    accentColor: Optional[str] = None
-    fontScale: Optional[float] = None
-    assignments: Optional[List[Dict[str, Any]]] = None
+    accentColor: Optional[str] = Field(default=None, max_length=16)
+    fontScale: Optional[float] = Field(default=None, ge=0.65, le=1.5)
+    assignments: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=150)
     editable: bool = Field(default=False, description="When true, emits native interactive AcroForm fields")
     embedSource: bool = Field(default=True, description="When true, embeds lossless sekundo-source.sdoc.yaml + sekundo-board.json")
-    returnFormat: Literal["pdf", "json_bundle"] = Field(default="pdf", alias="return_format")
-    includePngs: bool = Field(default=False, alias="include_pngs")
-    filename: Optional[str] = Field(default="quadro_designacoes.pdf")
+    returnFormat: Literal["pdf", "json_bundle"] = Field(default="pdf", validation_alias="return_format")
+    includePngs: bool = Field(default=False, validation_alias="include_pngs")
+    filename: Optional[str] = Field(default="quadro_designacoes.pdf", max_length=120)
 
     model_config = {"populate_by_name": True}
 
 
 class BoardInspectRequest(BaseModel):
-    pdfBase64: Optional[str] = Field(default=None, alias="pdf_base64", max_length=350_000)
-    yaml_content: Optional[str] = Field(default=None, alias="yaml", max_length=256_000)
-    includeVisualAudit: bool = Field(default=True, alias="include_visual_audit")
-    includePngs: bool = Field(default=False, alias="include_pngs")
+    pdfBase64: Optional[str] = Field(default=None, validation_alias="pdf_base64", max_length=350_000)
+    yaml_content: Optional[str] = Field(default=None, validation_alias="yaml", max_length=256_000)
+    includeVisualAudit: bool = Field(default=True, validation_alias="include_visual_audit")
+    includePngs: bool = Field(default=False, validation_alias="include_pngs")
 
     model_config = {"populate_by_name": True}
 
 
 class BoardPatchRequest(BaseModel):
-    pdfBase64: Optional[str] = Field(default=None, alias="pdf_base64", max_length=350_000)
-    yaml_content: Optional[str] = Field(default=None, alias="yaml", max_length=256_000)
+    pdfBase64: Optional[str] = Field(default=None, validation_alias="pdf_base64", max_length=350_000)
+    yaml_content: Optional[str] = Field(default=None, validation_alias="yaml", max_length=256_000)
     patch: Dict[str, Any] = Field(default_factory=dict)
     editable: bool = False
     embedSource: bool = True
-    returnFormat: Literal["pdf", "json_bundle"] = Field(default="json_bundle", alias="return_format")
-    includePngs: bool = Field(default=False, alias="include_pngs")
-    filename: Optional[str] = Field(default="quadro_editado.pdf")
+    returnFormat: Literal["pdf", "json_bundle"] = Field(default="json_bundle", validation_alias="return_format")
+    includePngs: bool = Field(default=False, validation_alias="include_pngs")
+    filename: Optional[str] = Field(default="quadro_editado.pdf", max_length=120)
 
     model_config = {"populate_by_name": True}
 
@@ -100,7 +136,7 @@ async def list_board_templates():
                 "idealFormats": t["idealFormats"],
                 "swatches": {
                     "bg": t["pageBg"],
-                    "header": t["headerBg"],
+                    "header": _SWATCH_HEADER_OVERRIDES.get(t["id"], t["headerBg"]),
                     "accent": t["accent"],
                     "group": t["groupBg"],
                     "text": t["titleColor"],
@@ -127,7 +163,10 @@ async def list_board_templates():
 
 
 @router.post("/pdf", summary="Compila YAML ou JSON de Quadro de Anúncios em Smart Hybrid PDF")
-async def compile_board_pdf(payload: BoardCompileRequest):
+async def compile_board_pdf(payload: BoardCompileRequest, request: Request):
+    _check_board_rate_limit(request)
+    if not _board_render_semaphore.acquire(blocking=False):
+        raise HTTPException(status_code=503, detail="Servidor ocupado renderizando PDFs. Tente novamente em instantes.")
     try:
         base_data: Dict[str, Any] = {}
         if payload.yaml_content:
@@ -183,20 +222,31 @@ async def compile_board_pdf(payload: BoardCompileRequest):
         )
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(ve))
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Falha ao gerar PDF do quadro: {exc}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Board PDF compile failure")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Falha interna ao gerar PDF do quadro.",
+        )
+    finally:
+        _board_render_semaphore.release()
 
 
 @router.post("/inspect", summary="Inspeciona um Smart PDF ou .sdoc.yaml existente sem recriar do zero")
-async def inspect_board(payload: BoardInspectRequest):
+async def inspect_board(payload: BoardInspectRequest, request: Request):
+    _check_board_rate_limit(request)
     if not payload.pdfBase64 and not payload.yaml_content:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Envie 'pdfBase64' (Smart PDF) ou 'yaml' (.sdoc.yaml).",
         )
+    if not _board_render_semaphore.acquire(blocking=False):
+        raise HTTPException(status_code=503, detail="Servidor ocupado inspecionando PDFs. Tente novamente em instantes.")
     try:
         if payload.pdfBase64:
-            pdf_bytes = base64.b64decode(payload.pdfBase64)
+            pdf_bytes = base64.b64decode(payload.pdfBase64, validate=True)
             inspected = inspect_smart_board_pdf(pdf_bytes)
             if payload.includeVisualAudit:
                 inspected["visualAudit"] = audit_board_pdf_visual_geometry(
@@ -205,20 +255,33 @@ async def inspect_board(payload: BoardInspectRequest):
             return inspected
 
         return {"found": True, **inspect_board_sdoc_yaml(payload.yaml_content or "")}
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Falha ao inspecionar quadro: {exc}")
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(ve))
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Board inspect failure")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Não foi possível inspecionar o PDF ou YAML enviado.",
+        )
+    finally:
+        _board_render_semaphore.release()
 
 
 @router.post("/patch", summary="Edita (patch) um Smart PDF ou YAML existente e recompila em 1 chamada")
-async def patch_board(payload: BoardPatchRequest):
+async def patch_board(payload: BoardPatchRequest, request: Request):
+    _check_board_rate_limit(request)
     if not payload.pdfBase64 and not payload.yaml_content:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Envie 'pdfBase64' (Smart PDF) ou 'yaml' (.sdoc.yaml) para aplicar patch.",
         )
+    if not _board_render_semaphore.acquire(blocking=False):
+        raise HTTPException(status_code=503, detail="Servidor ocupado compilando PDFs. Tente novamente em instantes.")
     try:
         if payload.pdfBase64:
-            pdf_bytes = base64.b64decode(payload.pdfBase64)
+            pdf_bytes = base64.b64decode(payload.pdfBase64, validate=True)
             current = inspect_smart_board_pdf(pdf_bytes)
             if not current.get("found"):
                 raise ValueError("PDF enviado não contém fonte embutida Sekundo Smart PDF nem AcroForm compatível.")
@@ -257,5 +320,13 @@ async def patch_board(payload: BoardPatchRequest):
         }
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(ve))
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Falha ao aplicar patch no quadro: {exc}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Board patch failure")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Falha interna ao aplicar patch no quadro.",
+        )
+    finally:
+        _board_render_semaphore.release()

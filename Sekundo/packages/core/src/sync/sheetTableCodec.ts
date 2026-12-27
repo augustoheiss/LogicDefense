@@ -14,6 +14,11 @@
  */
 
 import type { FlatSkeletonEntry } from '../skeleton/types';
+import type { EngineId } from '../engines/types';
+import {
+  classifySpreadsheetTab,
+  type TabEngineClassification,
+} from '../csv/engineDetection';
 import {
   normalizeWhatsAppPhone,
   type ParticipantProfile,
@@ -45,8 +50,29 @@ export const SHEET_TAB_NAMES = {
   TERRITORIES: 'Territorios',
   CYCLES: 'Ciclos_Territorios',
   PRIVILEGES: 'Matriz_Privilegios',
+  UNIT_FINANCE: 'Financeiro_Unidade',
   META: '_Sekundo_Meta',
 } as const;
+
+export interface DecodedFinanceLedgerRow {
+  id: string;
+  date: string;
+  description: string;
+  category: string;
+  entryType: string;
+  amount: number;
+  paymentMethod?: string;
+  status?: string;
+  notes?: string;
+}
+
+export interface DecodedExtraEngineTab {
+  tabTitle: string;
+  classification: TabEngineClassification;
+  entries: FlatSkeletonEntry[];
+  rawHeaders: string[];
+  rowCount: number;
+}
 
 export interface WorkspaceSheetTab {
   title: string;
@@ -74,6 +100,8 @@ export interface EncodeWorkspaceSpaceInput {
   scheduleRegistry?: FlatSkeletonEntry[];
   territoryRegistry?: FlatSkeletonEntry[];
   participants?: ParticipantProfile[];
+  financeRows?: DecodedFinanceLedgerRow[];
+  extraEngineTabs?: Array<{ title: string; rows: string[][] }>;
 }
 
 export interface DecodedWorkspaceSpreadsheet {
@@ -86,6 +114,10 @@ export interface DecodedWorkspaceSpreadsheet {
   scheduleRegistry: FlatSkeletonEntry[];
   territoryRegistry: FlatSkeletonEntry[];
   participants: ParticipantProfile[];
+  financeRows?: DecodedFinanceLedgerRow[];
+  detectedEngines?: EngineId[];
+  tabClassifications?: TabEngineClassification[];
+  extraEngineTabs?: DecodedExtraEngineTab[];
 }
 
 function fnv1aHex(str: string): string {
@@ -150,6 +182,18 @@ const CYCLES_HEADERS = [
   'Operador',
   'Data_Designacao',
   'Data_Conclusao',
+];
+
+const UNIT_FINANCE_HEADERS = [
+  'ID',
+  'Data',
+  'Descricao',
+  'Categoria',
+  'Tipo_Lancamento',
+  'Valor_BRL',
+  'Metodo_Pagamento',
+  'Status',
+  'Observacoes',
 ];
 
 /**
@@ -292,6 +336,37 @@ export function encodeWorkspaceSpaceToSheets(
     tabs.push({ title: SHEET_TAB_NAMES.PRIVILEGES, rows });
   }
 
+  // 5. Unit Finance tab (`Financeiro_Unidade` — ONLY allowed in `unit_finance`, never `personal_finance`)
+  if (modules.includes('unit_finance')) {
+    const rows: string[][] = [UNIT_FINANCE_HEADERS];
+    for (const fRow of input.financeRows || []) {
+      rows.push([
+        strCell(fRow.id),
+        strCell(fRow.date),
+        strCell(fRow.description),
+        strCell(fRow.category),
+        strCell(fRow.entryType || 'expense'),
+        Number.isFinite(Number(fRow.amount)) ? String(fRow.amount) : '0',
+        strCell(fRow.paymentMethod || ''),
+        strCell(fRow.status || 'paid'),
+        strCell(fRow.notes || ''),
+      ]);
+    }
+    tabs.push({ title: SHEET_TAB_NAMES.UNIT_FINANCE, rows });
+  }
+
+  // 6. Optional extra engine tabs (generic multi-engine passthrough)
+  if (Array.isArray(input.extraEngineTabs)) {
+    const existingTitles = new Set(tabs.map((t) => t.title.toLowerCase()));
+    for (const extra of input.extraEngineTabs) {
+      const cleanTitle = strCell(extra.title);
+      if (!cleanTitle || cleanTitle === SHEET_TAB_NAMES.META) continue;
+      if (existingTitles.has(cleanTitle.toLowerCase())) continue;
+      existingTitles.add(cleanTitle.toLowerCase());
+      tabs.push({ title: cleanTitle, rows: extra.rows || [] });
+    }
+  }
+
   const contentHash = fnv1aHex(JSON.stringify(tabs));
   const updatedAtIso = input.updatedAtIso || new Date().toISOString();
   const metaRows: string[][] = [
@@ -345,14 +420,152 @@ function cellByAliases(row: string[], map: Map<string, number>, aliases: string[
   return '';
 }
 
+function normalizeTabTitleKey(title: string): string {
+  return String(title || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s\-]+/g, '_');
+}
+
+function findMatchingTabGrid(
+  tabsByName: Record<string, string[][]>,
+  exactNames: string[],
+  normalizedAliases: string[],
+  consumedTabNames: Set<string>
+): { tabTitle: string; grid: string[][] } | null {
+  for (const name of exactNames) {
+    if (tabsByName[name] && !consumedTabNames.has(name)) {
+      consumedTabNames.add(name);
+      return { tabTitle: name, grid: tabsByName[name] };
+    }
+  }
+  const aliasSet = new Set(normalizedAliases.map(normalizeTabTitleKey));
+  for (const [title, grid] of Object.entries(tabsByName)) {
+    if (consumedTabNames.has(title)) continue;
+    if (aliasSet.has(normalizeTabTitleKey(title))) {
+      consumedTabNames.add(title);
+      return { tabTitle: title, grid };
+    }
+  }
+  return null;
+}
+
+function decodeGenericGridToEntries(
+  tabTitle: string,
+  grid: string[][],
+  engineId: EngineId,
+  tabIndex: number
+): FlatSkeletonEntry[] {
+  if (!Array.isArray(grid) || grid.length < 2) return [];
+  const rawHeaders = grid[0].map((h, i) => strCell(h) || `col_${i + 1}`);
+  const hMap = buildHeaderIndexMap(rawHeaders);
+  const safeSlug = normalizeTabTitleKey(tabTitle).replace(/[^a-z0-9_]/g, '').slice(0, 16) || `tab${tabIndex + 1}`;
+  const prefix = `E${String(tabIndex + 1).padStart(2, '0')}`;
+  const out: FlatSkeletonEntry[] = [
+    {
+      key: prefix,
+      type: 'header',
+      label: tabTitle,
+      value: '',
+      email: '',
+      meta: {
+        engine_id: engineId,
+        _enginePartition: engineId,
+        sourceTabTitle: tabTitle,
+        sourceTabSlug: safeSlug,
+      },
+    },
+  ];
+  const forbiddenKeys = new Set(['__proto__', 'constructor', 'prototype']);
+
+  for (let r = 1; r < grid.length; r++) {
+    const row = grid[r];
+    if (!row || row.every((c) => !String(c || '').trim())) continue;
+    const explicitKey = cellByAliases(row, hMap, ['chave', 'key', '_key', 'id']);
+    const key = explicitKey || `${prefix}-${String(r).padStart(2, '0')}`;
+    const rawType = cellByAliases(row, hMap, ['tipo', 'type', '_type']).toLowerCase();
+    const type: FlatSkeletonEntry['type'] =
+      rawType === 'header' || rawType === 'territory' || rawType === 'slot'
+        ? (rawType as FlatSkeletonEntry['type'])
+        : 'slot';
+    const label =
+      cellByAliases(row, hMap, [
+        'label',
+        'titulo',
+        'nome',
+        'name',
+        'descricao',
+        'description',
+        'elemento',
+        'partida',
+        'tema',
+        'tarefa',
+        'endereco',
+        'funcao_ics',
+      ]) ||
+      strCell(row[0]) ||
+      `${tabTitle} #${r}`;
+    const value =
+      cellByAliases(row, hMap, [
+        'value',
+        'valor',
+        'valor_brl',
+        'responsavel',
+        'titular',
+        'oficial',
+        'pesquisador',
+        'jogador_a',
+        'status',
+      ]) || strCell(row[1] ?? '');
+
+    const meta: Record<string, any> = {
+      engine_id: engineId,
+      _enginePartition: engineId,
+      sourceTabTitle: tabTitle,
+    };
+    rawHeaders.forEach((headerName, idx) => {
+      const val = strCell(row[idx]);
+      if (!val) return;
+      const cleanKey = normalizeTabTitleKey(headerName);
+      if (!cleanKey || forbiddenKeys.has(cleanKey)) return;
+      meta[cleanKey] = val;
+    });
+
+    out.push({
+      key,
+      type,
+      label,
+      value,
+      email: cellByAliases(row, hMap, ['email', 'e_mail']),
+      meta,
+    });
+  }
+  return out;
+}
+
+export interface DecodeSheetsOptions {
+  /** Optional manual engine override chosen by the user for custom/unknown schemas */
+  forcedEngineId?: EngineId;
+}
+
 /**
  * Decodes 2D Google Sheets tabs back into typed Sekundo state, gracefully tolerating
- * manual human edits made directly inside Google Sheets / Excel.
+ * manual human edits, PT-BR accented tab names, and arbitrary auto-detected engine tabs.
  */
 export function decodeSheetsToWorkspaceState(
-  tabsByName: Record<string, string[][]>
+  tabsByName: Record<string, string[][]>,
+  options?: DecodeSheetsOptions
 ): DecodedWorkspaceSpreadsheet {
-  const metaGrid = tabsByName[SHEET_TAB_NAMES.META] || [];
+  const consumedTabs = new Set<string>();
+  const metaMatch = findMatchingTabGrid(
+    tabsByName,
+    [SHEET_TAB_NAMES.META],
+    ['_sekundo_meta', 'sekundo_meta'],
+    consumedTabs
+  );
+  const metaGrid = metaMatch?.grid || [];
   const metaMap = new Map<string, string>();
   for (let i = 1; i < metaGrid.length; i++) {
     const k = strCell(metaGrid[i]?.[0]);
@@ -362,17 +575,30 @@ export function decodeSheetsToWorkspaceState(
 
   const schemaVersion = metaMap.get('schemaVersion') || SEKUNDO_SHEETS_SCHEMA_VERSION;
   const rawSpace = metaMap.get('spaceId') as SekundoSpaceId | undefined;
-  const spaceId: SekundoSpaceId =
+  let spaceId: SekundoSpaceId =
     rawSpace && SEKUNDO_WORKSPACE_SPACES[rawSpace] ? rawSpace : 'unit_operations';
   const modules = (metaMap.get('modules') || '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean) as SekundoSpaceModule[];
 
-  // 1. Decode `Programacao`
+  const tabClassifications: TabEngineClassification[] = [];
+  const detectedEnginesSet = new Set<EngineId>();
+
+  // 1. Decode `Programacao` (accent-insensitive)
   const scheduleRegistry: FlatSkeletonEntry[] = [];
-  const schedGrid = tabsByName[SHEET_TAB_NAMES.SCHEDULES] || [];
+  const schedMatch = findMatchingTabGrid(
+    tabsByName,
+    [SHEET_TAB_NAMES.SCHEDULES],
+    ['programacao', 'escalas', 'escala', 'reuniao', 'designacoes', 'agenda'],
+    consumedTabs
+  );
+  const schedGrid = schedMatch?.grid || [];
+  if (schedMatch) {
+    tabClassifications.push(classifySpreadsheetTab(schedMatch.tabTitle, schedGrid));
+  }
   if (schedGrid.length >= 2) {
+    detectedEnginesSet.add('roster_assignments');
     const hMap = buildHeaderIndexMap(schedGrid[0]);
     for (let r = 1; r < schedGrid.length; r++) {
       const row = schedGrid[r];
@@ -414,10 +640,20 @@ export function decodeSheetsToWorkspaceState(
     }
   }
 
-  // 2. Decode `Ciclos_Territorios` into map by territoryNumber
+  // 2. Decode `Ciclos_Territorios` into map by territoryNumber (accent-insensitive)
   const cyclesByTerritory = new Map<string, any[]>();
-  const cycGrid = tabsByName[SHEET_TAB_NAMES.CYCLES] || [];
+  const cycMatch = findMatchingTabGrid(
+    tabsByName,
+    [SHEET_TAB_NAMES.CYCLES],
+    ['ciclos_territorios', 'ciclos', 'historico_territorios'],
+    consumedTabs
+  );
+  const cycGrid = cycMatch?.grid || [];
+  if (cycMatch) {
+    tabClassifications.push(classifySpreadsheetTab(cycMatch.tabTitle, cycGrid));
+  }
   if (cycGrid.length >= 2) {
+    detectedEnginesSet.add('territory_logistics');
     const hMap = buildHeaderIndexMap(cycGrid[0]);
     for (let r = 1; r < cycGrid.length; r++) {
       const row = cycGrid[r];
@@ -439,10 +675,20 @@ export function decodeSheetsToWorkspaceState(
     }
   }
 
-  // 3. Decode `Territorios`
+  // 3. Decode `Territorios` (accent-insensitive)
   const territoryRegistry: FlatSkeletonEntry[] = [];
-  const terrGrid = tabsByName[SHEET_TAB_NAMES.TERRITORIES] || [];
+  const terrMatch = findMatchingTabGrid(
+    tabsByName,
+    [SHEET_TAB_NAMES.TERRITORIES],
+    ['territorios', 'territorio', 'quadras', 'mapa_campo'],
+    consumedTabs
+  );
+  const terrGrid = terrMatch?.grid || [];
+  if (terrMatch) {
+    tabClassifications.push(classifySpreadsheetTab(terrMatch.tabTitle, terrGrid));
+  }
   if (terrGrid.length >= 2) {
+    detectedEnginesSet.add('territory_logistics');
     const hMap = buildHeaderIndexMap(terrGrid[0]);
     for (let r = 1; r < terrGrid.length; r++) {
       const row = terrGrid[r];
@@ -487,7 +733,16 @@ export function decodeSheetsToWorkspaceState(
       territoryRegistry.push({
         key,
         type,
-        label: type === 'header' ? (locality.startsWith(tNum) ? locality : `${tNum} — ${locality}`) : line || locality,
+        label:
+          type === 'header'
+            ? tNum
+              ? locality.startsWith(tNum)
+                ? locality
+                : locality
+                  ? `${tNum} — ${locality}`
+                  : tNum
+              : locality
+            : line || locality,
         value: worked === 1 ? 'Trabalhado' : '',
         email: '',
         meta,
@@ -495,10 +750,20 @@ export function decodeSheetsToWorkspaceState(
     }
   }
 
-  // 4. Decode `Matriz_Privilegios`
+  // 4. Decode `Matriz_Privilegios` (accent-insensitive)
   const participants: ParticipantProfile[] = [];
-  const privGrid = tabsByName[SHEET_TAB_NAMES.PRIVILEGES] || [];
+  const privMatch = findMatchingTabGrid(
+    tabsByName,
+    [SHEET_TAB_NAMES.PRIVILEGES],
+    ['matriz_privilegios', 'privilegios', 'participantes', 'voluntarios'],
+    consumedTabs
+  );
+  const privGrid = privMatch?.grid || [];
+  if (privMatch) {
+    tabClassifications.push(classifySpreadsheetTab(privMatch.tabTitle, privGrid));
+  }
   if (privGrid.length >= 2) {
+    detectedEnginesSet.add('roster_assignments');
     const rawHeaders = privGrid[0].map((h) => String(h || '').trim());
     const hMap = buildHeaderIndexMap(rawHeaders);
     const capColEntries = rawHeaders
@@ -543,6 +808,188 @@ export function decodeSheetsToWorkspaceState(
     }
   }
 
+  // 5. Decode `Financeiro_Unidade` (Unit Finance / Tesouraria — accent-insensitive)
+  const financeRows: DecodedFinanceLedgerRow[] = [];
+  const finMatch = findMatchingTabGrid(
+    tabsByName,
+    [SHEET_TAB_NAMES.UNIT_FINANCE],
+    ['financeiro_unidade', 'financeiro', 'tesouraria', 'caixa', 'lancamentos', 'moeda'],
+    consumedTabs
+  );
+  const finGrid = finMatch?.grid || [];
+  if (finMatch) {
+    tabClassifications.push(classifySpreadsheetTab(finMatch.tabTitle, finGrid));
+  }
+  if (finGrid.length >= 2) {
+    detectedEnginesSet.add('financial_ledger');
+    if (!rawSpace && scheduleRegistry.length === 0 && territoryRegistry.length === 0 && participants.length === 0) {
+      spaceId = 'unit_finance';
+    }
+    const hMap = buildHeaderIndexMap(finGrid[0]);
+    for (let r = 1; r < finGrid.length; r++) {
+      const row = finGrid[r];
+      if (!row || row.every((c) => !String(c || '').trim())) continue;
+      const id = cellByAliases(row, hMap, ['id', 'chave', 'key']) || `fin-${String(r).padStart(3, '0')}`;
+      const date = cellByAliases(row, hMap, ['data', 'date']) || new Date().toISOString().slice(0, 10);
+      const description = cellByAliases(row, hMap, ['descricao', 'description', 'historico', 'item', 'label']);
+      const category = cellByAliases(row, hMap, ['categoria', 'category', 'conta']) || 'Geral';
+      const entryType = cellByAliases(row, hMap, ['tipo_lancamento', 'entry_type', 'entrytype', 'tipo']) || 'expense';
+      const rawAmount = cellByAliases(row, hMap, ['valor_brl', 'valor', 'amount', 'amountbrl', 'montante'])
+        .replace(/R\$/gi, '')
+        .replace(/\s+/g, '');
+      const normalizedAmount = rawAmount.includes(',') && rawAmount.includes('.')
+        ? rawAmount.replace(/\./g, '').replace(',', '.')
+        : rawAmount.replace(',', '.');
+      const amount = Number.isFinite(Number(normalizedAmount)) ? Number(normalizedAmount) : 0;
+      const paymentMethod = cellByAliases(row, hMap, ['metodo_pagamento', 'pagamento', 'paymentmethod']);
+      const status = cellByAliases(row, hMap, ['status', 'situacao']) || 'paid';
+      const notes = cellByAliases(row, hMap, ['observacoes', 'notas', 'notes']);
+      if (!description && amount === 0) continue;
+      financeRows.push({
+        id,
+        date,
+        description: description || category,
+        category,
+        entryType,
+        amount,
+        ...(paymentMethod ? { paymentMethod } : {}),
+        status,
+        ...(notes ? { notes } : {}),
+      });
+    }
+  }
+
+  // 6. Universal Auto-Detection for ANY additional/custom tabs (new spreadsheets, Sheet1/Página1, ICS, Torneio, Run-of-Show, Estudo, Canvassing, WBS, etc.)
+  const extraEngineTabs: DecodedExtraEngineTab[] = [];
+  let extraIdx = 0;
+  for (const [tabTitle, grid] of Object.entries(tabsByName)) {
+    if (consumedTabs.has(tabTitle)) continue;
+    if (!Array.isArray(grid) || grid.length === 0) continue;
+    const nonEmpty = grid.filter((r) => Array.isArray(r) && r.some((c) => strCell(c) !== ''));
+    if (nonEmpty.length === 0) continue;
+
+    const rawClassification = classifySpreadsheetTab(tabTitle, nonEmpty);
+    const effectiveEngine: EngineId = options?.forcedEngineId || rawClassification.primaryEngine;
+    const classification: TabEngineClassification = options?.forcedEngineId
+      ? {
+          ...rawClassification,
+          primaryEngine: options.forcedEngineId,
+          confidence: Math.max(rawClassification.confidence, 85),
+          reasons: [
+            `Engine definida manualmente pelo usuário (${options.forcedEngineId})`,
+            ...rawClassification.reasons,
+          ],
+        }
+      : rawClassification;
+    tabClassifications.push(classification);
+    detectedEnginesSet.add(effectiveEngine);
+
+    // If a generic-named sheet (like "Página1" / "Sheet1") clearly matches Schedules, Territories, or Finance by headers (or manual override), route its rows into the canonical domain too!
+    if (effectiveEngine === 'roster_assignments' && scheduleRegistry.length === 0 && nonEmpty.length >= 2) {
+      const hMap = buildHeaderIndexMap(nonEmpty[0]);
+      for (let r = 1; r < nonEmpty.length; r++) {
+        const row = nonEmpty[r];
+        const key = cellByAliases(row, hMap, ['chave', 'key', '_key']) || String(r).padStart(2, '0');
+        const label = cellByAliases(row, hMap, ['titulo_parte', 'parte', 'label', 'titulo', 'nome']) || strCell(row[0]);
+        const assignedTo = cellByAliases(row, hMap, ['titular', 'designado', 'responsavel', 'orador', 'assignedto']) || strCell(row[1]);
+        const sessionDate = cellByAliases(row, hMap, ['sessao_data', 'data', 'sessiondate']);
+        const room = cellByAliases(row, hMap, ['sala', 'room', 'ambiente']);
+        const assistantTo = cellByAliases(row, hMap, ['ajudante', 'assistente', 'assistantto']);
+        if (!label && !assignedTo) continue;
+        scheduleRegistry.push({
+          key,
+          type: 'slot',
+          label: label || `Designação ${r}`,
+          value: assignedTo,
+          email: '',
+          meta: {
+            engine_id: 'roster_assignments',
+            _enginePartition: 'roster_assignments',
+            ...(sessionDate ? { sessionDate } : {}),
+            ...(assignedTo ? { assignedTo } : {}),
+            ...(assistantTo ? { assistantTo } : {}),
+            ...(room ? { room } : {}),
+          },
+        });
+      }
+      continue;
+    }
+
+    if (effectiveEngine === 'territory_logistics' && territoryRegistry.length === 0 && nonEmpty.length >= 2) {
+      const hMap = buildHeaderIndexMap(nonEmpty[0]);
+      for (let r = 1; r < nonEmpty.length; r++) {
+        const row = nonEmpty[r];
+        const key = cellByAliases(row, hMap, ['chave', 'key', '_key']) || `01-${String(r).padStart(2, '0')}`;
+        const tNum = cellByAliases(row, hMap, ['territorio', 'territory', 'codigo']);
+        const locality = cellByAliases(row, hMap, ['localidade', 'locality', 'bairro']);
+        const line = cellByAliases(row, hMap, ['logradouro', 'endereco', 'address', 'rua', 'line']) || strCell(row[0]);
+        const latStr = cellByAliases(row, hMap, ['latitude', 'lat']);
+        const lngStr = cellByAliases(row, hMap, ['longitude', 'lng']);
+        const worked = parseBoolCell(cellByAliases(row, hMap, ['trabalhado', 'worked', 'status'])) ? 1 : 0;
+        if (!line && !locality && !tNum) continue;
+        territoryRegistry.push({
+          key,
+          type: 'territory',
+          label: line || locality || tNum,
+          value: worked === 1 ? 'Trabalhado' : '',
+          email: '',
+          meta: {
+            engine_id: 'territory_logistics',
+            _enginePartition: 'territory_logistics',
+            worked,
+            ...(tNum ? { territory_number: tNum, territoryNumber: tNum } : {}),
+            ...(locality ? { locality } : {}),
+            ...(line ? { line } : {}),
+            ...(latStr && Number.isFinite(Number(latStr.replace(',', '.'))) ? { lat: Number(latStr.replace(',', '.')) } : {}),
+            ...(lngStr && Number.isFinite(Number(lngStr.replace(',', '.'))) ? { lng: Number(lngStr.replace(',', '.')) } : {}),
+          },
+        });
+      }
+      continue;
+    }
+
+    if (effectiveEngine === 'financial_ledger' && financeRows.length === 0 && nonEmpty.length >= 2) {
+      const hMap = buildHeaderIndexMap(nonEmpty[0]);
+      for (let r = 1; r < nonEmpty.length; r++) {
+        const row = nonEmpty[r];
+        const desc = cellByAliases(row, hMap, ['descricao', 'description', 'item', 'historico']) || strCell(row[0]);
+        const cat = cellByAliases(row, hMap, ['categoria', 'category']) || 'Geral';
+        const dt = cellByAliases(row, hMap, ['data', 'date']) || new Date().toISOString().slice(0, 10);
+        const et = cellByAliases(row, hMap, ['tipo_lancamento', 'entry_type', 'entrytype', 'tipo']) || 'expense';
+        const rawAmt = cellByAliases(row, hMap, ['valor_brl', 'valor', 'amount', 'amountbrl'])
+          .replace(/R\$/gi, '')
+          .replace(/\s+/g, '');
+        const normAmt = rawAmt.includes(',') && rawAmt.includes('.')
+          ? rawAmt.replace(/\./g, '').replace(',', '.')
+          : rawAmt.replace(',', '.');
+        const amt = Number.isFinite(Number(normAmt)) ? Number(normAmt) : 0;
+        if (!desc && amt === 0) continue;
+        financeRows.push({
+          id: `fin-${String(r).padStart(3, '0')}`,
+          date: dt,
+          description: desc || cat,
+          category: cat,
+          entryType: et,
+          amount: amt,
+          status: 'paid',
+        });
+      }
+      if (!rawSpace && scheduleRegistry.length === 0 && territoryRegistry.length === 0) {
+        spaceId = 'unit_finance';
+      }
+      continue;
+    }
+
+    const entries = decodeGenericGridToEntries(tabTitle, nonEmpty, effectiveEngine, extraIdx++);
+    extraEngineTabs.push({
+      tabTitle,
+      classification,
+      entries,
+      rawHeaders: nonEmpty[0].map((h) => strCell(h)),
+      rowCount: Math.max(0, nonEmpty.length - 1),
+    });
+  }
+
   return {
     schemaVersion,
     spaceId,
@@ -553,5 +1000,9 @@ export function decodeSheetsToWorkspaceState(
     scheduleRegistry,
     territoryRegistry: compactTerritoryRegistryForStorage(territoryRegistry),
     participants,
+    ...(financeRows.length > 0 ? { financeRows } : {}),
+    detectedEngines: Array.from(detectedEnginesSet),
+    tabClassifications,
+    ...(extraEngineTabs.length > 0 ? { extraEngineTabs } : {}),
   };
 }

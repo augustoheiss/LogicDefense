@@ -29,7 +29,7 @@ export async function rasterizeUnderlayPage(
     const pdfjsLib = await loadPdfJsLocalFirst();
     if (!pdfjsLib) return null;
 
-    const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice(0) });
+    const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice(0), isEvalSupported: false });
     const pdfProxy = await loadingTask.promise;
     const targetPage = Math.min(safePage, pdfProxy.numPages || 1);
     const page = await pdfProxy.getPage(targetPage);

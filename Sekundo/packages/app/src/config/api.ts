@@ -102,6 +102,14 @@ export const API = {
   share: {
     blob: (id: string) => `${SEKUNDO_API_URL}/signal/share/blob/${encodeURIComponent(id)}`,
   },
+
+  // Stateless Smart Notice Board PDF Engine & PyMuPDF Visual Audit API (v2)
+  boards: {
+    templates: `${SEKUNDO_API_URL}/api/v1/boards/templates`,
+    pdf: `${SEKUNDO_API_URL}/api/v1/boards/pdf`,
+    inspect: `${SEKUNDO_API_URL}/api/v1/boards/inspect`,
+    patch: `${SEKUNDO_API_URL}/api/v1/boards/patch`,
+  },
 } as const;
 
 // ---------------------------------------------------------------------------

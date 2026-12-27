@@ -66,10 +66,15 @@ export {
 export type { EngineCSVTemplate } from './csv/engineTemplates';
 
 // Engine Auto-Detection
-export { detectEnginesFromCSV } from './csv/engineDetection';
+export {
+  detectEnginesFromCSV,
+  detectEnginesFromGrid,
+  classifySpreadsheetTab,
+} from './csv/engineDetection';
 export type {
   DetectedEngineMatch,
   EngineDetectionReport,
+  TabEngineClassification,
 } from './csv/engineDetection';
 
 // Granular CSV Export (By Parts / Slices)
@@ -126,7 +131,10 @@ export {
   chunkCyclesBy4,
   formatDeduplicatedQuadraTitle,
 } from './pdf/s13Generator';
-export type { TerritoryPDFResult } from './pdf/s13Generator';
+export type {
+  TerritoryPDFResult,
+  TerritoryPdfRenderMode,
+} from './pdf/s13Generator';
 
 export * as templateMatcher from './pdf/templateMatcher';
 export {
@@ -209,6 +217,7 @@ export {
   verifyParticipantAdmission,
   verifyParticipantAdmissionAsync,
   revalidateSavedSessionPrincipal,
+  revalidateSavedSessionPrincipalAsync,
   lockSessionWithPin,
   unlockSessionWithPin,
   unlockSessionWithPinAsync,
@@ -258,6 +267,7 @@ export {
   isPacketAuthorAuthorizedAdmin,
   signCollabPacket,
   applyIncomingCollabPacket,
+  applyIncomingCollabPacketAsync,
 } from './sync/collabRoomProtocol';
 export type {
   CollabPacketKind,
@@ -716,6 +726,7 @@ export type {
   HojeWidgetId,
   SekundoAppManifest,
   HojeCockpitSummary,
+  ComputeHojeCockpitOptions,
 } from './composer/appManifest';
 
 // Dynamic Map Symbology Engine
@@ -971,6 +982,13 @@ export {
   SHAREABLE_WORKSPACE_SPACES,
   assertSpaceShareAllowed,
   assertPrivateDrivePermissionOnly,
+  SEKUNDO_FOLDER_ROOT_NAME,
+  SEKUNDO_FOLDER_COMPARTMENTS,
+  SEKUNDO_SUBFOLDER_COMPARTMENTS,
+  resolveCompartmentIdFromFolderMeta,
+  assertFolderCompartmentShareAllowed,
+  auditFolderPermissionsForInheritanceLeak,
+  assertConfinedDriveQuery,
 } from './sync/workspaceSpaces';
 export type {
   SekundoSpaceId,
@@ -978,7 +996,31 @@ export type {
   PrivateDriveRole,
   PrivateDrivePermissionRequest,
   SekundoSpaceDefinition,
+  SekundoFolderCompartmentId,
+  SekundoFolderIsolationPolicy,
+  SekundoFolderCompartmentDef,
+  FolderPermissionAuditEntry,
+  FolderInheritanceAuditResult,
 } from './sync/workspaceSpaces';
+
+export {
+  DRIVE_DIAG_MAX_VISIBLE_TABS,
+  DRIVE_DIAG_MAX_ROWS_PER_TAB,
+  DRIVE_DIAG_MAX_ESTIMATED_BYTES,
+  SUPPORTED_DRIVE_MIME_TYPES,
+  computeDriveHostDigest,
+  detectShiftedHeaderRow,
+  autoShiftSpreadsheetTabsHeaders,
+  diagnoseDriveFolderFile,
+} from './sync/driveFolderDiagnostics';
+export type {
+  DriveDiagnosticCode,
+  DriveDiagnosticSeverity,
+  DriveDiagnosticIssue,
+  ShiftedHeaderDetection,
+  DiagnoseDriveFolderFileInput,
+  DriveSpreadsheetDiagnosis,
+} from './sync/driveFolderDiagnostics';
 
 export {
   SEKUNDO_SHEETS_SCHEMA_VERSION,
@@ -990,7 +1032,10 @@ export type {
   WorkspaceSheetTab,
   EncodedWorkspaceSpreadsheet,
   EncodeWorkspaceSpaceInput,
+  DecodeSheetsOptions,
   DecodedWorkspaceSpreadsheet,
+  DecodedFinanceLedgerRow,
+  DecodedExtraEngineTab,
 } from './sync/sheetTableCodec';
 
 export {

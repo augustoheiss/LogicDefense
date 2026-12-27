@@ -216,7 +216,7 @@ export default function TokenViewer() {
       setPrivilegeRoster(normalizedRoster);
       setPrincipal((prevPrincipal) => {
         if (!prevPrincipal) return null;
-        const check = revalidateSavedSessionPrincipal(prevPrincipal, normalizedRoster);
+        const check = revalidateSavedSessionPrincipal(prevPrincipal, normalizedRoster, undefined, eventScopeId);
         return check.allowed && check.principal ? check.principal : null;
       });
     },

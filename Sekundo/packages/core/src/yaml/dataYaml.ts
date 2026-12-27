@@ -149,11 +149,22 @@ function coerceEntryFromObject(raw: Record<string, any>, fallbackKey?: string): 
   }
 
   let meta: Record<string, unknown> = {};
+  const copySafeMeta = (src: Record<string, unknown>): Record<string, unknown> => {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(src)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      clean[k] = v;
+    }
+    return clean;
+  };
   if (raw.meta && typeof raw.meta === 'object' && !Array.isArray(raw.meta)) {
-    meta = { ...raw.meta };
+    meta = copySafeMeta(raw.meta);
   } else if (typeof raw._meta_json === 'string' && raw._meta_json.trim() !== '') {
     try {
-      meta = JSON.parse(raw._meta_json);
+      const parsed = JSON.parse(raw._meta_json);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        meta = copySafeMeta(parsed as Record<string, unknown>);
+      }
     } catch {
       meta = {};
     }

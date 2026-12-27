@@ -54,15 +54,143 @@ export function detectEnginesFromCSV(csvText: string): EngineDetectionReport {
     };
   }
 
-  // Parse header tokens
+  // Parse header tokens (RFC-4180 aware split for quoted cells)
   const headerLine = lines[0];
   const delim = headerLine.includes(';') && !headerLine.includes(',') ? ';' : ',';
-  const headers = headerLine
-    .split(delim)
-    .map((h) => stripAccents(h.replace(/^["']|["']$/g, '').trim()));
+  const headers = splitCsvHeaderLine(headerLine, delim).map((h) => stripAccents(h));
 
+  return detectEnginesFromParsed(headers, lines.slice(1).join(' '));
+}
+
+function splitCsvHeaderLine(line: string, delim: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === delim && !inQuotes) {
+      out.push(cur.replace(/^["']|["']$/g, '').trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.replace(/^["']|["']$/g, '').trim());
+  return out;
+}
+
+export interface TabEngineClassification {
+  tabTitle: string;
+  primaryEngine: EngineId;
+  suggestedEngines: EngineId[];
+  confidence: number;
+  source: 'tab_title' | 'headers_and_body' | 'fallback';
+  reasons: string[];
+}
+
+/**
+ * Classifies a 2D spreadsheet grid (`string[][]`, e.g. from Google Sheets or Excel)
+ * into matching Sekundo Universal Engines without requiring CSV serialization.
+ */
+export function detectEnginesFromGrid(grid: string[][]): EngineDetectionReport {
+  if (!Array.isArray(grid) || grid.length === 0) {
+    return {
+      primaryEngine: 'generic_wbs',
+      suggestedEngines: ['generic_wbs'],
+      isMultiEngineCandidate: false,
+      matches: [],
+      summary: 'Planilha vazia. Padrão: Estrutura Livre (WBS Universal).',
+    };
+  }
+  const nonEmptyRows = grid.filter((r) => Array.isArray(r) && r.some((c) => String(c || '').trim() !== ''));
+  if (nonEmptyRows.length === 0) {
+    return {
+      primaryEngine: 'generic_wbs',
+      suggestedEngines: ['generic_wbs'],
+      isMultiEngineCandidate: false,
+      matches: [],
+      summary: 'Nenhuma linha preenchida. Padrão: Estrutura Livre.',
+    };
+  }
+  const headers = nonEmptyRows[0].map((h) => stripAccents(String(h || '')));
+  const bodySample = nonEmptyRows
+    .slice(1, 31)
+    .map((r) => r.map((c) => String(c || '')).join(' '))
+    .join('\n');
+  return detectEnginesFromParsed(headers, bodySample);
+}
+
+/**
+ * Auto-classifies a Google Sheets / Excel tab by combining normalized tab title
+ * aliases (accent-insensitive) with column/row heuristic detection.
+ */
+export function classifySpreadsheetTab(
+  tabTitle: string,
+  grid: string[][]
+): TabEngineClassification {
+  const normTitle = stripAccents(tabTitle || '').replace(/[\s\-]+/g, '_');
+  const titleAliases: Array<{ pattern: RegExp; engineId: EngineId; reason: string }> = [
+    { pattern: /^(programacao|escalas?|reuniao|designacoes|agenda|matriz_privilegios|privilegios)/, engineId: 'roster_assignments', reason: `Nome da aba "${tabTitle}" corresponde a Escalas/Privilégios` },
+    { pattern: /^(territorios?|ciclos_territorios?|quadras?|mapa_campo|setores)/, engineId: 'territory_logistics', reason: `Nome da aba "${tabTitle}" corresponde a Territórios/Logística` },
+    { pattern: /^(financeiro|financas|tesouraria|caixa|moeda|unit_finance|contabilidade|lancamentos)/, engineId: 'financial_ledger', reason: `Nome da aba "${tabTitle}" corresponde ao Assistente Moeda / Financeiro` },
+    { pattern: /^(torneio|chaves?|partidas|emparceiramento|tournament|bracket)/, engineId: 'tournament_pairings', reason: `Nome da aba "${tabTitle}" corresponde a Torneios` },
+    { pattern: /^(ics|incident|comando_incidentes|emergencia|defesa_civil)/, engineId: 'incident_command', reason: `Nome da aba "${tabTitle}" corresponde a Comando de Incidentes (ICS)` },
+    { pattern: /^(run_of_show|regie|roteiro|producao_ao_vivo|palco|transmissao)/, engineId: 'live_production_ros', reason: `Nome da aba "${tabTitle}" corresponde a Run-of-Show` },
+    { pattern: /^(estudos?|sintese|pesquisa|simposio|study_synthesis)/, engineId: 'study_synthesis', reason: `Nome da aba "${tabTitle}" corresponde a Síntese de Estudos` },
+    { pattern: /^(canvassing|campanha|visitas_porta|elot)/, engineId: 'canvassing_logistics', reason: `Nome da aba "${tabTitle}" corresponde a Canvassing` },
+    { pattern: /^(transformer|metamorfico)/, engineId: 'transformer', reason: `Nome da aba "${tabTitle}" corresponde à Engine Transformer` },
+    { pattern: /^(wbs|projetos?|tarefas|plano_acao)/, engineId: 'generic_wbs', reason: `Nome da aba "${tabTitle}" corresponde a WBS Universal` },
+  ];
+
+  const report = detectEnginesFromGrid(grid);
+  const topScore = report.matches[0]?.confidence ?? 0;
+
+  for (const alias of titleAliases) {
+    if (alias.pattern.test(normTitle)) {
+      const mergedSuggested = Array.from(new Set<EngineId>([alias.engineId, ...report.suggestedEngines.filter((e) => e !== 'generic_wbs')]));
+      return {
+        tabTitle,
+        primaryEngine: alias.engineId,
+        suggestedEngines: mergedSuggested,
+        confidence: Math.max(85, topScore),
+        source: 'tab_title',
+        reasons: [alias.reason, ...(report.matches.find((m) => m.engineId === alias.engineId)?.reasons || [])],
+      };
+    }
+  }
+
+  if (topScore >= 25) {
+    return {
+      tabTitle,
+      primaryEngine: report.primaryEngine,
+      suggestedEngines: report.suggestedEngines,
+      confidence: topScore,
+      source: 'headers_and_body',
+      reasons: report.matches[0]?.reasons || [],
+    };
+  }
+
+  return {
+    tabTitle,
+    primaryEngine: 'generic_wbs',
+    suggestedEngines: ['generic_wbs'],
+    confidence: 15,
+    source: 'fallback',
+    reasons: ['Estrutura genérica tabular detectada (WBS Universal)'],
+  };
+}
+
+function detectEnginesFromParsed(headers: string[], rawBody: string): EngineDetectionReport {
   const headerSet = new Set(headers);
-  const sampleBody = stripAccents(lines.slice(1).join(' '));
+  const headerTokens = headers.map((h) => h.split(/[^a-z0-9]+/).filter(Boolean));
+  const sampleBody = stripAccents(rawBody);
   const normalizedBody = sampleBody.replace(/["'\\]/g, '');
 
   // Score tracking per engine
@@ -79,10 +207,18 @@ export function detectEnginesFromCSV(csvText: string): EngineDetectionReport {
     transformer: { confidence: 0, reasons: [] },
   };
 
-  // Helper check
+  // Word/token-safe header matcher: avoids false positives like 'lat' matching 'relatorio' or 'sala' matching 'salario'
   const hasHeader = (...candidates: string[]): boolean => {
-    return candidates.some((c) => headerSet.has(c) || headers.some((h) => h.includes(c)));
+    return candidates.some((c) => {
+      if (headerSet.has(c)) return true;
+      if (c.length <= 4) {
+        return headerTokens.some((toks) => toks.includes(c));
+      }
+      return headers.some((h) => h === c || h.startsWith(`${c}_`) || h.endsWith(`_${c}`) || h.includes(c));
+    });
   };
+
+  const hasHeaderPrefix = (prefix: string): boolean => headers.some((h) => h.startsWith(prefix));
 
   const bodyContains = (...terms: string[]): boolean => {
     return terms.some((t) => {
@@ -91,18 +227,23 @@ export function detectEnginesFromCSV(csvText: string): EngineDetectionReport {
     });
   };
 
+  const bodyHasStandaloneToken = (tok: string): boolean => {
+    const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, 'i').test(normalizedBody);
+  };
+
   // 1. Territory Logistics
   if (hasHeader('latitude', 'lat', 'longitude', 'lng')) {
     scores.territory_logistics.confidence += 45;
     scores.territory_logistics.reasons.push('Contém colunas de coordenadas geográficas (lat/lng)');
   }
-  if (hasHeader('trabalhado', 'worked', 'lastworkedat', 'workername')) {
+  if (hasHeader('trabalhado', 'worked', 'lastworkedat', 'workername', 'ocultar_mapa')) {
     scores.territory_logistics.confidence += 35;
     scores.territory_logistics.reasons.push('Contém status de cobertura de campo (trabalhado/worked)');
   }
-  if (hasHeader('endereco', 'address', 'quadra', 'bairro', 'rua', 'logradouro')) {
-    scores.territory_logistics.confidence += 20;
-    scores.territory_logistics.reasons.push('Identificação de endereços e quadras territoriais');
+  if (hasHeader('endereco', 'address', 'quadra', 'bairro', 'rua', 'logradouro', 'territorio', 'localidade', 'ponto_saida', 'ordem_rota', 'ano_servico', 'data_conclusao')) {
+    scores.territory_logistics.confidence += 30;
+    scores.territory_logistics.reasons.push('Identificação de territórios, endereços e quadras');
   }
   if (bodyContains('"lat":', '"lng":', '"worked":', 'quadra', 'territorio')) {
     scores.territory_logistics.confidence += 25;
@@ -110,15 +251,15 @@ export function detectEnginesFromCSV(csvText: string): EngineDetectionReport {
   }
 
   // 2. Roster Assignments
-  if (hasHeader('designado', 'assignedto', 'orador', 'leitor', 'presidente', 'speaker', 'atribuido')) {
-    scores.roster_assignments.confidence += 40;
-    scores.roster_assignments.reasons.push('Contém designação de pessoas para funções/partes');
+  if (hasHeader('designado', 'assignedto', 'orador', 'leitor', 'presidente', 'speaker', 'atribuido', 'titular', 'escalao', 'sessao_data', 'titulo_parte') || hasHeaderPrefix('cap_')) {
+    scores.roster_assignments.confidence += 45;
+    scores.roster_assignments.reasons.push('Contém designação de pessoas para funções/partes ou matriz de privilégios');
   }
   if (hasHeader('sala', 'room', 'duracao_min', 'durationminutes', 'duracao')) {
     scores.roster_assignments.confidence += 25;
     scores.roster_assignments.reasons.push('Especificação de salas e durações de discursos/tarefas');
   }
-  if (hasHeader('confirmado', 'confirmed', 'assistente', 'assistantto', 'substituto', 'substitute')) {
+  if (hasHeader('confirmado', 'confirmed', 'assistente', 'assistantto', 'ajudante', 'substituto', 'substitute', 'abertura', 'encerramento')) {
     scores.roster_assignments.confidence += 25;
     scores.roster_assignments.reasons.push('Controle de confirmação e assistentes/substitutos');
   }
@@ -164,7 +305,7 @@ export function detectEnginesFromCSV(csvText: string): EngineDetectionReport {
   }
 
   // 5. Live Production Run-of-Show
-  if (hasHeader('duracao_seg', 'planneddurationsec', 'restricao', 'timingconstraint')) {
+  if (hasHeader('duracao_seg', 'duracao_planejada_seg', 'planneddurationsec', 'restricao', 'timingconstraint')) {
     scores.live_production_ros.confidence += 45;
     scores.live_production_ros.reasons.push('Temporização em segundos e restrições de tempo (HARD_START/OUT)');
   }
@@ -186,23 +327,22 @@ export function detectEnginesFromCSV(csvText: string): EngineDetectionReport {
     scores.tournament_pairings.confidence += 45;
     scores.tournament_pairings.reasons.push('Confrontos diretos, placares e condição de folga (BYE)');
   }
-  if (bodyContains('suico', 'swiss', 'bye', 'kasparov', 'carlsen', 'emparceiramento', 'torneio')) {
+  if (bodyContains('suico', 'swiss', 'kasparov', 'carlsen', 'emparceiramento', 'torneio') || bodyHasStandaloneToken('bye')) {
     scores.tournament_pairings.confidence += 20;
     scores.tournament_pairings.reasons.push('Padrão de torneios competitivos detectado no conteúdo');
   }
 
-  // 7. Canvassing Logistics
-  if (hasHeader('codigo_contato', 'contactcode', 'ordem_rota', 'elotorder')) {
+  // 7. Canvassing Logistics (word-boundary safe so 'nh'/'ref' never match 'nenhum'/'referencia')
+  if (hasHeader('codigo_contato', 'contactcode', 'ordem_rota_elot', 'elotorder', 'endereco_porta')) {
     scores.canvassing_logistics.confidence += 50;
     scores.canvassing_logistics.reasons.push('Códigos de visitação de campanha (CNT/NH/REF) e ordenação eLOT');
   }
-  if (bodyContains('cnt', 'nh', 'ref', 'dnc', 'lan', 'vac', 'ina', 'hos')) {
-    // Only boost if there are multiple occurrences
-    const matchesCount = ['cnt', 'nh', 'ref', 'dnc'].filter((code) => sampleBody.includes(code)).length;
-    if (matchesCount >= 2) {
-      scores.canvassing_logistics.confidence += 35;
-      scores.canvassing_logistics.reasons.push('Códigos universais de canvassing presentes nas células');
-    }
+  const canvassingCodesFound = ['cnt', 'nh', 'ref', 'dnc', 'vac', 'ina', 'hos'].filter((code) =>
+    bodyHasStandaloneToken(code)
+  ).length;
+  if (canvassingCodesFound >= 2) {
+    scores.canvassing_logistics.confidence += 35;
+    scores.canvassing_logistics.reasons.push('Códigos universais de canvassing presentes nas células');
   }
 
   // 8. Financial Ledger (Assistente Moeda)
@@ -215,15 +355,23 @@ export function detectEnginesFromCSV(csvText: string): EngineDetectionReport {
       'amountbrl',
       'valor_brl',
       'ticker',
-      'monthlyvalue'
+      'monthlyvalue',
+      'receita',
+      'despesa',
+      'saldo',
+      'conta',
+      'centro_custo'
     )
   ) {
     scores.financial_ledger.confidence += 55;
     scores.financial_ledger.reasons.push('Colunas financeiras e patrimoniais do Assistente Moeda detectadas');
+  } else if (hasHeader('valor', 'amount') && hasHeader('categoria', 'category', 'descricao', 'description', 'data', 'date')) {
+    scores.financial_ledger.confidence += 45;
+    scores.financial_ledger.reasons.push('Estrutura financeira (valor + categoria/descrição/data) detectada');
   }
-  if (bodyContains('revenue', 'expense', 'income', 'deposit', 'partner_in', 'partner_out', 'waiver', 'coin_ledger_row', 'pix')) {
+  if (bodyContains('revenue', 'expense', 'income', 'deposit', 'partner_in', 'partner_out', 'waiver', 'coin_ledger_row', 'pix', 'boleto', 'r$')) {
     scores.financial_ledger.confidence += 35;
-    scores.financial_ledger.reasons.push('Tipos de lançamento financeiro (revenue/expense/deposit/waiver) detectados');
+    scores.financial_ledger.reasons.push('Tipos de lançamento financeiro (revenue/expense/deposit/waiver/PIX) detectados');
   }
 
   // 9. Generic WBS
@@ -233,7 +381,7 @@ export function detectEnginesFromCSV(csvText: string): EngineDetectionReport {
   }
 
   // 10. Transformer Engine Detection (Explicit keyword or multi-attribute composite)
-  if (hasHeader('transformer', 'metamorfico', 'custom', 'personalizado') || bodyContains('transformer', 'metamorfico')) {
+  if (hasHeader('transformer', 'metamorfico', 'personalizado') || bodyContains('transformer', 'metamorfico')) {
     scores.transformer.confidence += 70;
     scores.transformer.reasons.push('Identificador explícito de formato metamórfico Transformer');
   }
@@ -249,7 +397,8 @@ export function detectEnginesFromCSV(csvText: string): EngineDetectionReport {
   if (scores.financial_ledger.confidence >= 25) activeDomainCount++;
 
   if (activeDomainCount >= 2) {
-    scores.transformer.confidence = Math.max(scores.transformer.confidence, 45 + activeDomainCount * 10);
+    // Score Transformer as a strong multi-domain candidate without overriding a single dominant primary domain
+    scores.transformer.confidence = Math.max(scores.transformer.confidence, 45 + (activeDomainCount - 1) * 10);
     scores.transformer.reasons.push(
       `Esquema híbrido combinando ${activeDomainCount} domínios matemáticos simultâneos`
     );
