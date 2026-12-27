@@ -64,6 +64,7 @@ import {
   upsertDriveLinkedEventFromDecoded,
   hydrateMissingDriveEventsFromStoredSnapshots,
   loadEventScopedParticipants,
+  loadApprovedHostDigests,
 } from '../../sync/driveWorkspaceStore';
 import { useSekundoTheme } from '../../theme/ThemeContext';
 import {
@@ -354,7 +355,18 @@ export function GoogleDrivePrivateSharePanel({
     try {
       setBusyLabel('Conectando e importando planilha...');
       setFeedback(null);
-      const pulled = await pullSpaceFromDrive(session.accessToken, parsedId);
+      const approvedDigests = loadApprovedHostDigests(session.email).map((h) => h.hostDigest);
+      const pulled = await pullSpaceFromDrive(session.accessToken, parsedId, {
+        trustedHostDigests: approvedDigests,
+        enforceHostQuarantine: true,
+      });
+      if (pulled.diagnosis.status === 'quarantined') {
+        setFeedback({
+          tone: 'amber',
+          text: `🔒 Quarentena Anti-Phishing: ${pulled.diagnosis.summaryPtBr} Abra "Pasta Sekundo/" (/drive) para revisar e aprovar este anfitrião antes de importar.`,
+        });
+        return;
+      }
       const effectiveSpaceId: SekundoSpaceId =
         pulled.decoded.spaceId && SEKUNDO_WORKSPACE_SPACES[pulled.decoded.spaceId]
           ? pulled.decoded.spaceId
@@ -372,12 +384,14 @@ export function GoogleDrivePrivateSharePanel({
         lastSyncedByEmail: session.email,
       };
       saveDriveSpaceBinding(binding);
+      const safeParticipants =
+        pulled.effectiveRole === 'admin' ? pulled.decoded.participants : [];
       const imported = await upsertDriveLinkedEventFromDecoded({
         binding,
         role: pulled.effectiveRole,
         scheduleRegistry: pulled.decoded.scheduleRegistry,
         territoryRegistry: pulled.decoded.territoryRegistry,
-        participants: pulled.decoded.participants,
+        participants: safeParticipants,
       });
       if (effectiveSpaceId !== selectedSpace) {
         setSelectedSpace(effectiveSpaceId);
@@ -550,7 +564,7 @@ export function GoogleDrivePrivateSharePanel({
         role: pulled.effectiveRole,
         scheduleRegistry: pulled.decoded.scheduleRegistry,
         territoryRegistry: pulled.decoded.territoryRegistry,
-        participants: pulled.decoded.participants,
+        participants: pulled.effectiveRole === 'admin' ? pulled.decoded.participants : [],
       });
       setBindings(loadAllDriveSpaceBindings());
       await onDriveEventsChanged?.();

@@ -732,6 +732,14 @@ export function resolveSafeWorkspacePath(rawPath, workdirOverride, { forWrite = 
   return resolved;
 }
 
+/**
+ * Mandatory write-path wrapper enforcing `{ forWrite: true }` across every MCP write sink (HIGH-03),
+ * preventing accidental omission of protected VCS/manifest checks (`.git/`, `.github/`, `package.json`, etc.).
+ */
+export function resolveSafeWritePath(rawPath, workdirOverride) {
+  return resolveSafeWorkspacePath(rawPath, workdirOverride, { forWrite: true });
+}
+
 async function readBoundedResponseBytes(res, maxBytes = MAX_RESPONSE_BYTES) {
   const reader = res.body?.getReader?.();
   if (!reader) {
@@ -1042,7 +1050,7 @@ export async function executeTool(name, args = {}) {
       const { sdocYaml, state, geom } = buildBoardSdocYaml(args);
       let savedPath = null;
       if (args.outputPath) {
-        savedPath = resolveSafeWorkspacePath(args.outputPath);
+        savedPath = resolveSafeWritePath(args.outputPath);
         fs.mkdirSync(path.dirname(savedPath), { recursive: true });
         fs.writeFileSync(savedPath, sdocYaml, 'utf8');
       }
@@ -1087,7 +1095,7 @@ export async function executeTool(name, args = {}) {
       let savedPath = null;
       const targetOut = args.outputPath || (!isPdf && resolvedPath ? args.filePath : null);
       if (targetOut) {
-        savedPath = resolveSafeWorkspacePath(targetOut);
+        savedPath = resolveSafeWritePath(targetOut);
         fs.mkdirSync(path.dirname(savedPath), { recursive: true });
         fs.writeFileSync(savedPath, sdocYaml, 'utf8');
       }
@@ -1095,7 +1103,7 @@ export async function executeTool(name, args = {}) {
       let pdfBase64 = undefined;
       if (args.outputPdfPath || (isPdf && !args.outputPath && resolvedPath)) {
         const pdfTarget = args.outputPdfPath || args.filePath;
-        savedPdfPath = resolveSafeWorkspacePath(pdfTarget);
+        savedPdfPath = resolveSafeWritePath(pdfTarget);
         if (path.extname(savedPdfPath).toLowerCase() !== '.pdf') {
           throw new Error('Path Guard: outputPdfPath must end with .pdf.');
         }
@@ -1141,7 +1149,7 @@ export async function executeTool(name, args = {}) {
       const rendered = renderBoardToPdfBuffer(boardInput, { editable, embedSource });
       let savedPath = null;
       if (args.outputPath) {
-        savedPath = resolveSafeWorkspacePath(args.outputPath, undefined, { forWrite: true });
+        savedPath = resolveSafeWritePath(args.outputPath);
         if (path.extname(savedPath).toLowerCase() !== '.pdf') {
           throw new Error('Path Guard: outputPath for sekundo_board_render_pdf must end with .pdf.');
         }
@@ -1209,7 +1217,7 @@ export async function executeTool(name, args = {}) {
       });
       let savedJsonPath = null;
       if (args.outputJsonPath) {
-        savedJsonPath = resolveSafeWorkspacePath(args.outputJsonPath);
+        savedJsonPath = resolveSafeWritePath(args.outputJsonPath);
         if (path.extname(savedJsonPath).toLowerCase() !== '.json') {
           throw new Error('Path Guard: outputJsonPath must end with .json.');
         }
@@ -1238,7 +1246,7 @@ export async function executeTool(name, args = {}) {
       });
       let savedJsonPath = null;
       if (args.outputJsonPath) {
-        savedJsonPath = resolveSafeWorkspacePath(args.outputJsonPath);
+        savedJsonPath = resolveSafeWritePath(args.outputJsonPath);
         if (path.extname(savedJsonPath).toLowerCase() !== '.json') {
           throw new Error('Path Guard: outputJsonPath must end with .json.');
         }
@@ -1264,7 +1272,7 @@ export async function executeTool(name, args = {}) {
       let savedBoardYamlPath = null;
       let boardSdocYaml = null;
       if (args.outputBoardYamlPath) {
-        savedBoardYamlPath = resolveSafeWorkspacePath(args.outputBoardYamlPath, undefined, { forWrite: true });
+        savedBoardYamlPath = resolveSafeWritePath(args.outputBoardYamlPath);
         const built = buildBoardSdocYaml({
           title: args.title || 'QUADRO DE DESIGNACOES',
           subtitle: args.subtitle || 'Escala Prevista — Sekundo MCP v3.2',
@@ -1305,7 +1313,7 @@ export async function executeTool(name, args = {}) {
       });
       let savedJsonPath = null;
       if (args.outputJsonPath) {
-        savedJsonPath = resolveSafeWorkspacePath(args.outputJsonPath);
+        savedJsonPath = resolveSafeWritePath(args.outputJsonPath);
         if (path.extname(savedJsonPath).toLowerCase() !== '.json') {
           throw new Error('Path Guard: outputJsonPath must end with .json.');
         }
@@ -1326,7 +1334,7 @@ export async function executeTool(name, args = {}) {
       }
       let savedGeoJsonPath = null;
       if (args.outputGeoJsonPath) {
-        savedGeoJsonPath = resolveSafeWorkspacePath(args.outputGeoJsonPath, undefined, { forWrite: true });
+        savedGeoJsonPath = resolveSafeWritePath(args.outputGeoJsonPath);
         if (!['.geojson', '.json'].includes(path.extname(savedGeoJsonPath).toLowerCase())) {
           throw new Error('Path Guard: outputGeoJsonPath must end with .geojson or .json.');
         }
@@ -1394,7 +1402,7 @@ export async function executeTool(name, args = {}) {
       });
       let savedPath = null;
       if (args.outputPath) {
-        savedPath = resolveSafeWorkspacePath(args.outputPath);
+        savedPath = resolveSafeWritePath(args.outputPath);
         if (path.extname(savedPath).toLowerCase() !== '.pdf') {
           throw new Error('Path Guard: outputPath for sekundo_territory_render_pdf must end with .pdf.');
         }

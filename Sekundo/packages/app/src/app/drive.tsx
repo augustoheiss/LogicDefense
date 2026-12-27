@@ -39,6 +39,7 @@ import {
   type DriveSpaceBinding,
 } from '../sync/googleDriveSheetsAdapter';
 import {
+  approveHostByEmail,
   buildDriveEventId,
   loadApprovedHostDigests,
   upsertDriveLinkedEventFromDecoded,
@@ -89,6 +90,7 @@ export default function PrivateDriveViewerScreen() {
         const res = await pullSpaceFromDrive(tok, targetFileId, {
           autoShiftHeaders: opts?.autoShiftHeaders,
           trustedHostDigests: approvedDigests,
+          enforceHostQuarantine: true,
         });
         setPullResult(res);
         if (res.decoded.scheduleRegistry.length > 0) {
@@ -230,6 +232,10 @@ export default function PrivateDriveViewerScreen() {
 
   const handleLoadIntoWorkspace = async (): Promise<boolean> => {
     if (!pullResult || !session) return false;
+    if (pullResult.diagnosis.status === 'quarantined') {
+      setErrorMsg('Esta planilha está em quarentena anti-phishing. Aprove o anfitrião antes de carregar.');
+      return false;
+    }
     try {
       setLoading(true);
       const { decoded, meta } = pullResult;
@@ -532,8 +538,45 @@ export default function PrivateDriveViewerScreen() {
             </SekundoCard>
           )}
 
+          {/* Quarantined Third-Party File Gate (HIGH-02: never render or import until host approved) */}
+          {pullResult && pullResult.diagnosis.status === 'quarantined' && (
+            <View testID="drive-opened-file-quarantine-gate">
+              <SekundoCard
+                style={{ gap: 12, borderColor: c.amber, backgroundColor: c.amberSoft }}
+              >
+                <SekundoSectionHeader
+                  title="🔒 Planilha em Quarentena Anti-Phishing"
+                  meta={pullResult.diagnosis.summaryPtBr}
+                />
+                <Text style={[styles.bodyText, { color: c.inkPrimary }]}>
+                  Arquivo: <Text style={{ fontWeight: '800' }}>{pullResult.meta.name}</Text>
+                  {'\n'}
+                  Proprietário verificado pelo Google:{' '}
+                  <Text style={{ fontWeight: '800' }}>
+                    {pullResult.meta.ownerEmail || 'Proprietário oculto / Drive Compartilhado'}
+                  </Text>
+                </Text>
+                {pullResult.meta.ownerEmail && session && (
+                  <View style={styles.inlineRow}>
+                    <SekundoButton
+                      size="sm"
+                      variant="primary"
+                      icon="check"
+                      label={`Confiar em ${pullResult.meta.ownerEmail} e Abrir`}
+                      onPress={async () => {
+                        approveHostByEmail(session.email, pullResult.meta.ownerEmail!);
+                        await loadRemoteFile(session.accessToken, pullResult.meta.fileId);
+                      }}
+                      disabled={loading}
+                    />
+                  </View>
+                )}
+              </SekundoCard>
+            </View>
+          )}
+
           {/* Loaded Authorized Data */}
-          {pullResult && (
+          {pullResult && pullResult.diagnosis.status !== 'quarantined' && (
             <>
               <SekundoStatStrip
                 items={[

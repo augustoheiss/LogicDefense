@@ -388,6 +388,10 @@ export interface FolderPermissionAuditEntry {
 export interface FolderInheritanceAuditResult {
   compartmentId: SekundoFolderCompartmentId;
   folderName: string;
+  /** Optional resource ID (folderId or fileId) for 1-click revocation in UI */
+  targetResourceId?: string;
+  /** 'folder' (default) or 'file' when auditing an individual spreadsheet inside a restricted compartment */
+  resourceKind?: 'folder' | 'file';
   safe: boolean;
   hasInheritanceLeak: boolean;
   hasPublicLinkLeak: boolean;
@@ -395,6 +399,37 @@ export interface FolderInheritanceAuditResult {
   offendingPermissionIds: string[];
   offendingEmails: string[];
   messagePtBr: string;
+}
+
+/**
+ * Audits Google Drive permissions on an individual FILE inside a `Sekundo/` compartment (MED-03):
+ * - Files inside `00_Privado_Host` (`private_host`) or `root_private` must have ZERO non-owner permissions.
+ * - Files inside ANY compartment must have ZERO `anyone` / `domain` public permissions.
+ * - Files inside `04_Consulta_Publica` (`public_readonly`) must have ZERO `writer` permissions.
+ */
+export function auditCompartmentFilePermissions(
+  compartmentId: SekundoFolderCompartmentId,
+  fileName: string,
+  fileId: string,
+  permissions: readonly FolderPermissionAuditEntry[]
+): FolderInheritanceAuditResult {
+  const base = auditFolderPermissionsForInheritanceLeak(compartmentId, permissions);
+  const cleanName = String(fileName || 'Planilha').trim();
+  let messagePtBr = `Arquivo "${cleanName}" íntegro e isolado em ${base.folderName}/.`;
+  if (base.hasInheritanceLeak) {
+    messagePtBr = `PERIGO DE VAZAMENTO EM ARQUIVO PRIVADO: a planilha "${cleanName}" (dentro de ${base.folderName}/) está compartilhada diretamente com ${base.offendingEmails.join(', ')}. Revogue imediatamente!`;
+  } else if (base.hasPublicLinkLeak) {
+    messagePtBr = `LINK PÚBLICO EM PLANILHA: "${cleanName}" (dentro de ${base.folderName}/) possui permissão pública ("anyone/domain"). Revogue o link público e autorize apenas e-mails individuais.`;
+  } else if (base.hasUnexpectedWriterLeak) {
+    messagePtBr = `PAPEL INDEVIDO EM PLANILHA: "${cleanName}" (dentro de ${base.folderName}/) concede permissão de Editor numa pasta somente leitura.`;
+  }
+  return {
+    ...base,
+    folderName: `${base.folderName}/${cleanName}`,
+    targetResourceId: fileId,
+    resourceKind: 'file',
+    messagePtBr,
+  };
 }
 
 /**

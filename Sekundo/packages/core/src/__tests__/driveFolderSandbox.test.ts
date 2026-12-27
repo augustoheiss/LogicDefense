@@ -11,6 +11,7 @@ import {
   resolveCompartmentIdFromFolderMeta,
   assertFolderCompartmentShareAllowed,
   auditFolderPermissionsForInheritanceLeak,
+  auditCompartmentFilePermissions,
   assertConfinedDriveQuery,
   detectShiftedHeaderRow,
   autoShiftSpreadsheetTabsHeaders,
@@ -314,5 +315,66 @@ describe('Folder Sandbox Diagnostics — Anti-Phishing Quarantine & Complete Spr
     );
     expect(badLatIssue?.tabName).toBe('Territorios');
     expect(badLatIssue?.rowNumber).toBe(2);
+  });
+
+  it('SEC-02b (HIGH-02 Fail-Closed): quarantines external files when ownedByMe=false even if ownerEmail is hidden/omitted', () => {
+    const tabsByName = {
+      Programacao: [
+        ['Chave', 'Tipo', 'Sessao_Data', 'Titulo_Parte', 'Titular'],
+        ['01-01', 'slot', '28/12/2026', 'Abertura', 'Participante 01'],
+      ],
+    };
+
+    const hiddenOwner = diagnoseDriveFolderFile({
+      fileId: 'file-shared-drive-hidden-owner',
+      name: 'Planilha_Drive_Compartilhado',
+      compartmentId: 'unit_operations',
+      ownedByMe: false,
+      ownerEmail: undefined,
+      trustedHostEmails: ['host-confiavel@example.org'],
+      tabsByName,
+    });
+    expect(hiddenOwner.status).toBe('quarantined');
+    expect(hiddenOwner.canRender).toBe(false);
+    expect(hiddenOwner.issues[0].code).toBe('QUARANTINE_UNTRUSTED_HOST');
+  });
+
+  it('SEC-04 (MED-03 Per-File Audit): flags direct sharing leaks on individual files inside restricted compartments', () => {
+    const ownerPerm = { id: 'p-own', type: 'user', role: 'owner', emailAddress: 'host@example.org' };
+    const guestPerm = { id: 'p-ext', type: 'user', role: 'reader', emailAddress: 'externo@example.org' };
+    const publicPerm = { id: 'p-pub', type: 'anyone', role: 'reader' };
+    const writerPerm = { id: 'p-wr', type: 'user', role: 'writer', emailAddress: 'editor@example.org' };
+
+    const leakedPrivateFile = auditCompartmentFilePermissions(
+      'private_host',
+      'Financas_Privadas',
+      'file-priv-01',
+      [ownerPerm, guestPerm]
+    );
+    expect(leakedPrivateFile.safe).toBe(false);
+    expect(leakedPrivateFile.hasInheritanceLeak).toBe(true);
+    expect(leakedPrivateFile.resourceKind).toBe('file');
+    expect(leakedPrivateFile.targetResourceId).toBe('file-priv-01');
+    expect(leakedPrivateFile.offendingPermissionIds).toEqual(['p-ext']);
+
+    const publicAdminFile = auditCompartmentFilePermissions(
+      'admin_governance',
+      'Matriz_Privilegios',
+      'file-adm-01',
+      [ownerPerm, publicPerm]
+    );
+    expect(publicAdminFile.safe).toBe(false);
+    expect(publicAdminFile.hasPublicLinkLeak).toBe(true);
+    expect(publicAdminFile.targetResourceId).toBe('file-adm-01');
+
+    const writerOnReadonlyFile = auditCompartmentFilePermissions(
+      'public_readonly',
+      'Quadro_Geral',
+      'file-pub-01',
+      [ownerPerm, guestPerm, writerPerm]
+    );
+    expect(writerOnReadonlyFile.safe).toBe(false);
+    expect(writerOnReadonlyFile.hasUnexpectedWriterLeak).toBe(true);
+    expect(writerOnReadonlyFile.offendingPermissionIds).toEqual(['p-wr']);
   });
 });

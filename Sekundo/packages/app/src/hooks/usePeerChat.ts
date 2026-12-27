@@ -105,10 +105,20 @@ export function usePeerChat({ eventId, role, onHistorySync, onStateUpdate }: Use
             return [...prev, newMsg];
           });
         } else if (payload.type === 'state-update') {
-          if (onStateUpdate && payload.skeleton) {
+          // MED-02 Fix: Host (admin) is authoritative and must never accept state overwrites from a Guest/Viewer
+          if (role === 'admin') {
+            console.warn('[Sekundo P2P] Blocked state-update sent to Host role.');
+            return;
+          }
+          if (onStateUpdate && Array.isArray(payload.skeleton)) {
             onStateUpdate(payload.skeleton);
           }
         } else if (payload.type === 'archive-chunk') {
+          // MED-02 Fix: Host (admin) does not accept unsolicited archive overwrites from a Guest/Viewer
+          if (role === 'admin') {
+            console.warn('[Sekundo P2P] Blocked archive-chunk sent to Host role.');
+            return;
+          }
           const { index, total, chunk } = payload;
           // HIGH-01 Fix: Bound archive chunk count, indices, and per-chunk bytes to prevent memory exhaustion
           const MAX_ARCHIVE_CHUNKS = 64;
@@ -151,7 +161,7 @@ export function usePeerChat({ eventId, role, onHistorySync, onStateUpdate }: Use
         console.error('[Sekundo P2P] Payload processing error:', err);
       }
     },
-    [onHistorySync, onStateUpdate]
+    [role, onHistorySync, onStateUpdate]
   );
 
   // Initialize RTCPeerConnection with STUN configurations

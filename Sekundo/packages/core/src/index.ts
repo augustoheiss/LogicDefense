@@ -988,6 +988,7 @@ export {
   resolveCompartmentIdFromFolderMeta,
   assertFolderCompartmentShareAllowed,
   auditFolderPermissionsForInheritanceLeak,
+  auditCompartmentFilePermissions,
   assertConfinedDriveQuery,
 } from './sync/workspaceSpaces';
 export type {

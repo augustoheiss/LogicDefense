@@ -376,9 +376,9 @@ export function diagnoseDriveFolderFile(
   const rawHeadersByTab: Record<string, string[]> = {};
   const shiftedHeaders: ShiftedHeaderDetection[] = [];
 
-  // 1. Trust-On-First-Host Gate (Anti-Drive-Phishing — supports both digests and emails)
-  if (input.ownedByMe === false && ownerEmail) {
-    const ownerDigest = computeDriveHostDigest(ownerEmail);
+  // 1. Trust-On-First-Host Gate (Anti-Drive-Phishing — fail-closed even when ownerEmail is hidden/omitted)
+  if (input.ownedByMe === false) {
+    const ownerDigest = ownerEmail ? computeDriveHostDigest(ownerEmail) : '';
     const allowedDigests = new Set<string>(
       (input.trustedHostDigests || []).map((d) => String(d || '').trim()).filter(Boolean)
     );
@@ -386,13 +386,18 @@ export function diagnoseDriveFolderFile(
       const d = computeDriveHostDigest(email);
       if (d) allowedDigests.add(d);
     }
-    if (!allowedDigests.has(ownerDigest)) {
+    if (!ownerDigest || !allowedDigests.has(ownerDigest)) {
+      const displayOwner = ownerEmail || 'proprietário oculto / Drive Compartilhado';
       issues.push({
         code: 'QUARANTINE_UNTRUSTED_HOST',
         severity: 'quarantined',
         titlePtBr: 'Anfitrião ainda não confirmado (Quarentena)',
-        messagePtBr: `Planilha/pasta compartilhada por "${ownerEmail}". Por segurança (anti-phishing), o Sekundo não carrega automaticamente dados de remetentes ainda não aprovados.`,
-        howToFixPtBr: `Confirme se você conhece "${ownerEmail}" e clique em "Confiar neste Anfitrião" (apenas 1 vez).`,
+        messagePtBr: ownerEmail
+          ? `Planilha/pasta compartilhada por "${ownerEmail}". Por segurança (anti-phishing), o Sekundo não carrega automaticamente dados de remetentes ainda não aprovados.`
+          : `Planilha/pasta externa sem e-mail de proprietário visível (${displayOwner}). Por segurança (fail-closed), o carregamento automático foi bloqueado.`,
+        howToFixPtBr: ownerEmail
+          ? `Confirme se você conhece "${ownerEmail}" e clique em "Confiar neste Anfitrião" (apenas 1 vez).`
+          : 'Verifique a origem deste arquivo diretamente no Google Drive antes de abri-lo.',
       });
       return {
         fileId: input.fileId,
@@ -409,8 +414,10 @@ export function diagnoseDriveFolderFile(
         tabClassifications: [],
         rawHeadersByTab: {},
         issues,
-        summaryPtBr: `Em quarentena: confirme o anfitrião "${ownerEmail}" para liberar a leitura.`,
-        ownerEmail,
+        summaryPtBr: ownerEmail
+          ? `Em quarentena: confirme o anfitrião "${ownerEmail}" para liberar a leitura.`
+          : 'Em quarentena: proprietário externo não identificado (bloqueio fail-closed).',
+        ownerEmail: ownerEmail || undefined,
       };
     }
   }
