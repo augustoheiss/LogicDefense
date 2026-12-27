@@ -405,18 +405,22 @@ describe('QAR1 Storage Quota, Rolling Backup & Quarantine Chaos Suite (QAR1-STOR
     }
   });
 
-  it('QAR1-STOR-07 (QAR1-V5-02): saveDBToIndexedDB deve expurgar a chave monolítica legada do localStorage quando o payload atingir >= 2 MB', async () => {
+  it('QAR1-STOR-07 (MED-07): saveDBToIndexedDB deve expurgar a chave monolítica legada em texto claro do localStorage após commit no IndexedDB (pequeno ou >= 2 MB)', async () => {
     const { indexedDBMock } = createInMemoryIDBHarness();
     const origIDB = (globalThis as any).window?.indexedDB;
     resetIndexedDBConnectionForTests();
     (globalThis as any).window.indexedDB = indexedDBMock;
 
     try {
-      // First write a small payload (< 2 MB) -> mirrored in localStorage('coin_assistant_db')
+      // Seed a legacy cleartext key before migration write
+      (globalThis as any).window.localStorage.setItem('coin_assistant_db', JSON.stringify(sampleDB));
       await saveDBToIndexedDB(sampleDB);
-      expect((globalThis as any).window.localStorage.getItem('coin_assistant_db')).toBeDefined();
+      // MED-07: Cleartext financial rows must be evicted from localStorage once IndexedDB commits
+      expect((globalThis as any).window.localStorage.getItem('coin_assistant_db')).toBeNull();
+      const loadedSmall = await loadDBFromIndexedDB();
+      expect(loadedSmall?.tables[0].id).toBe(sampleDB.tables[0].id);
 
-      // Now write a large payload (>= 2 MB) -> legacy localStorage key must be evicted to prevent stale rollback
+      // Large payload (>= 2 MB) also remains strictly in IndexedDB without localStorage duplication
       const largeDB: DB = {
         ...sampleDB,
         tables: [

@@ -110,14 +110,31 @@ export function usePeerChat({ eventId, role, onHistorySync, onStateUpdate }: Use
           }
         } else if (payload.type === 'archive-chunk') {
           const { index, total, chunk } = payload;
+          // HIGH-01 Fix: Bound archive chunk count, indices, and per-chunk bytes to prevent memory exhaustion
+          const MAX_ARCHIVE_CHUNKS = 64;
+          const MAX_CHUNK_CHARS = 65_536;
+          if (
+            !Number.isInteger(index) ||
+            !Number.isInteger(total) ||
+            total < 1 ||
+            total > MAX_ARCHIVE_CHUNKS ||
+            index < 0 ||
+            index >= total ||
+            typeof chunk !== 'string' ||
+            chunk.length > MAX_CHUNK_CHARS
+          ) {
+            console.warn('[Sekundo P2P] Rejected malformed or oversized archive-chunk.');
+            return;
+          }
           incomingChunksRef.current[index] = chunk;
 
           // Check if all chunks received
           if (Object.keys(incomingChunksRef.current).length === total) {
             let reassembledString = '';
             for (let i = 0; i < total; i++) {
-              reassembledString += incomingChunksRef.current[i];
+              reassembledString += incomingChunksRef.current[i] ?? '';
             }
+            incomingChunksRef.current = {};
 
             try {
               const archiveData = JSON.parse(reassembledString);
@@ -272,6 +289,7 @@ export function usePeerChat({ eventId, role, onHistorySync, onStateUpdate }: Use
 
       const roomData = await roomRes.json();
       const rId = roomData.room_id;
+      const hostToken = String(roomData.host_token || '');
       if (!rId) {
         throw new Error('Falha ao obter ID da sala de sinalização.');
       }
@@ -296,7 +314,10 @@ export function usePeerChat({ eventId, role, onHistorySync, onStateUpdate }: Use
           try {
             await fetch(API.signal.candidates(rId, 'offer'), {
               method: 'POST',
-              headers: getHeaders(),
+              headers: {
+                ...getHeaders(),
+                ...(hostToken ? { 'X-Room-Host-Token': hostToken } : {}),
+              },
               body: JSON.stringify(event.candidate),
             });
           } catch (candErr) {
@@ -305,13 +326,16 @@ export function usePeerChat({ eventId, role, onHistorySync, onStateUpdate }: Use
         }
       };
 
-      // 5. Create and upload Offer
+      // 5. Create and upload Offer (HIGH-01: authenticate host offer with X-Room-Host-Token)
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
 
       const offerRes = await fetch(API.signal.offer(rId), {
         method: 'POST',
-        headers: getHeaders(),
+        headers: {
+          ...getHeaders(),
+          ...(hostToken ? { 'X-Room-Host-Token': hostToken } : {}),
+        },
         body: JSON.stringify({ sdp: offer.sdp, type: 'offer' }),
       });
 

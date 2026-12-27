@@ -59,6 +59,7 @@ pranchetas:
     leis: [roster_conflicts, run_of_show_timing]
     lentes: [meu_compromisso, por_grupo, cronometro]
     saidas:
+      - { kind: pdf,      template: quadro-designacoes.sdoc.yaml }
       - { kind: whatsapp, template: quadro_semanal }
       - { kind: pdf,      template: fichas-4up.sdoc.yaml }
       - { kind: csv,      format: clean_human }
@@ -69,6 +70,7 @@ pranchetas:
     lentes: [mapa, checklist, recencia]
     saidas:
       - { kind: pdf,      template: territorios-multiciclo.sdoc.yaml }
+      - { kind: pdf,      template: territorios-prioridade.pdf }
       - { kind: whatsapp, template: territorios }
       - { kind: yaml,     format: tree }
 hoje:
@@ -154,8 +156,10 @@ export interface HojeCockpitSummary {
     assistant?: string;
     date: string;
     room: string;
+    readinessState?: string;
   }[];
   mensagensAEnviar: {
+    slotKey?: string;
     recipient: string;
     summary: string;
     channel: 'whatsapp';
@@ -169,33 +173,163 @@ export interface HojeCockpitSummary {
   territoriosVencendo: {
     territoryNumber: string;
     label: string;
-    daysSinceCompleted: number;
+    daysSinceCompleted: number | null;
     percent: number;
+    lastCompletedAt?: string;
   }[];
+  totals: {
+    compromissos: number;
+    mensagens: number;
+    documentos: number;
+    territorios: number;
+  };
+}
+
+export interface ComputeHojeCockpitOptions {
+  /** Explicit schedule-only partition to avoid cross-engine territory leakage. */
+  scheduleRegistry?: FlatRegistry;
+  /** Explicit territory-only partition to avoid schedule-as-territory leakage. */
+  territoryRegistry?: FlatRegistry;
+  /** Optional max preview items (defaults to 24 compromissos / 24 mensagens / 24 territórios). */
+  maxItems?: number;
+}
+
+function parseSortableDateValue(raw?: string): number {
+  const clean = String(raw || '').trim();
+  if (!clean) return Number.MAX_SAFE_INTEGER;
+  const br = clean.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (br) {
+    return Date.UTC(Number(br[3]), Number(br[2]) - 1, Number(br[1]));
+  }
+  const parsed = Date.parse(clean.includes('T') ? clean : `${clean}T00:00:00Z`);
+  return Number.isFinite(parsed) ? parsed : Number.MAX_SAFE_INTEGER;
+}
+
+function cleanAssigneeAndAssistant(
+  rawValue: string,
+  meta: Record<string, any>
+): { assignee: string; assistant?: string } {
+  const metaAssigned = String(meta.assignedTo || '').trim();
+  const metaAssistant = String(meta.assistantTo || '').trim();
+  let assignee = metaAssigned || String(rawValue || '').trim();
+  let assistant: string | undefined = metaAssistant || undefined;
+
+  if (assistant && assignee) {
+    const escaped = assistant.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const stripped = assignee
+      .replace(new RegExp(`\\s*(?:/|\\+|\\||\\be\\b)\\s*${escaped}$`, 'i'), '')
+      .trim();
+    if (stripped) assignee = stripped;
+  } else if (!assistant && /\s+\/\s+/.test(assignee)) {
+    const parts = assignee.split(/\s+\/\s+/).map((p) => p.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      assignee = parts[0];
+      assistant = parts.slice(1).join(' / ');
+    }
+  }
+  return { assignee, assistant };
 }
 
 export function computeHojeCockpitSummary(
   manifest: SekundoAppManifest,
-  registry: FlatRegistry
+  registry: FlatRegistry,
+  options?: ComputeHojeCockpitOptions
 ): HojeCockpitSummary {
-  const filledSlots = registry
-    .filter((e) => e.type === 'slot' && e.value && e.value.trim() !== '')
-    .slice(0, 12);
+  const maxItems = Math.max(1, options?.maxItems ?? 24);
 
-  const compromissosDoDia = filledSlots.map((s) => ({
-    key: s.key,
-    partTitle: s.label,
-    assignee: s.value,
-    assistant: (s.meta?.assistantTo as string) || undefined,
-    date: (s.meta?.date as string) || 'Esta Semana',
-    room: (s.meta?.room as string) || 'Auditório Principal',
-  }));
+  const scheduleSource =
+    options?.scheduleRegistry !== undefined
+      ? options.scheduleRegistry
+      : registry.filter((e) => {
+          const m = (e.meta || {}) as Record<string, any>;
+          if (m._enginePartition === 'territory_logistics' || m.engine_id === 'territory_logistics') return false;
+          if (e.key.startsWith('90-') || e.key.startsWith('T::') || e.type === 'territory') return false;
+          return true;
+        });
 
-  const mensagensAEnviar = filledSlots.slice(0, 6).map((s) => ({
-    recipient: s.value,
-    summary: `Lembrete: ${s.label} (${(s.meta?.room as string) || 'Auditório Principal'})`,
+  const territorySource =
+    options?.territoryRegistry !== undefined
+      ? options.territoryRegistry
+      : registry.filter((e) => {
+          const m = (e.meta || {}) as Record<string, any>;
+          return (
+            e.type === 'territory' ||
+            m._enginePartition === 'territory_logistics' ||
+            m.engine_id === 'territory_logistics' ||
+            Boolean(m.territoryNumber || m.territory_number)
+          );
+        });
+
+  // Build parent session date lookup so slots inherit their week header's sessionDate when missing
+  const sessionDateByPrefix = new Map<string, string>();
+  for (const node of scheduleSource) {
+    const m = (node.meta || {}) as Record<string, any>;
+    const sd = String(m.sessionDate || m.date || '').trim();
+    if (sd && (node.type === 'header' || !node.key.includes('-'))) {
+      const rootKey = node.key.split('-')[0];
+      if (!sessionDateByPrefix.has(node.key)) sessionDateByPrefix.set(node.key, sd);
+      if (rootKey && !sessionDateByPrefix.has(rootKey)) sessionDateByPrefix.set(rootKey, sd);
+    }
+  }
+
+  const allFilledSlots = scheduleSource
+    .filter((e) => {
+      if (e.type !== 'slot') return false;
+      const m = (e.meta || {}) as Record<string, any>;
+      if (m._enginePartition === 'territory_logistics' || m.engine_id === 'territory_logistics') {
+        return false;
+      }
+      const val = String(m.assignedTo || e.value || '').trim();
+      return val.length > 0 && val.toLowerCase() !== 'trabalhado';
+    })
+    .map((s) => {
+      const m = (s.meta || {}) as Record<string, any>;
+      const { assignee, assistant } = cleanAssigneeAndAssistant(s.value, m);
+      const rootKey = s.key.split('-')[0];
+      const date =
+        String(m.sessionDate || m.date || sessionDateByPrefix.get(rootKey) || '').trim() ||
+        'Sem data definida';
+      return {
+        key: s.key,
+        partTitle: s.label,
+        assignee,
+        assistant,
+        date,
+        room: String(m.room || m.hall || 'Auditório Principal').trim() || 'Auditório Principal',
+        readinessState: m.readinessState ? String(m.readinessState) : undefined,
+        sortTs: parseSortableDateValue(date),
+      };
+    })
+    .sort((a, b) => a.sortTs - b.sortTs || a.key.localeCompare(b.key));
+
+  const compromissosDoDia = allFilledSlots.slice(0, maxItems).map(({ sortTs: _ts, ...rest }) => rest);
+
+  // Deduplicate WhatsApp recipients while summarizing all their parts
+  const recipientBuckets = new Map<string, { slotKey: string; recipient: string; parts: string[]; date: string }>();
+  for (const item of allFilledSlots) {
+    const norm = item.assignee.toLowerCase();
+    const existing = recipientBuckets.get(norm);
+    if (existing) {
+      if (!existing.parts.includes(item.partTitle)) existing.parts.push(item.partTitle);
+    } else {
+      recipientBuckets.set(norm, {
+        slotKey: item.key,
+        recipient: item.assignee,
+        parts: [item.partTitle],
+        date: item.date,
+      });
+    }
+  }
+  const allMensagens = Array.from(recipientBuckets.values()).map((b) => ({
+    slotKey: b.slotKey,
+    recipient: b.recipient,
+    summary:
+      b.parts.length > 1
+        ? `${b.parts.length} partes (${b.parts.slice(0, 2).join(', ')}${b.parts.length > 2 ? '…' : ''}) · ${b.date}`
+        : `Lembrete: ${b.parts[0]} · ${b.date}`,
     channel: 'whatsapp' as const,
   }));
+  const mensagensAEnviar = allMensagens.slice(0, maxItems);
 
   const documentosAImprimir: HojeCockpitSummary['documentosAImprimir'] = [];
   for (const p of manifest.pranchetas) {
@@ -211,18 +345,27 @@ export function computeHojeCockpitSummary(
     }
   }
 
-  const territoryEntries = registry.filter(
-    (e) => e.type === 'territory' || Boolean(e.meta?.territoryNumber)
-  );
-  const recency = computeTerritoryRecencyList(
-    territoryEntries.length > 0 ? territoryEntries : registry,
-    'hierarchical'
-  );
-  const territoriosVencendo = recency.slice(0, 6).map((t) => ({
+  const territoryEntries = territorySource.filter((e) => {
+    const m = (e.meta || {}) as Record<string, any>;
+    return (
+      e.type === 'territory' ||
+      Boolean(m.territoryNumber || m.territory_number) ||
+      m.engine_id === 'territory_logistics' ||
+      m._enginePartition === 'territory_logistics'
+    );
+  });
+
+  const recency =
+    territoryEntries.length > 0
+      ? computeTerritoryRecencyList(territoryEntries, 'priority_oldest_first')
+      : [];
+
+  const territoriosVencendo = recency.slice(0, maxItems).map((t) => ({
     territoryNumber: t.territoryNumber,
     label: t.label,
-    daysSinceCompleted: t.daysSinceCompleted ?? 0,
+    daysSinceCompleted: t.daysSinceCompleted ?? null,
     percent: t.percent,
+    lastCompletedAt: t.completedAt,
   }));
 
   return {
@@ -230,5 +373,11 @@ export function computeHojeCockpitSummary(
     mensagensAEnviar,
     documentosAImprimir,
     territoriosVencendo,
+    totals: {
+      compromissos: allFilledSlots.length,
+      mensagens: allMensagens.length,
+      documentos: documentosAImprimir.length,
+      territorios: recency.length,
+    },
   };
 }

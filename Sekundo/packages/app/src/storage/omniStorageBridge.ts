@@ -856,6 +856,11 @@ export async function collectFullSiteOmniBundleFromStorage(
   for (const id of eventIds) {
     const state = await localStore.loadEventState(id);
     if (!state) continue;
+    // Preserve strict Local-PC vs Google-Drive isolation: exclude Drive-linked events from local Omni-CSV backups
+    if (state.config?.driveSync?.fileId || id.startsWith('drive_')) {
+      seenEventIds.add(id);
+      continue;
+    }
     const rawSkeleton = (await localStore.loadSkeleton(id)) || [];
     const engines = getActiveEngines(state.config);
 

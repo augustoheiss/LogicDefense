@@ -14,6 +14,7 @@ import {
   derivePublicKeyFromSeed,
   signPacket,
   verifyPacket,
+  sha512Sync,
 } from '../share/signedPacket';
 import {
   toBase64URL,
@@ -287,8 +288,8 @@ async function computeRfc7638Thumbprint(jwk: Ed25519PublicKeyJwk): Promise<strin
     const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
     return toBase64URL(new Uint8Array(digest));
   }
-  // Fallback deterministic base64url prefix if subtle is absent in constrained runtimes
-  return toBase64URL(bytes.slice(0, 32));
+  // Collision-resistant pure-JS fallback (first 32 bytes of SHA-512 over full canonical JWK)
+  return toBase64URL(sha512Sync(bytes).subarray(0, 32));
 }
 
 /**

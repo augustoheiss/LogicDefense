@@ -110,14 +110,15 @@ export async function getAnalysisContext(
 ): Promise<APIExecutionResult<PublicAnalysisContextResponse>> {
   const startTime = Date.now();
   try {
-    const url = new URL(`${baseUrl.replace(/\/$/, '')}/api/v1/public/analysis-context`);
+    const safeOrigin = assertSafePublicApiBaseUrl(baseUrl);
+    const url = new URL(`${safeOrigin.origin}/api/v1/public/analysis-context`);
     if (params?.as_of_date) url.searchParams.append('as_of_date', params.as_of_date);
     if (params?.start_date) url.searchParams.append('start_date', params.start_date);
     if (params?.end_date) url.searchParams.append('end_date', params.end_date);
 
     const res = await fetch(url.toString(), {
       method: 'GET',
-      headers: getPublicApiHeaders(apiKey),
+      headers: getPublicApiHeaders(apiKey, undefined, { targetBaseUrl: safeOrigin.origin }),
     });
 
     const latencyMs = Date.now() - startTime;
@@ -164,12 +165,13 @@ export async function exportSpreadsheetCsv(
 ): Promise<APIExecutionResult<string>> {
   const startTime = Date.now();
   try {
-    const url = new URL(`${baseUrl.replace(/\/$/, '')}/api/v1/public/spreadsheet/export`);
+    const safeOrigin = assertSafePublicApiBaseUrl(baseUrl);
+    const url = new URL(`${safeOrigin.origin}/api/v1/public/spreadsheet/export`);
     if (download) url.searchParams.append('download', 'true');
 
     const res = await fetch(url.toString(), {
       method: 'GET',
-      headers: getPublicApiHeaders(apiKey),
+      headers: getPublicApiHeaders(apiKey, undefined, { targetBaseUrl: safeOrigin.origin }),
     });
 
     const latencyMs = Date.now() - startTime;
@@ -229,11 +231,12 @@ export async function appendToSpreadsheet(
 ): Promise<APIExecutionResult<AppendSpreadsheetResponse>> {
   const startTime = Date.now();
   try {
-    const url = `${baseUrl.replace(/\/$/, '')}/api/v1/public/spreadsheet/append`;
+    const safeOrigin = assertSafePublicApiBaseUrl(baseUrl);
+    const url = `${safeOrigin.origin}/api/v1/public/spreadsheet/append`;
 
     const res = await fetch(url, {
       method: 'POST',
-      headers: getPublicApiHeaders(apiKey),
+      headers: getPublicApiHeaders(apiKey, undefined, { targetBaseUrl: safeOrigin.origin }),
       body: JSON.stringify(payload),
     });
 
@@ -339,11 +342,14 @@ export async function getAgentPrompt(
 ): Promise<APIExecutionResult<PublicAgentPromptResponse | string>> {
   const startTime = Date.now();
   try {
-    const url = new URL(`${baseUrl.replace(/\/$/, '')}/api/v1/public/agent-prompt`);
+    const safeOrigin = assertSafePublicApiBaseUrl(baseUrl);
+    const url = new URL(`${safeOrigin.origin}/api/v1/public/agent-prompt`);
     if (profile) url.searchParams.append('profile', profile);
     if (format) url.searchParams.append('format', format);
 
-    const headers = apiKey ? getPublicApiHeaders(apiKey) : { 'Content-Type': 'application/json' };
+    const headers = apiKey
+      ? getPublicApiHeaders(apiKey, undefined, { targetBaseUrl: safeOrigin.origin })
+      : { 'Content-Type': 'application/json' };
     const res = await fetch(url.toString(), {
       method: 'GET',
       headers,

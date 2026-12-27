@@ -14,7 +14,19 @@ import { Platform } from 'react-native';
 export const GOOGLE_DRIVE_MINIMAL_SCOPE =
   'https://www.googleapis.com/auth/drive.file openid email profile';
 
+/**
+ * Optional Dual-Mode scope for Folder Sandbox zero-click discovery of shared `Sekundo/` subfolders
+ * and manually dropped spreadsheets (`drive.readonly` is read-only; never grants full write-all `drive`).
+ * Free for Google Workspace Internal or up to 100 Test Users in Google Cloud Console;
+ * requires CASA Tier 2 only if published publicly to >100 unknown consumer Gmail accounts.
+ */
+export const GOOGLE_DRIVE_READONLY_DISCOVERY_SCOPE =
+  'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly openid email profile';
+
+export type GoogleDriveDiscoveryMode = 'folder_sandbox_casa_free' | 'folder_sandbox_readonly';
+
 const LOCAL_CLIENT_ID_STORAGE_KEY = 'sekundo:google_oauth_client_id_v1';
+const LOCAL_DISCOVERY_MODE_STORAGE_KEY = 'sekundo:google_drive_discovery_mode_v1';
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
 
 export interface GoogleDriveSession {
@@ -23,6 +35,34 @@ export interface GoogleDriveSession {
   email: string;
   name: string;
   picture?: string;
+  discoveryMode: GoogleDriveDiscoveryMode;
+  grantedReadonlyDiscovery: boolean;
+}
+
+export function getConfiguredDriveDiscoveryMode(): GoogleDriveDiscoveryMode {
+  const envMode = String(process.env.EXPO_PUBLIC_GOOGLE_DRIVE_DISCOVERY_MODE || '').trim();
+  if (envMode === 'folder_sandbox_readonly' || envMode === 'zero_click_email') {
+    return 'folder_sandbox_readonly';
+  }
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+    try {
+      const saved = String(window.localStorage.getItem(LOCAL_DISCOVERY_MODE_STORAGE_KEY) || '').trim();
+      if (saved === 'folder_sandbox_readonly') return 'folder_sandbox_readonly';
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return 'folder_sandbox_casa_free';
+}
+
+export function saveLocalDriveDiscoveryMode(mode: GoogleDriveDiscoveryMode): void {
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.setItem(LOCAL_DISCOVERY_MODE_STORAGE_KEY, mode);
+    } catch {
+      // ignore storage quota
+    }
+  }
 }
 
 // Strictly in-RAM OAuth session & optional Picker API key (zero localStorage persistence of keys/tokens)
@@ -163,10 +203,19 @@ async function fetchGoogleUserProfile(
 export async function signInWithGoogleDrive(options: {
   clientIdOverride?: string;
   forceSelectAccount?: boolean;
+  discoveryModeOverride?: GoogleDriveDiscoveryMode;
 } = {}): Promise<GoogleDriveSession> {
+  const targetMode: GoogleDriveDiscoveryMode =
+    options.discoveryModeOverride || getConfiguredDriveDiscoveryMode();
+
   if (!options.forceSelectAccount) {
     const existing = getActiveGoogleDriveSession();
-    if (existing) return existing;
+    if (
+      existing &&
+      (targetMode === 'folder_sandbox_casa_free' || existing.grantedReadonlyDiscovery)
+    ) {
+      return existing;
+    }
   }
 
   const clientId = String(options.clientIdOverride || getConfiguredGoogleClientId()).trim();
@@ -177,8 +226,16 @@ export async function signInWithGoogleDrive(options: {
   }
 
   await loadGoogleIdentityScript();
+  const requestedScope =
+    targetMode === 'folder_sandbox_readonly'
+      ? GOOGLE_DRIVE_READONLY_DISCOVERY_SCOPE
+      : GOOGLE_DRIVE_MINIMAL_SCOPE;
 
-  const tokenResp = await new Promise<{ access_token: string; expires_in?: number }>(
+  const tokenResp = await new Promise<{
+    access_token: string;
+    expires_in?: number;
+    grantedReadonlyDiscovery: boolean;
+  }>(
     (resolve, reject) => {
       const oauth2 = (window as any).google?.accounts?.oauth2;
       if (!oauth2?.initTokenClient) {
@@ -187,7 +244,8 @@ export async function signInWithGoogleDrive(options: {
       }
       const tokenClient = oauth2.initTokenClient({
         client_id: clientId,
-        scope: GOOGLE_DRIVE_MINIMAL_SCOPE,
+        scope: requestedScope,
+        include_granted_scopes: true,
         callback: (resp: any) => {
           if (resp?.error) {
             reject(
@@ -210,10 +268,16 @@ export async function signInWithGoogleDrive(options: {
                   oauth2.hasGrantedAllScopes(resp, 'https://www.googleapis.com/auth/drive.file')
                 )
               : grantedScopeStr.includes('https://www.googleapis.com/auth/drive.file');
-          if (!hasDriveFile) {
+          const hasDriveReadonly =
+            typeof oauth2.hasGrantedAllScopes === 'function'
+              ? Boolean(
+                  oauth2.hasGrantedAllScopes(resp, 'https://www.googleapis.com/auth/drive.readonly')
+                )
+              : grantedScopeStr.includes('https://www.googleapis.com/auth/drive.readonly');
+          if (!hasDriveFile && !hasDriveReadonly) {
             reject(
               new Error(
-                'Marque a caixinha de permissão do Google Drive ("apenas os arquivos que você usa com este app") na tela do Google antes de clicar em Continuar.'
+                'Marque a caixinha de permissão do Google Drive na tela do Google antes de clicar em Continuar.'
               )
             );
             return;
@@ -221,6 +285,7 @@ export async function signInWithGoogleDrive(options: {
           resolve({
             access_token: String(resp.access_token),
             expires_in: Number(resp.expires_in || 3500),
+            grantedReadonlyDiscovery: hasDriveReadonly,
           });
         },
         error_callback: (err: any) => {
@@ -246,6 +311,10 @@ export async function signInWithGoogleDrive(options: {
     email: profile.email,
     name: profile.name,
     picture: profile.picture,
+    discoveryMode: tokenResp.grantedReadonlyDiscovery
+      ? 'folder_sandbox_readonly'
+      : 'folder_sandbox_casa_free',
+    grantedReadonlyDiscovery: tokenResp.grantedReadonlyDiscovery,
   };
   activeRamSession = session;
   return session;

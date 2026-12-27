@@ -136,18 +136,28 @@ function colRefToIndex(ref) {
   return Math.max(0, n - 1);
 }
 
+const MAX_XLSX_ENTRIES = 128;
+const MAX_XLSX_ENTRY_BYTES = 10 * 1024 * 1024;
+const MAX_XLSX_TOTAL_BYTES = 25 * 1024 * 1024;
+
 /**
- * Zero-dependency OpenXML `.xlsx` ZIP reader supporting method=0 (stored) and method=8 (DEFLATE).
+ * Zero-dependency OpenXML `.xlsx` ZIP reader supporting method=0 (stored) and method=8 (DEFLATE)
+ * with strict ZIP-bomb decompression bounds (HIGH-03).
  */
 export function parseXlsxBufferToGrid(buf) {
   const bytes = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
   const entries = new Map();
   let offset = 0;
+  let entryCount = 0;
+  let totalDecompressedBytes = 0;
   while (offset + 30 <= bytes.length) {
     const sig = bytes.readUInt32LE(offset);
     if (sig !== 0x04034b50) {
       offset++;
       continue;
+    }
+    if (++entryCount > MAX_XLSX_ENTRIES) {
+      throw new Error('XLSX Guard: archive exceeds maximum allowed entry count (128).');
     }
     const method = bytes.readUInt16LE(offset + 8);
     const compSize = bytes.readUInt32LE(offset + 18);
@@ -155,13 +165,27 @@ export function parseXlsxBufferToGrid(buf) {
     const extraLen = bytes.readUInt16LE(offset + 28);
     const nameStart = offset + 30;
     const dataStart = nameStart + nameLen + extraLen;
+    if (dataStart > bytes.length || compSize > bytes.length - dataStart) break;
     const entryName = bytes.subarray(nameStart, nameStart + nameLen).toString('utf8');
     const rawSlice = bytes.subarray(dataStart, dataStart + compSize);
     if (entryName.endsWith('.xml')) {
       try {
-        const xmlBuf = method === 8 ? zlib.inflateRawSync(rawSlice) : rawSlice;
+        const xmlBuf =
+          method === 8
+            ? zlib.inflateRawSync(rawSlice, { maxOutputLength: MAX_XLSX_ENTRY_BYTES })
+            : rawSlice;
+        if (xmlBuf.length > MAX_XLSX_ENTRY_BYTES) {
+          throw new Error('XLSX Guard: entry exceeds maximum decompressed size.');
+        }
+        totalDecompressedBytes += xmlBuf.length;
+        if (totalDecompressedBytes > MAX_XLSX_TOTAL_BYTES) {
+          throw new Error('XLSX Guard: archive exceeds cumulative decompressed size cap (25 MB).');
+        }
         entries.set(entryName, xmlBuf.toString('utf8'));
-      } catch {
+      } catch (err) {
+        if (String(err?.message || '').includes('XLSX Guard') || err?.code === 'ERR_BUFFER_TOO_LARGE') {
+          throw err;
+        }
         // skip corrupted XML slice
       }
     }
@@ -307,7 +331,7 @@ export function runGisQualityPreflightOffline(addresses, territories, historyByT
   // Overdue open territories & operator load concentration
   const overdueOpen60d = [];
   const overdueOpen90d = [];
-  const openCountByOperator = {};
+  const openCountByOperator = Object.create(null);
   for (const t of territories) {
     const hist = historyByTerritory[t.territoryNumber];
     const cycles = Array.isArray(hist?.cycles) ? hist.cycles : Array.isArray(hist) ? hist : [];

@@ -22,7 +22,12 @@ import { normalizePersonKey } from '../roster/participantDirectory';
 import type { LedgerOperation } from './operationLedger';
 import { reconcileLedgers } from './operationLedger';
 import type { ActivityLogEntry } from '../audit/activityLogEngine';
-import { mergeActivityLogs, appendActivityLogEntry } from '../audit/activityLogEngine';
+import {
+  mergeActivityLogs,
+  appendActivityLogEntry,
+  mergeActivityLogsAsync,
+  appendActivityLogEntryAsync,
+} from '../audit/activityLogEngine';
 import {
   type SpreadsheetAccessRole,
   hasAdminSealPrivilege,
@@ -180,6 +185,8 @@ export function applyIncomingCollabPacket(
     ledger: LedgerOperation[];
     activityLog: ActivityLogEntry[];
     verifyPub?: string;
+    /** HIGH-06: When true, reject legacy unsigned v2 rooms that lack an Ed25519 verifyPub. */
+    requireSignedV3?: boolean;
   },
   packet: CollabPacketPayloadV2
 ): CollabRoomStateReconcileResult {
@@ -276,6 +283,26 @@ export function applyIncomingCollabPacket(
       };
     }
   } else {
+    if (currentState.requireSignedV3) {
+      const securityAlert = appendActivityLogEntry(updatedActivityLog, {
+        eventId: currentState.eventId,
+        actorId: packet.author?.participantId || 'unknown',
+        actorName: packet.author?.fullName || 'Desconhecido',
+        actorGroup: packet.author?.groupTag || '',
+        actorRole: 'VIEWER',
+        actionType: 'UNAUTHORIZED_EDIT_ATTEMPT',
+        summary: 'Sala v2 legada sem assinatura Ed25519 (verifyPub) rejeitada pela política v3 estrita.',
+      });
+      return {
+        accepted: false,
+        rejectedReason: 'UNSIGNED_LEGACY_V2_REJECTED',
+        updatedSkeleton,
+        updatedRoster,
+        updatedLedger,
+        updatedActivityLog: securityAlert.updatedLog,
+      };
+    }
+
     if (Array.isArray(packet.activityEntries) && packet.activityEntries.length > 0) {
       updatedActivityLog = mergeActivityLogs(updatedActivityLog, packet.activityEntries);
     }
@@ -355,4 +382,68 @@ export function applyIncomingCollabPacket(
     updatedActivityLog,
     updatedPresence: packet.presence,
   };
+}
+
+/**
+ * Async variant of `applyIncomingCollabPacket` (HIGH-06):
+ * Seals merged and security-alert Activity Log entries with JCS + SHA-256 (`sha256:...`)
+ * instead of the legacy sync 64-bit FNV-1a chain, while preserving identical RBAC and Ed25519 rules.
+ */
+export async function applyIncomingCollabPacketAsync(
+  currentState: {
+    eventId: string;
+    roomId?: string;
+    skeleton: FlatSkeletonEntry[];
+    privilegeRoster: ParticipantProfile[];
+    ledger: LedgerOperation[];
+    activityLog: ActivityLogEntry[];
+    verifyPub?: string;
+    requireSignedV3?: boolean;
+  },
+  packet: CollabPacketPayloadV2
+): Promise<CollabRoomStateReconcileResult> {
+  const baseOutcome = applyIncomingCollabPacket(currentState, packet);
+
+  // Presence heartbeats or ID mismatches don't touch the activity log
+  if (
+    packet.kind === 'PRESENCE_HEARTBEAT' ||
+    baseOutcome.rejectedReason === 'EVENT_ID_MISMATCH' ||
+    baseOutcome.rejectedReason === 'ROOM_ID_MISMATCH'
+  ) {
+    return baseOutcome;
+  }
+
+  // Re-seal any appended security alert or merged incoming entries with JCS + SHA-256
+  if (!baseOutcome.accepted && baseOutcome.updatedActivityLog.length > currentState.activityLog.length) {
+    const alertEntry = baseOutcome.updatedActivityLog[baseOutcome.updatedActivityLog.length - 1];
+    const shaAlert = await appendActivityLogEntryAsync(currentState.activityLog, {
+      logId: alertEntry.logId,
+      eventId: alertEntry.eventId,
+      timestamp: alertEntry.timestamp,
+      hlc: alertEntry.hlc,
+      actorId: alertEntry.actorId,
+      actorName: alertEntry.actorName,
+      actorGroup: alertEntry.actorGroup,
+      actorRole: alertEntry.actorRole,
+      actionType: alertEntry.actionType,
+      summary: alertEntry.summary,
+    });
+    return {
+      ...baseOutcome,
+      updatedActivityLog: shaAlert.updatedLog,
+    };
+  }
+
+  if (baseOutcome.accepted && Array.isArray(packet.activityEntries) && packet.activityEntries.length > 0) {
+    const mergedSha = await mergeActivityLogsAsync(
+      currentState.activityLog,
+      packet.activityEntries
+    );
+    return {
+      ...baseOutcome,
+      updatedActivityLog: mergedSha,
+    };
+  }
+
+  return baseOutcome;
 }

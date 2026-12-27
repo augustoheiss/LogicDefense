@@ -29,6 +29,19 @@ export interface EventDriveSyncLink {
   fileId: string;
   /** Isolated workspace compartment */
   spaceId: 'unit_operations' | 'admin_governance' | 'unit_finance';
+  /** Optional Sekundo/ folder compartment ID */
+  compartmentId?:
+    | 'private_host'
+    | 'admin_governance'
+    | 'unit_finance'
+    | 'unit_operations'
+    | 'public_readonly';
+  /** Parent Google Drive folder ID inside the Sekundo/ sandbox */
+  folderId?: string;
+  /** Authoritative owner email reported by Google Drive API */
+  ownerEmail?: string;
+  /** Optional manual engine override chosen by the user when schema is custom */
+  forcedEngineId?: EngineId;
   /** Remote spreadsheet title */
   title: string;
   /** Direct Google Sheets URL */

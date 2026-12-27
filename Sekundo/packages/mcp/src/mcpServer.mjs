@@ -649,7 +649,42 @@ function canAttachAmbientSecret(targetUrl, defaultBaseUrl) {
  * rejecting absolute paths outside workdir, null bytes, `..` traversal, symlink escapes,
  * and disallowed file extensions.
  */
-export function resolveSafeWorkspacePath(rawPath, workdirOverride) {
+const PROTECTED_WORKSPACE_SEGMENTS = new Set(['.git', '.github', '.vscode', 'node_modules']);
+const PROTECTED_WORKSPACE_FILES = new Set([
+  'package.json',
+  'package-lock.json',
+  'tsconfig.json',
+  'docker-compose.yml',
+  'docker-compose.yaml',
+]);
+const MAX_WORKSPACE_READ_BYTES = 10 * 1024 * 1024; // 10 MB hard cap for local workspace tool reads
+
+function readBoundedWorkspaceFile(rawPath, encoding = 'utf8', maxBytes = MAX_WORKSPACE_READ_BYTES) {
+  const safePath = resolveSafeWorkspacePath(rawPath);
+  const fd = fs.openSync(safePath, fs.constants.O_RDONLY);
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) {
+      throw new Error('Path Guard: target path is not a regular file.');
+    }
+    if (stat.size > maxBytes) {
+      throw new Error(`Path Guard: file exceeds maximum allowed size (${Math.round(maxBytes / (1024 * 1024))} MB).`);
+    }
+    const buf = Buffer.alloc(stat.size);
+    let offset = 0;
+    while (offset < stat.size) {
+      const bytesRead = fs.readSync(fd, buf, offset, stat.size - offset, offset);
+      if (bytesRead <= 0) break;
+      offset += bytesRead;
+    }
+    const slice = buf.subarray(0, offset);
+    return { safePath, data: encoding ? slice.toString(encoding) : slice };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+export function resolveSafeWorkspacePath(rawPath, workdirOverride, { forWrite = false } = {}) {
   const input = String(rawPath || '').trim();
   if (!input || input.includes('\0')) {
     throw new Error('Path Guard: invalid or empty file path.');
@@ -661,6 +696,17 @@ export function resolveSafeWorkspacePath(rawPath, workdirOverride) {
   const rel = path.relative(realBase, resolved);
   if (rel.startsWith('..') || path.isAbsolute(rel)) {
     throw new Error('Path Guard: path traversal outside workspace directory is forbidden.');
+  }
+
+  if (forWrite) {
+    const segments = rel.split(path.sep).map((s) => s.toLowerCase());
+    if (segments.some((s) => PROTECTED_WORKSPACE_SEGMENTS.has(s))) {
+      throw new Error('Path Guard: writing inside protected system/VCS directories (.git/.github/node_modules) is forbidden.');
+    }
+    const baseName = path.basename(resolved).toLowerCase();
+    if (PROTECTED_WORKSPACE_FILES.has(baseName)) {
+      throw new Error(`Path Guard: overwriting protected manifest "${baseName}" is forbidden.`);
+    }
   }
 
   const ext = path.extname(resolved).toLowerCase();
@@ -842,18 +888,26 @@ export async function executeTool(name, args = {}) {
       });
 
     case 'sekundo_ritual_approve': {
-      // HITL separation of duty (MEDIUM-12): prevent autonomous agent self-approval using propose token
+      // HITL separation of duty (HIGH-04 / MEDIUM-12): require explicit per-call human approvalToken;
+      // NEVER fall back to an ambient env token that an autonomous LLM could self-invoke.
       if (args.humanConfirmed !== true) {
         return {
           ok: false,
           error: 'HITL Guard: explicit humanConfirmed: true is required before approving a governed ritual.',
         };
       }
-      const approvalToken = String(args.approvalToken || process.env.SEKUNDO_A2A_APPROVAL_TOKEN || '').trim();
+      const approvalToken = String(args.approvalToken || '').trim();
+      const proposeToken = String(process.env.SEKUNDO_A2A_TOKEN || '').trim();
       if (!approvalToken) {
         return {
           ok: false,
-          error: 'HITL Guard: separate human approvalToken (or SEKUNDO_A2A_APPROVAL_TOKEN) is required; ambient proposal token cannot self-approve.',
+          error: 'HITL Guard: explicit out-of-band human approvalToken argument is required; ambient tokens cannot self-approve.',
+        };
+      }
+      if (proposeToken && approvalToken === proposeToken) {
+        return {
+          ok: false,
+          error: 'HITL Guard: approvalToken must be distinct from the agent proposal bearer token.',
         };
       }
       return await executeTool('sekundo_a2a_send', {
@@ -1087,7 +1141,7 @@ export async function executeTool(name, args = {}) {
       const rendered = renderBoardToPdfBuffer(boardInput, { editable, embedSource });
       let savedPath = null;
       if (args.outputPath) {
-        savedPath = resolveSafeWorkspacePath(args.outputPath);
+        savedPath = resolveSafeWorkspacePath(args.outputPath, undefined, { forWrite: true });
         if (path.extname(savedPath).toLowerCase() !== '.pdf') {
           throw new Error('Path Guard: outputPath for sekundo_board_render_pdf must end with .pdf.');
         }
@@ -1129,9 +1183,8 @@ export async function executeTool(name, args = {}) {
       }
       let participants = Array.isArray(args.participants) ? args.participants : [];
       if (participants.length === 0 && args.participantsPath) {
-        const pPath = resolveSafeWorkspacePath(args.participantsPath);
+        const { safePath: pPath, data: rawText } = readBoundedWorkspaceFile(args.participantsPath, 'utf8');
         const ext = path.extname(pPath).toLowerCase();
-        const rawText = fs.readFileSync(pPath, 'utf8');
         if (ext === '.csv') {
           participants = importPrivilegeMatrixCsv(rawText).participants;
         } else {
@@ -1173,8 +1226,9 @@ export async function executeTool(name, args = {}) {
       let csvText = typeof args.csvText === 'string' ? args.csvText : '';
       let sourcePath = null;
       if (!csvText && args.csvPath) {
-        sourcePath = resolveSafeWorkspacePath(args.csvPath);
-        csvText = fs.readFileSync(sourcePath, 'utf8');
+        const readRes = readBoundedWorkspaceFile(args.csvPath, 'utf8');
+        sourcePath = readRes.safePath;
+        csvText = readRes.data;
       }
       if (!csvText.trim()) {
         return { ok: false, error: 'Provide either csvText or a safe workspace csvPath.' };
@@ -1197,8 +1251,8 @@ export async function executeTool(name, args = {}) {
     case 'sekundo_schedule_auto_assign': {
       let participants = Array.isArray(args.participants) ? args.participants : [];
       if (participants.length === 0 && args.participantsPath) {
-        const pPath = resolveSafeWorkspacePath(args.participantsPath);
-        const raw = JSON.parse(fs.readFileSync(pPath, 'utf8'));
+        const { data: rawStr } = readBoundedWorkspaceFile(args.participantsPath, 'utf8');
+        const raw = JSON.parse(rawStr);
         participants = Array.isArray(raw) ? raw : Array.isArray(raw?.participants) ? raw.participants : [];
       }
       const result = autoAssignScheduleOffline({
@@ -1210,7 +1264,7 @@ export async function executeTool(name, args = {}) {
       let savedBoardYamlPath = null;
       let boardSdocYaml = null;
       if (args.outputBoardYamlPath) {
-        savedBoardYamlPath = resolveSafeWorkspacePath(args.outputBoardYamlPath);
+        savedBoardYamlPath = resolveSafeWorkspacePath(args.outputBoardYamlPath, undefined, { forWrite: true });
         const built = buildBoardSdocYaml({
           title: args.title || 'QUADRO DE DESIGNACOES',
           subtitle: args.subtitle || 'Escala Prevista — Sekundo MCP v3.2',
@@ -1229,12 +1283,14 @@ export async function executeTool(name, args = {}) {
       let sourcePath = null;
       let fileName = args.fileName || '';
       if (args.inputPath) {
-        sourcePath = resolveSafeWorkspacePath(args.inputPath);
+        const isXlsx = path.extname(String(args.inputPath)).toLowerCase() === '.xlsx';
+        const readRes = readBoundedWorkspaceFile(args.inputPath, isXlsx ? null : 'utf8');
+        sourcePath = readRes.safePath;
         fileName = path.basename(sourcePath);
-        if (path.extname(sourcePath).toLowerCase() === '.xlsx') {
-          buffer = fs.readFileSync(sourcePath);
+        if (isXlsx) {
+          buffer = readRes.data;
         } else {
-          text = fs.readFileSync(sourcePath, 'utf8');
+          text = readRes.data;
         }
       }
       if (!buffer && !text.trim()) {
@@ -1270,7 +1326,10 @@ export async function executeTool(name, args = {}) {
       }
       let savedGeoJsonPath = null;
       if (args.outputGeoJsonPath) {
-        savedGeoJsonPath = resolveSafeWorkspacePath(args.outputGeoJsonPath);
+        savedGeoJsonPath = resolveSafeWorkspacePath(args.outputGeoJsonPath, undefined, { forWrite: true });
+        if (!['.geojson', '.json'].includes(path.extname(savedGeoJsonPath).toLowerCase())) {
+          throw new Error('Path Guard: outputGeoJsonPath must end with .geojson or .json.');
+        }
         fs.mkdirSync(path.dirname(savedGeoJsonPath), { recursive: true });
         fs.writeFileSync(savedGeoJsonPath, JSON.stringify(imported.geojson, null, 2), 'utf8');
       }
@@ -1295,8 +1354,8 @@ export async function executeTool(name, args = {}) {
     case 'sekundo_territory_recency_and_assign': {
       let territories = Array.isArray(args.territories) ? args.territories : [];
       if (territories.length === 0 && args.registryPath) {
-        const regPath = resolveSafeWorkspacePath(args.registryPath);
-        const parsed = JSON.parse(fs.readFileSync(regPath, 'utf8'));
+        const { data: rawStr } = readBoundedWorkspaceFile(args.registryPath, 'utf8');
+        const parsed = JSON.parse(rawStr);
         territories = Array.isArray(parsed?.territories) ? parsed.territories : [];
       }
       const report = computeTerritoryRecencyAndAssignOffline({
@@ -1315,8 +1374,8 @@ export async function executeTool(name, args = {}) {
       let territories = Array.isArray(args.territories) ? args.territories : [];
       let addresses = Array.isArray(args.addresses) ? args.addresses : [];
       if (args.registryPath && (territories.length === 0 || addresses.length === 0)) {
-        const regPath = resolveSafeWorkspacePath(args.registryPath);
-        const parsed = JSON.parse(fs.readFileSync(regPath, 'utf8'));
+        const { data: rawStr } = readBoundedWorkspaceFile(args.registryPath, 'utf8');
+        const parsed = JSON.parse(rawStr);
         if (territories.length === 0 && Array.isArray(parsed?.territories)) territories = parsed.territories;
         if (addresses.length === 0 && Array.isArray(parsed?.addresses)) addresses = parsed.addresses;
       }
@@ -1489,16 +1548,13 @@ export async function handleJsonRpcRequest(msg) {
   }
 }
 
-// Start stdio transport when executed directly
+// Start stdio transport when executed directly (LOW-02: bounded chunk buffering before newline)
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/'))) {
-  const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-  rl.on('line', async (line) => {
-    if (Buffer.byteLength(line, 'utf8') > MAX_STDIN_LINE_BYTES) {
-      process.stdout.write(
-        JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request line exceeds 1 MB limit' } }) + '\n'
-      );
-      return;
-    }
+  let pendingChunks = [];
+  let pendingBytes = 0;
+  let discardingOversized = false;
+
+  const processLine = async (line) => {
     const trimmed = line.trim();
     if (!trimmed) return;
     try {
@@ -1511,6 +1567,41 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '
       process.stdout.write(
         JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }) + '\n'
       );
+    }
+  };
+
+  process.stdin.on('data', (chunk) => {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8');
+    let start = 0;
+    while (start < buf.length) {
+      const nlIdx = buf.indexOf(0x0a, start);
+      const slice = nlIdx === -1 ? buf.subarray(start) : buf.subarray(start, nlIdx);
+      if (!discardingOversized) {
+        pendingBytes += slice.length;
+        if (pendingBytes > MAX_STDIN_LINE_BYTES) {
+          discardingOversized = true;
+          pendingChunks = [];
+          pendingBytes = 0;
+          process.stdout.write(
+            JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request line exceeds 1 MB limit' } }) + '\n'
+          );
+        } else if (slice.length > 0) {
+          pendingChunks.push(slice);
+        }
+      }
+      if (nlIdx !== -1) {
+        if (!discardingOversized) {
+          const fullLine = Buffer.concat(pendingChunks).toString('utf8');
+          pendingChunks = [];
+          pendingBytes = 0;
+          void processLine(fullLine);
+        } else {
+          discardingOversized = false;
+        }
+        start = nlIdx + 1;
+      } else {
+        break;
+      }
     }
   });
 }

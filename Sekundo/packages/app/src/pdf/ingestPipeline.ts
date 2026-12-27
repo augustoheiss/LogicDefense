@@ -365,7 +365,7 @@ export async function* streamPdfToSdocIngestion(
   try {
     const pdfjsLib = await loadPdfJsLocalFirst();
     if (pdfjsLib) {
-      const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice(0) });
+      const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice(0), isEvalSupported: false });
       const pdfProxy = await loadingTask.promise;
       const totalPages = Math.min(pdfProxy.numPages || pageCount, 50);
 

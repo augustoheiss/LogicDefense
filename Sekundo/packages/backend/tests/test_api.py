@@ -33,9 +33,15 @@ def test_signaling_room_lifecycle():
     response = client.get(f"/signal/room/{room_id}/offer")
     assert response.status_code == 204
 
-    # 3. Post SDP Offer
+    # 3. Post SDP Offer (requires host_token -> rejects unauthenticated offer with 403)
     offer_payload = {"sdp": "v=0\no=- 0 0 IN IP4 127.0.0.1...", "type": "offer"}
-    response = client.post(f"/signal/room/{room_id}/offer", json=offer_payload)
+    unauth_offer = client.post(f"/signal/room/{room_id}/offer", json=offer_payload)
+    assert unauth_offer.status_code == 403
+    response = client.post(
+        f"/signal/room/{room_id}/offer",
+        headers={"X-Room-Host-Token": room_data["host_token"]},
+        json=offer_payload,
+    )
     assert response.status_code == 200
     assert response.json()["status"] == "offer_stored"
 

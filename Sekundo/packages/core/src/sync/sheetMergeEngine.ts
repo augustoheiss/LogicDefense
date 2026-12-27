@@ -15,6 +15,11 @@
 import type { FlatSkeletonEntry } from '../skeleton/types';
 import type { ParticipantProfile } from '../roster/participantDirectory';
 
+const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+function isSafeObjectKey(key: string): boolean {
+  return Boolean(key) && !UNSAFE_OBJECT_KEYS.has(key);
+}
+
 export type MergeConflictPolicy = 'local_wins' | 'remote_wins';
 
 export interface MergeConflictRecord {
@@ -138,10 +143,14 @@ export function mergeFlatEntriesThreeWay(params: {
     const bMeta = (b?.meta || {}) as Record<string, any>;
     const lMeta = (l.meta || {}) as Record<string, any>;
     const rMeta = (r.meta || {}) as Record<string, any>;
-    const mergedMeta: Record<string, any> = { ...bMeta };
+    const mergedMeta: Record<string, any> = {};
+    for (const k of Object.keys(bMeta)) {
+      if (isSafeObjectKey(k)) mergedMeta[k] = bMeta[k];
+    }
     const allMetaKeys = new Set([...Object.keys(bMeta), ...Object.keys(lMeta), ...Object.keys(rMeta)]);
 
     for (const mk of allMetaKeys) {
+      if (!isSafeObjectKey(mk)) continue;
       const bv = bMeta[mk];
       const lv = lMeta[mk];
       const rv = rMeta[mk];
@@ -249,13 +258,17 @@ export function mergeParticipantsThreeWay(params: {
       continue;
     }
 
-    const mergedCaps: Record<string, boolean> = { ...(b?.capabilities || {}) };
+    const mergedCaps: Record<string, boolean> = {};
+    for (const k of Object.keys(b?.capabilities || {})) {
+      if (isSafeObjectKey(k)) mergedCaps[k] = Boolean(b?.capabilities?.[k]);
+    }
     const allCapKeys = new Set([
       ...Object.keys(b?.capabilities || {}),
       ...Object.keys(l.capabilities || {}),
       ...Object.keys(r.capabilities || {}),
     ]);
     for (const ck of allCapKeys) {
+      if (!isSafeObjectKey(ck)) continue;
       const bv = b?.capabilities?.[ck];
       const lv = l.capabilities?.[ck];
       const rv = r.capabilities?.[ck];

@@ -45,6 +45,8 @@ MAX_TOTAL_BLOBS = 2000
 MAX_TOTAL_RELAY_BYTES = 64 * 1024 * 1024       # 64 MB global memory ceiling (OOMKill guard)
 MAX_BLOBS_PER_IP = 64                          # Per-IP cap so 1 IP cannot exhaust global 30-day blob budget (HIGH-05)
 MAX_BLOB_BYTES_PER_IP = 4 * 1024 * 1024        # 4 MB per IP
+MAX_ROOMS_PER_IP = 16                          # Per-IP cap on sync rooms created (CRIT-02)
+MAX_ROOM_BYTES_PER_IP = 2 * 1024 * 1024        # 2 MB per IP across sync rooms (CRIT-02)
 MAX_RATE_BUCKETS = 10_000
 RATE_LIMIT_WINDOW_SECONDS = 60
 RATE_LIMIT_MAX_WRITES_PER_WINDOW = 30
@@ -225,18 +227,26 @@ async def post_offer(
         raise HTTPException(status_code=413, detail="SDP payload exceeds 16 KB limit.")
 
     room = _rooms[clean_room_id]
-    if room.get("offer") is not None:
-        expected_hash = room.get("host_token_hash")
+    expected_hash = room.get("host_token_hash")
+    if expected_hash:
         provided_hash = (
             hashlib.sha256(x_room_host_token.strip().encode("utf-8")).hexdigest()
             if x_room_host_token and x_room_host_token.strip()
             else ""
         )
-        if not expected_hash or not hmac.compare_digest(provided_hash, expected_hash):
-            raise HTTPException(
-                status_code=409,
-                detail="SDP offer already registered for this room.",
+        if not hmac.compare_digest(provided_hash, expected_hash):
+            status_code = 409 if room.get("offer") is not None else 403
+            detail = (
+                "SDP offer already registered for this room."
+                if room.get("offer") is not None
+                else "Valid X-Room-Host-Token is required to publish an SDP offer for this room."
             )
+            raise HTTPException(status_code=status_code, detail=detail)
+    elif room.get("offer") is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="SDP offer already registered for this room.",
+        )
 
     room["offer"] = {"sdp": payload.sdp, "type": payload.type}
     room["last_active_at"] = time.time()
@@ -353,17 +363,32 @@ async def post_encrypted_sync_packet(
             detail="Zero-Knowledge violation: only AES-256-GCM encrypted packets are accepted.",
         )
 
-    if _current_relay_bytes() + _utf8_len(cipher) > MAX_TOTAL_RELAY_BYTES:
+    cipher_utf8_bytes = _utf8_len(cipher)
+    if _current_relay_bytes() + cipher_utf8_bytes > MAX_TOTAL_RELAY_BYTES:
         raise HTTPException(status_code=503, detail="Global relay memory ceiling reached.")
+
+    client_ip = _extract_client_ip(request)
+    ip_room_bytes = sum(
+        _utf8_len(p.get("cipher_packet"))
+        for r in _rooms.values()
+        if r.get("owner_ip") == client_ip
+        for p in r.get("encrypted_packets", [])
+    )
+    if ip_room_bytes + cipher_utf8_bytes > MAX_ROOM_BYTES_PER_IP:
+        raise HTTPException(status_code=503, detail="Per-IP sync relay memory budget reached.")
 
     now = time.time()
     if clean_room_id not in _rooms:
         if len(_rooms) >= MAX_TOTAL_ROOMS:
             raise HTTPException(status_code=503, detail="Relay room capacity reached.")
+        ip_rooms_count = sum(1 for r in _rooms.values() if r.get("owner_ip") == client_ip)
+        if ip_rooms_count >= MAX_ROOMS_PER_IP:
+            raise HTTPException(status_code=429, detail="Maximum sync rooms per IP reached.")
         _rooms[clean_room_id] = {
             "offer": None,
             "answer": None,
             "host_token_hash": None,
+            "owner_ip": client_ip,
             "candidates_offer": [],
             "candidates_answer": [],
             "encrypted_packets": [],
@@ -501,9 +526,21 @@ async def put_capability_blob(
                 detail="Invalid X-Sekundo-Write-Token for this capability blob.",
             )
 
-        delta_bytes = len(cipher) - len(existing.get("cipher_blob") or "")
-        if delta_bytes > 0 and _current_relay_bytes() + delta_bytes > MAX_TOTAL_RELAY_BYTES:
-            raise HTTPException(status_code=503, detail="Global relay memory ceiling reached.")
+        delta_bytes = _utf8_len(cipher) - _utf8_len(existing.get("cipher_blob") or "")
+        if delta_bytes > 0:
+            if _current_relay_bytes() + delta_bytes > MAX_TOTAL_RELAY_BYTES:
+                raise HTTPException(status_code=503, detail="Global relay memory ceiling reached.")
+            owner_ip = existing.get("owner_ip") or _extract_client_ip(request)
+            ip_bytes = sum(
+                _utf8_len(b.get("cipher_blob"))
+                for b in _blobs.values()
+                if b.get("owner_ip") == owner_ip
+            )
+            if ip_bytes + delta_bytes > MAX_BLOB_BYTES_PER_IP:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Per-IP capability blob storage budget reached.",
+                )
 
         existing["cipher_blob"] = cipher
         existing["updated_at"] = now

@@ -186,6 +186,17 @@ export async function extractSdocBundleFromPdf(
 
       let rawBytes: Uint8Array | null = null;
       if (streamObj instanceof PDFRawStream) {
+        // Guard against oversized compressed/uncompressed Smart PDF streams before decoding
+        const compressedLen = streamObj.contents?.byteLength ?? 0;
+        const paramsDict = streamObj.dict.lookupMaybe(PDFName.of('Params'), PDFDict);
+        const declaredSize = paramsDict?.lookup(PDFName.of('Size'));
+        const declaredNum =
+          declaredSize && typeof (declaredSize as any).asNumber === 'function'
+            ? Number((declaredSize as any).asNumber())
+            : 0;
+        if (compressedLen > MAX_EMBEDDED_SDOC_BYTES || declaredNum > MAX_EMBEDDED_SDOC_BYTES) {
+          continue;
+        }
         const decoded = decodePDFRawStream(streamObj).decode();
         rawBytes = decoded;
       } else if (typeof (streamObj as any).getContents === 'function') {

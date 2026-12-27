@@ -46,6 +46,195 @@ import {
 } from './googleDriveSheetsAdapter';
 
 const DRIVE_EVENT_PARTICIPANTS_PREFIX = 'sekundo:drive_event_participants_v1:';
+const TRUSTED_DRIVE_HOSTS_PREFIX = 'sekundo:trusted_drive_hosts_v1:';
+const PINNED_ROOT_FOLDER_PREFIX = 'sekundo:drive_pinned_root_v1:';
+const MANUAL_ENGINE_OVERRIDES_PREFIX = 'sekundo:drive_manual_engines_v1:';
+const FOLDER_DIAGNOSTICS_SUMMARY_KEY = 'sekundo:drive_folder_diag_summary_v1';
+
+/**
+ * Deterministic short scope hash for partitioning Drive trust/folder state per Google account
+ * on shared computers without storing raw email keys in localStorage key names.
+ */
+export function hashDriveAccountScope(accountEmail?: string | null): string {
+  const norm = String(accountEmail || 'anonymous').trim().toLowerCase();
+  let h = 0x811c9dc5;
+  for (let i = 0; i < norm.length; i++) {
+    h ^= norm.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return `acct_${(h >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+export interface TrustedDriveHostRecord {
+  ownerEmail: string;
+  trustedAtIso: string;
+  trustedFolderIds: string[];
+}
+
+export interface PinnedSekundoRootFolder {
+  folderId: string;
+  name: string;
+  webViewLink?: string;
+  pinnedAtIso: string;
+}
+
+export interface CachedFolderDiagnosticsSummary {
+  accountScope: string;
+  rootFolderName?: string;
+  totalFiles: number;
+  okCount: number;
+  warningCount: number;
+  errorCount: number;
+  quarantinedCount: number;
+  hasInheritanceLeak: boolean;
+  inheritanceLeakMessage?: string;
+  topProblemMessage?: string;
+  scannedAtIso: string;
+}
+
+export function loadTrustedDriveHosts(accountEmail?: string | null): TrustedDriveHostRecord[] {
+  const raw = readWebLs(`${TRUSTED_DRIVE_HOSTS_PREFIX}${hashDriveAccountScope(accountEmail)}`);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as TrustedDriveHostRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function trustDriveHostEmail(
+  accountEmail: string | null | undefined,
+  ownerEmail: string,
+  folderId?: string
+): TrustedDriveHostRecord[] {
+  const cleanOwner = String(ownerEmail || '').trim().toLowerCase();
+  if (!cleanOwner) return loadTrustedDriveHosts(accountEmail);
+  const existing = loadTrustedDriveHosts(accountEmail);
+  const found = existing.find((r) => r.ownerEmail === cleanOwner);
+  let next: TrustedDriveHostRecord[];
+  if (found) {
+    const folderIds =
+      folderId && !found.trustedFolderIds.includes(folderId)
+        ? [...found.trustedFolderIds, folderId]
+        : found.trustedFolderIds;
+    next = existing.map((r) =>
+      r.ownerEmail === cleanOwner ? { ...r, trustedFolderIds: folderIds } : r
+    );
+  } else {
+    next = [
+      ...existing,
+      {
+        ownerEmail: cleanOwner,
+        trustedAtIso: new Date().toISOString(),
+        trustedFolderIds: folderId ? [folderId] : [],
+      },
+    ];
+  }
+  writeWebLs(
+    `${TRUSTED_DRIVE_HOSTS_PREFIX}${hashDriveAccountScope(accountEmail)}`,
+    JSON.stringify(next)
+  );
+  return next;
+}
+
+export function revokeTrustedDriveHost(
+  accountEmail: string | null | undefined,
+  ownerEmail: string
+): TrustedDriveHostRecord[] {
+  const cleanOwner = String(ownerEmail || '').trim().toLowerCase();
+  const next = loadTrustedDriveHosts(accountEmail).filter((r) => r.ownerEmail !== cleanOwner);
+  writeWebLs(
+    `${TRUSTED_DRIVE_HOSTS_PREFIX}${hashDriveAccountScope(accountEmail)}`,
+    JSON.stringify(next)
+  );
+  return next;
+}
+
+export function loadPinnedSekundoRootFolder(
+  accountEmail?: string | null
+): PinnedSekundoRootFolder | null {
+  const raw = readWebLs(`${PINNED_ROOT_FOLDER_PREFIX}${hashDriveAccountScope(accountEmail)}`);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as PinnedSekundoRootFolder;
+    return parsed?.folderId ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function savePinnedSekundoRootFolder(
+  accountEmail: string | null | undefined,
+  folder: PinnedSekundoRootFolder | null
+): void {
+  const key = `${PINNED_ROOT_FOLDER_PREFIX}${hashDriveAccountScope(accountEmail)}`;
+  if (!folder) {
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.removeItem(key);
+      } catch {
+        // ignore
+      }
+    }
+    return;
+  }
+  writeWebLs(key, JSON.stringify(folder));
+}
+
+export function loadManualEngineOverrides(
+  accountEmail?: string | null
+): Record<string, EngineId> {
+  const raw = readWebLs(`${MANUAL_ENGINE_OVERRIDES_PREFIX}${hashDriveAccountScope(accountEmail)}`);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, EngineId>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveManualEngineOverride(
+  accountEmail: string | null | undefined,
+  fileId: string,
+  engineId: EngineId | null
+): Record<string, EngineId> {
+  const current = { ...loadManualEngineOverrides(accountEmail) };
+  if (engineId) current[fileId] = engineId;
+  else delete current[fileId];
+  writeWebLs(
+    `${MANUAL_ENGINE_OVERRIDES_PREFIX}${hashDriveAccountScope(accountEmail)}`,
+    JSON.stringify(current)
+  );
+  return current;
+}
+
+export function loadCachedFolderDiagnosticsSummary(): CachedFolderDiagnosticsSummary | null {
+  const raw = readWebLs(FOLDER_DIAGNOSTICS_SUMMARY_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as CachedFolderDiagnosticsSummary;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedFolderDiagnosticsSummary(
+  summary: CachedFolderDiagnosticsSummary | null
+): void {
+  if (!summary) {
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.removeItem(FOLDER_DIAGNOSTICS_SUMMARY_KEY);
+      } catch {
+        // ignore
+      }
+    }
+    return;
+  }
+  writeWebLs(FOLDER_DIAGNOSTICS_SUMMARY_KEY, JSON.stringify(summary));
+}
 
 export function buildDriveEventId(spaceId: SekundoSpaceId, fileId: string): string {
   return `drive_${spaceId}_${fileId}`;
@@ -225,8 +414,18 @@ export async function upsertDriveLinkedEventFromDecoded(params: {
   scheduleRegistry: FlatSkeletonEntry[];
   territoryRegistry: FlatSkeletonEntry[];
   participants: ParticipantProfile[];
+  detectedEngines?: EngineId[];
+  extraEngineEntries?: FlatSkeletonEntry[];
 }): Promise<UpsertDriveEventResult> {
-  const { binding, role = 'admin', scheduleRegistry, territoryRegistry, participants } = params;
+  const {
+    binding,
+    role = 'reader',
+    scheduleRegistry,
+    territoryRegistry,
+    participants,
+    detectedEngines = [],
+    extraEngineEntries = [],
+  } = params;
   assertSpaceShareAllowed(binding.spaceId, binding.modules);
   if (binding.spaceId === 'personal_finance') {
     throw new Error('Finanças Pessoais nunca podem ser vinculadas ao Google Drive.');
@@ -236,28 +435,36 @@ export async function upsertDriveLinkedEventFromDecoded(params: {
   const existing = await localStore.loadEventState(driveEventId);
   const nowIso = new Date().toISOString();
 
-  const engines: EngineId[] = [];
+  const enginesSet = new Set<EngineId>();
+  for (const eng of detectedEngines) {
+    if (eng) enginesSet.add(eng);
+  }
   if (
     scheduleRegistry.length > 0 ||
     binding.modules.includes('schedules') ||
     binding.modules.includes('privilege_matrix')
   ) {
-    engines.push('roster_assignments');
+    enginesSet.add('roster_assignments');
   }
   if (
     territoryRegistry.length > 0 ||
     binding.modules.includes('territories') ||
     binding.modules.includes('territory_cycles')
   ) {
-    engines.push('territory_logistics');
+    enginesSet.add('territory_logistics');
   }
-  if (engines.length === 0) {
-    engines.push('roster_assignments');
+  if (binding.spaceId === 'unit_finance' || binding.modules.includes('unit_finance')) {
+    enginesSet.add('financial_ledger');
   }
+  const engines = enginesSet.size > 0 ? Array.from(enginesSet) : (['generic_wbs'] as EngineId[]);
 
   const driveSync: EventDriveSyncLink = {
     fileId: binding.fileId,
     spaceId: shareableSpaceId,
+    ...(binding.compartmentId ? { compartmentId: binding.compartmentId } : {}),
+    ...(binding.folderId ? { folderId: binding.folderId } : {}),
+    ...(binding.ownerEmail ? { ownerEmail: binding.ownerEmail } : {}),
+    ...(binding.forcedEngineId ? { forcedEngineId: binding.forcedEngineId } : {}),
     title: binding.title,
     webViewLink: binding.webViewLink,
     modules: [...binding.modules],
@@ -286,13 +493,15 @@ export async function upsertDriveLinkedEventFromDecoded(params: {
 
   await localStore.saveEventState(driveEventId, eventState);
 
-  const combinedSkeleton =
+  const baseSkeleton =
     scheduleRegistry.length > 0 || territoryRegistry.length > 0
       ? buildCombinedMultiEngineSkeleton({
           scheduleRegistry,
           territoryRegistry,
         })
       : [];
+  const combinedSkeleton =
+    extraEngineEntries.length > 0 ? [...baseSkeleton, ...extraEngineEntries] : baseSkeleton;
 
   await localStore.saveSkeleton(driveEventId, combinedSkeleton);
 
@@ -353,9 +562,12 @@ export async function hydrateMissingDriveEventsFromStoredSnapshots(): Promise<nu
       ((!existingPrivs || existingPrivs.length === 0) && snapHasPrivs);
 
     if (needsHydration) {
+      // MED-07 Fix: Least-privilege hydration role (prefer binding.role, fallback to 'reader', NEVER escalate to 'admin')
+      const safeRole: 'admin' | 'reader' =
+        existingState?.config.driveSync?.role || binding.role || 'reader';
       await upsertDriveLinkedEventFromDecoded({
         binding: { ...binding, spaceId },
-        role: existingState?.config.driveSync?.role || 'admin',
+        role: safeRole,
         scheduleRegistry:
           allowsSchedules && existingSkeleton.length > 0
             ? selectEnginePartitionNodes(existingSkeleton, 'roster_assignments')
@@ -421,7 +633,10 @@ export async function syncDriveLinkedEvent(params: {
   }
 
   const allBindings = loadAllDriveSpaceBindings();
-  const storedBinding = allBindings[driveSync.spaceId];
+  const rawStoredBinding = allBindings[driveSync.spaceId];
+  // Only reuse stored space binding when it references the EXACT same fileId (prevents multi-spreadsheet revision corruption)
+  const storedBinding =
+    rawStoredBinding && rawStoredBinding.fileId === driveSync.fileId ? rawStoredBinding : undefined;
   const spaceDef = SEKUNDO_WORKSPACE_SPACES[driveSync.spaceId];
   const effectiveBinding: DriveSpaceBinding = {
     spaceId: driveSync.spaceId,
@@ -435,6 +650,7 @@ export async function syncDriveLinkedEvent(params: {
           ? driveSync.modules
           : [...spaceDef.defaultModules]) as SekundoSpaceModule[]
     ),
+    role: storedBinding?.role || driveSync.role,
     lastRevisionId: storedBinding?.lastRevisionId || driveSync.lastRevisionId,
     lastSyncedAtIso: storedBinding?.lastSyncedAtIso || driveSync.lastSyncedAtIso,
     lastSyncedByEmail: session.email,
@@ -447,17 +663,21 @@ export async function syncDriveLinkedEvent(params: {
       title: pulled.meta.name,
       webViewLink: pulled.meta.webViewLink,
       modules: pulled.decoded.modules.length > 0 ? pulled.decoded.modules : effectiveBinding.modules,
+      role: pulled.effectiveRole,
       lastRevisionId: pulled.meta.headRevisionId,
       lastSyncedAtIso: new Date().toISOString(),
       lastSyncedByEmail: session.email,
     };
     saveDriveSpaceBinding(updatedBinding);
+    const extraEngineEntries = (pulled.decoded.extraEngineTabs || []).flatMap((t) => t.entries);
     await upsertDriveLinkedEventFromDecoded({
       binding: updatedBinding,
       role: pulled.effectiveRole,
       scheduleRegistry: pulled.decoded.scheduleRegistry,
       territoryRegistry: pulled.decoded.territoryRegistry,
       participants: pulled.decoded.participants,
+      detectedEngines: pulled.decoded.detectedEngines,
+      extraEngineEntries,
     });
     return {
       eventId: event.config.id,

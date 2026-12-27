@@ -24,7 +24,7 @@ import {
   type CollabPacketPayloadV2,
   encodeEncryptedCollabPacket,
   decodeEncryptedCollabPacket,
-  applyIncomingCollabPacket,
+  applyIncomingCollabPacketAsync,
   signCollabPacket,
   diffSkeletonToLedgerOperations,
 } from '@sekundo/core';
@@ -38,6 +38,8 @@ export interface UseSimultaneousCollabProps {
   passphrase: string;
   verifyPub?: string;
   signSeed?: string;
+  /** HIGH-06: Enforce signed v3 rooms (reject legacy unsigned v2 rooms when true). */
+  requireSignedV3?: boolean;
   principal: AuthenticatedSessionPrincipal | null;
   skeleton: FlatSkeletonEntry[];
   privilegeRoster: ParticipantProfile[];
@@ -54,6 +56,7 @@ export function useSimultaneousCollab({
   passphrase,
   verifyPub,
   signSeed,
+  requireSignedV3 = false,
   principal,
   skeleton,
   privilegeRoster,
@@ -79,6 +82,7 @@ export function useSimultaneousCollab({
     passphrase,
     verifyPub,
     signSeed,
+    requireSignedV3,
     principal,
     skeleton,
     privilegeRoster,
@@ -91,6 +95,7 @@ export function useSimultaneousCollab({
     passphrase,
     verifyPub,
     signSeed,
+    requireSignedV3,
     principal,
     skeleton,
     privilegeRoster,
@@ -115,7 +120,7 @@ export function useSimultaneousCollab({
       const current = stateRef.current;
       const localLedger = await loadEventLedger(current.eventId);
 
-      const outcome = applyIncomingCollabPacket(
+      const outcome = await applyIncomingCollabPacketAsync(
         {
           eventId: current.eventId,
           roomId: current.roomId || undefined,
@@ -124,6 +129,7 @@ export function useSimultaneousCollab({
           ledger: localLedger,
           activityLog: current.activityLog,
           verifyPub: current.verifyPub,
+          requireSignedV3: current.requireSignedV3,
         },
         packet
       );
@@ -175,14 +181,16 @@ export function useSimultaneousCollab({
         const raw = ev?.data;
         if (!raw) return;
         try {
-          if (typeof raw === 'string' && stateRef.current.passphrase) {
-            const decoded = await decodeEncryptedCollabPacket(raw, stateRef.current.passphrase);
+          const activePass = stateRef.current.passphrase.trim();
+          if (typeof raw === 'string' && activePass) {
+            const decoded = await decodeEncryptedCollabPacket(raw, activePass);
             await handleIncomingDecryptedPacket(decoded);
-          } else if (typeof raw === 'object' && raw.protocol === 'SEKUNDO_COLLAB_v2') {
+          } else if (!activePass && typeof raw === 'object' && raw.protocol === 'SEKUNDO_COLLAB_v2') {
+            // HIGH-06: Plaintext BroadcastChannel objects are rejected whenever a room passphrase is active
             await handleIncomingDecryptedPacket(raw as CollabPacketPayloadV2);
           }
         } catch {
-          // ignore packet with different passphrase
+          // ignore packet with different passphrase or tampered payload
         }
       };
       return () => {
@@ -239,19 +247,33 @@ export function useSimultaneousCollab({
 
       seenPacketIdsRef.current.add(packet.packetId);
 
-      // Local BroadcastChannel (instant multi-tab sync)
+      // Encrypt once for both BroadcastChannel (HIGH-06: no plaintext cross-tab leakage) and Remote Relay
+      const cleanPass = current.passphrase.trim();
+      let cipherPacket: string | null = null;
+      if (cleanPass) {
+        try {
+          cipherPacket = await encodeEncryptedCollabPacket(packet, cleanPass);
+        } catch {
+          cipherPacket = null;
+        }
+      }
+
+      // Local BroadcastChannel (instant multi-tab sync — encrypted whenever passphrase is set)
       if (broadcastRef.current) {
         try {
-          broadcastRef.current.postMessage(packet);
+          if (cipherPacket) {
+            broadcastRef.current.postMessage(cipherPacket);
+          } else if (!cleanPass) {
+            broadcastRef.current.postMessage(packet);
+          }
         } catch {
           // ignore
         }
       }
 
       // Remote Zero-Knowledge Encrypted Relay Push
-      if (roomId && current.passphrase.trim()) {
+      if (roomId && cipherPacket) {
         try {
-          const cipherPacket = await encodeEncryptedCollabPacket(packet, current.passphrase);
           const res = await fetch(API.signal.syncPush(roomId), {
             method: 'POST',
             headers: getHeaders(),

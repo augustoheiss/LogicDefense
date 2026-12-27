@@ -8,7 +8,11 @@
 
 import type { OutputWriter, WriterInput } from '../doc/types';
 import { compileSdocToPdf, S89_4UP_SDOC_YAML, S13S_MULTICYCLE_SDOC_YAML } from '../doc/templates/builtinTemplates';
-import { buildAssignmentBoardSdocYaml } from '../doc/templates/assignmentBoardTemplate';
+import {
+  buildAssignmentBoardSdocYaml,
+  generateAssignmentBoardPdf,
+} from '../doc/templates/assignmentBoardTemplate';
+import { generateTerritoryS13AndCardsPDF } from '../pdf/s13Generator';
 import { autoGenerateSdocFromRegistry } from '../doc/schema';
 import { exportGranularCSV, type GranularExportOptions } from '../csv/granularExport';
 import { registryToYaml, type DataYamlExportOptions } from '../yaml/dataYaml';
@@ -58,14 +62,41 @@ export const pdfOutputWriter: OutputWriter<Uint8Array> = {
     let sdocYaml = input.sdocYaml;
     if (!sdocYaml) {
       const tplName = String(input.options?.template || '').toLowerCase();
+      if (tplName.includes('prioridade') || tplName.includes('priority_board')) {
+        const res = await generateTerritoryS13AndCardsPDF(input.registry, {
+          eventName: input.eventName,
+          serviceYear: input.options?.serviceYear as string | undefined,
+          mode: 'priority_board',
+          boardTemplate: input.options?.boardTemplate as any,
+          pageFormat: input.options?.pageFormat as any,
+          orientation: input.options?.orientation as any,
+          editableAcroForm: Boolean(input.options?.editableAcroForm),
+        });
+        return res.pdfBytes;
+      }
+      if (tplName.includes('quadra_cards') || tplName.includes('cartoes-quadra')) {
+        const res = await generateTerritoryS13AndCardsPDF(input.registry, {
+          eventName: input.eventName,
+          serviceYear: input.options?.serviceYear as string | undefined,
+          mode: 'quadra_cards',
+        });
+        return res.pdfBytes;
+      }
       if (tplName.includes('quadro') || tplName.includes('board')) {
-        sdocYaml = buildAssignmentBoardSdocYaml(input.registry, {
+        const res = await generateAssignmentBoardPdf(input.registry, {
           title: input.eventName ? `QUADRO DE DESIGNACOES — ${input.eventName}` : undefined,
           template: input.options?.boardTemplate as any,
           pageFormat: input.options?.pageFormat as any,
+          widthMm: typeof input.options?.widthMm === 'number' ? input.options.widthMm : undefined,
+          heightMm: typeof input.options?.heightMm === 'number' ? input.options.heightMm : undefined,
           orientation: input.options?.orientation as any,
           columns: input.options?.columns as any,
+          accentColor: typeof input.options?.accentColor === 'string' ? input.options.accentColor : undefined,
+          fontScale: typeof input.options?.fontScale === 'number' ? input.options.fontScale : undefined,
+          editableAcroForm: Boolean(input.options?.editableAcroForm),
+          embedSource: true,
         });
+        return res.pdfBytes;
       } else if (tplName.includes('territorio') || tplName.includes('multiciclo') || tplName.includes('ledger')) {
         sdocYaml = S13S_MULTICYCLE_SDOC_YAML;
       } else if (tplName.includes('4up') || tplName.includes('ficha') || tplName.includes('slips')) {
@@ -78,6 +109,7 @@ export const pdfOutputWriter: OutputWriter<Uint8Array> = {
       serviceYear: input.options?.serviceYear as string | undefined,
       blobs: input.options?.blobs as Record<string, Uint8Array> | undefined,
       stampPageNumbers: Boolean(input.options?.stampPageNumbers),
+      embedSource: { sdocYaml },
     });
     return pdfBytes;
   },
@@ -116,7 +148,17 @@ export const whatsappOutputWriter: OutputWriter<string> = {
       );
     }
     if (mode === 'meu_compromisso' || mode === 'individual_reminder') {
+      const targetKey = String(input.options?.slotKey || '').trim();
+      const targetPerson = String(input.options?.personName || '').trim().toLowerCase();
       const slot =
+        (targetKey ? input.registry.find((e) => e.key === targetKey) : undefined) ||
+        (targetPerson
+          ? input.registry.find((e) => {
+              const assigned = String((e.meta as any)?.assignedTo || e.value || '').trim().toLowerCase();
+              return assigned === targetPerson || assigned.includes(targetPerson);
+            })
+          : undefined) ||
+        input.registry.find((e) => e.type === 'slot' && e.value && e.value.trim() !== '') ||
         input.registry.find((e) => e.value && e.value.trim() !== '') ||
         input.registry[0] || {
           key: '01-01-01',

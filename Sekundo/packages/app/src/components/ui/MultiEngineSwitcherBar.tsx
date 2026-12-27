@@ -75,7 +75,7 @@ export function MultiEngineSwitcherBar({
       title: 'Cockpit Hoje & Rituais',
       routeKey: 'hoje',
       accentColor: colors.amber,
-      onPress: () => router.push('/hoje' as any),
+      onPress: () => router.push(`/hoje${query}` as any),
     },
     {
       id: 'nav-coin',

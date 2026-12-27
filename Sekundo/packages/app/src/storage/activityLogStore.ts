@@ -21,7 +21,7 @@ import {
   type ParticipantProfile,
   appendActivityLogEntryAsync,
   mergeActivityLogsAsync,
-  revalidateSavedSessionPrincipal,
+  revalidateSavedSessionPrincipalAsync,
   lockSessionWithPin,
   unlockSessionWithPinAsync,
 } from '@sekundo/core';
@@ -86,7 +86,7 @@ export async function loadTrustedSessionPrincipal(
     const parsed = JSON.parse(raw) as AuthenticatedSessionPrincipal;
     if (!parsed || !parsed.fullName) return null;
 
-    const check = revalidateSavedSessionPrincipal(parsed, roster, undefined, cleanScope);
+    const check = await revalidateSavedSessionPrincipalAsync(parsed, roster, cleanScope);
     if (!check.allowed || !check.principal) {
       return null;
     }

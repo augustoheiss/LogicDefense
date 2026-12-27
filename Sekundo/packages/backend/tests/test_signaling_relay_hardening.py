@@ -102,7 +102,14 @@ def test_room_entropy_128bit_and_sdp_overwrite_guard_m01():
     assert len(body["host_token"]) >= 24
 
     rid = body["room_id"]
-    assert client.post(f"/signal/room/{rid}/offer", json={"sdp": "v=0", "type": "offer"}).status_code == 200
+    # Unauthenticated initial offer must fail with 403 (HIGH-01)
+    assert client.post(f"/signal/room/{rid}/offer", json={"sdp": "v=0", "type": "offer"}).status_code == 403
+    # Legitimate host publishes initial offer with X-Room-Host-Token
+    assert client.post(
+        f"/signal/room/{rid}/offer",
+        headers={"X-Room-Host-Token": body["host_token"]},
+        json={"sdp": "v=0", "type": "offer"},
+    ).status_code == 200
     # Unauthenticated MITM overwrite must fail with 409
     assert client.post(f"/signal/room/{rid}/offer", json={"sdp": "v=0 evil", "type": "offer"}).status_code == 409
     # Legitimate host with X-Room-Host-Token can update offer

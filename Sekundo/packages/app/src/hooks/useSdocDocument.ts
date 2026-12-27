@@ -80,18 +80,33 @@ export function useSdocDocument({
 
         let resolvedYaml: string;
         if (explicitPreset && initialPreset !== 'saved-board') {
-          resolvedYaml =
-            initialPreset === 'territorios-multiciclo'
-              ? S13S_MULTICYCLE_SDOC_YAML
-              : initialPreset === 'fichas-4up'
-              ? S89_4UP_SDOC_YAML
-              : initialPreset === 'auto' && registry.length > 0
-              ? autoGenerateSdocFromRegistry(registry, eventName)
-              : buildAssignmentBoardSdocYaml(registry, {
-                  title: 'QUADRO DE DESIGNACOES',
-                  subtitle: `${eventName} — Folha Unica para Quadro de Avisos`,
-                  includeEditableFields: true,
-                });
+          if (initialPreset.startsWith('board:')) {
+            const [, tplRaw, fmtRaw, oriRaw] = initialPreset.split(':');
+            const template = (tplRaw in BOARD_TEMPLATES ? tplRaw : 'editorial_slate') as BoardTemplateId;
+            const pageFormat = (fmtRaw || 'a4') as PageFormatId;
+            const orientation = oriRaw === 'landscape' ? 'landscape' : 'portrait';
+            resolvedYaml = buildAssignmentBoardSdocYaml(registry, {
+              title: 'QUADRO DE DESIGNACOES',
+              subtitle: `${eventName} — Folha Unica ${pageFormat.toUpperCase()} para Quadro de Avisos`,
+              template,
+              pageFormat,
+              orientation,
+              includeEditableFields: true,
+            });
+          } else {
+            resolvedYaml =
+              initialPreset === 'territorios-multiciclo'
+                ? S13S_MULTICYCLE_SDOC_YAML
+                : initialPreset === 'fichas-4up'
+                ? S89_4UP_SDOC_YAML
+                : initialPreset === 'auto' && registry.length > 0
+                ? autoGenerateSdocFromRegistry(registry, eventName)
+                : buildAssignmentBoardSdocYaml(registry, {
+                    title: 'QUADRO DE DESIGNACOES',
+                    subtitle: `${eventName} — Folha Unica para Quadro de Avisos`,
+                    includeEditableFields: true,
+                  });
+          }
           saveSdocTemplate(templateStorageId, resolvedYaml).catch(() => {});
         } else if (saved && saved.trim().length > 0 && !isLegacyImitatedTemplate) {
           resolvedYaml = saved;
@@ -334,22 +349,48 @@ export function useSdocDocument({
   );
 
   const loadBuiltinPreset = useCallback(
-    (preset: 'quadro-designacoes' | 'fichas-4up' | 'territorios-multiciclo' | 'auto' | string) => {
+    (
+      preset: 'quadro-designacoes' | 'fichas-4up' | 'territorios-multiciclo' | 'auto' | string,
+      registryOverride?: FlatRegistry
+    ) => {
+      const targetRegistry = registryOverride ?? registry;
       setCurrentPageIndex(0);
       setSelectedId(null);
       setHlcOps([]);
       prevFieldDefaultsRef.current = {};
       setFormValues({});
       saveFormYaml(templateStorageId, '').catch(() => {});
-      if (preset.startsWith('board:')) {
-        const [, tplRaw, fmtRaw] = preset.split(':');
-        const template = (tplRaw in BOARD_TEMPLATES ? tplRaw : 'editorial_slate') as BoardTemplateId;
+      if (preset.startsWith('board-format:')) {
+        const [, fmtRaw, oriRaw] = preset.split(':');
         const pageFormat = (fmtRaw || 'a4') as PageFormatId;
-        const next = buildAssignmentBoardSdocYaml(registry, {
+        const orientation = oriRaw === 'landscape' ? 'landscape' : 'portrait';
+        // Preserve currently active template from YAML metadata if possible
+        const currentTplMatch = yamlText.match(/template["']?\s*[:=]\s*["']?([a-z_]+)/i);
+        const tplRaw = currentTplMatch?.[1] || 'editorial_slate';
+        const template = (tplRaw in BOARD_TEMPLATES ? tplRaw : 'editorial_slate') as BoardTemplateId;
+        const next = buildAssignmentBoardSdocYaml(targetRegistry, {
           title: 'QUADRO DE DESIGNACOES',
           subtitle: `${eventName} — Folha Unica ${pageFormat.toUpperCase()} para Quadro de Avisos`,
           template,
           pageFormat,
+          orientation,
+          includeEditableFields: true,
+        });
+        commitYamlChange(next, 'editor');
+        setStatusMessage(
+          `Formato alterado para ${pageFormat.toUpperCase()} (${orientation === 'landscape' ? 'Paisagem' : 'Retrato'}) mantendo estilo "${BOARD_TEMPLATES[template].name}".`
+        );
+      } else if (preset.startsWith('board:')) {
+        const [, tplRaw, fmtRaw, oriRaw] = preset.split(':');
+        const template = (tplRaw in BOARD_TEMPLATES ? tplRaw : 'editorial_slate') as BoardTemplateId;
+        const pageFormat = (fmtRaw || 'a4') as PageFormatId;
+        const orientation = oriRaw === 'landscape' ? 'landscape' : 'portrait';
+        const next = buildAssignmentBoardSdocYaml(targetRegistry, {
+          title: 'QUADRO DE DESIGNACOES',
+          subtitle: `${eventName} — Folha Unica ${pageFormat.toUpperCase()} para Quadro de Avisos`,
+          template,
+          pageFormat,
+          orientation,
           includeEditableFields: true,
         });
         commitYamlChange(next, 'editor');
@@ -357,25 +398,25 @@ export function useSdocDocument({
           `Quadro "${BOARD_TEMPLATES[template].name}" (${pageFormat.toUpperCase()}) carregado.`
         );
       } else if (preset === 'quadro-designacoes' || preset === 'assignment_board') {
-        const next = buildAssignmentBoardSdocYaml(registry, {
+        const next = buildAssignmentBoardSdocYaml(targetRegistry, {
           title: 'QUADRO DE DESIGNACOES',
           subtitle: `${eventName} — Folha Unica para Quadro de Avisos`,
           includeEditableFields: true,
         });
         commitYamlChange(next, 'editor');
-        setStatusMessage('Quadro de Designações (Folha Única A4 Editável) carregado.');
-      } else if (preset === 'fichas-4up' || preset.endsWith('-4up')) {
+        setStatusMessage('Quadro de Designações (Folha Única Editável) carregado.');
+      } else if (preset === 'fichas-4up' || preset === 'slips_4up' || preset.endsWith('-4up')) {
         commitYamlChange(S89_4UP_SDOC_YAML, 'editor');
         setStatusMessage('Template Fichas 4-Up (4 por folha A4) carregado.');
-      } else if (preset === 'territorios-multiciclo' || preset !== 'auto') {
+      } else if (preset === 'territorios-multiciclo' || preset === 'territory_ledger') {
         commitYamlChange(S13S_MULTICYCLE_SDOC_YAML, 'editor');
         setStatusMessage('Template Registro de Territórios Multi-Ciclo carregado.');
       } else {
-        commitYamlChange(autoGenerateSdocFromRegistry(registry, eventName), 'editor');
+        commitYamlChange(autoGenerateSdocFromRegistry(targetRegistry, eventName), 'editor');
         setStatusMessage('Auto-Template gerado a partir do evento.');
       }
     },
-    [registry, eventName, commitYamlChange, templateStorageId]
+    [registry, eventName, commitYamlChange, templateStorageId, yamlText]
   );
 
   const ingestPdfBytes = useCallback(
@@ -455,9 +496,11 @@ export function useSdocDocument({
           return;
         }
         if (displayList) {
-          const pdfBytes = await renderDisplayListToPdf(displayList);
+          const pdfBytes = await renderDisplayListToPdf(displayList, {
+            embedSource: { sdocYaml: yamlText },
+          });
           await deliverFile(pdfBytes, `${slug}.pdf`, 'application/pdf');
-          setStatusMessage(`PDF exportado: ${slug}.pdf`);
+          setStatusMessage(`Smart PDF exportado: ${slug}.pdf`);
         }
       } catch (err: any) {
         setStatusMessage(`Erro ao exportar PDF editável: ${err?.message ?? err}`);

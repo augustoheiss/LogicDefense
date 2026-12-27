@@ -77,11 +77,64 @@ export interface QuickShareSheetProps {
 }
 
 export const CAPABILITY_LOCAL_CACHE_PREFIX = 'sekundo:cap_blob:';
+const CAPABILITY_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days (matches relay TTL)
+const CAPABILITY_CACHE_MAX_ENTRIES = 24;
+
+interface CachedCapabilityEnvelope {
+  savedAt: number;
+  cipherBlob: string;
+}
+
+export function pruneExpiredCapabilityBlobCache(nowMs: number = Date.now()): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const entries: Array<{ key: string; savedAt: number }> = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (!key || !key.startsWith(CAPABILITY_LOCAL_CACHE_PREFIX)) continue;
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+      let savedAt = 0;
+      try {
+        const parsed = JSON.parse(raw) as Partial<CachedCapabilityEnvelope>;
+        if (parsed && typeof parsed.savedAt === 'number' && typeof parsed.cipherBlob === 'string') {
+          savedAt = parsed.savedAt;
+        }
+      } catch {
+        // Legacy raw ciphertext string without timestamp -> retain on first pass, evict if over cap
+        savedAt = nowMs - CAPABILITY_CACHE_TTL_MS + 60_000;
+      }
+      if (savedAt > 0 && nowMs - savedAt > CAPABILITY_CACHE_TTL_MS) {
+        window.localStorage.removeItem(key);
+      } else {
+        entries.push({ key, savedAt });
+      }
+    }
+    if (entries.length > CAPABILITY_CACHE_MAX_ENTRIES) {
+      entries.sort((a, b) => a.savedAt - b.savedAt);
+      const excess = entries.length - CAPABILITY_CACHE_MAX_ENTRIES;
+      for (let i = 0; i < excess; i++) {
+        window.localStorage.removeItem(entries[i].key);
+      }
+    }
+  } catch {
+    // Ignore storage inspection errors
+  }
+}
 
 export function saveCapabilityBlobToLocalCache(blobId: string, cipherBlob: string): void {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(`${CAPABILITY_LOCAL_CACHE_PREFIX}${blobId}`, cipherBlob);
+      pruneExpiredCapabilityBlobCache();
+      const envelope: CachedCapabilityEnvelope = {
+        savedAt: Date.now(),
+        cipherBlob,
+      };
+      window.localStorage.setItem(
+        `${CAPABILITY_LOCAL_CACHE_PREFIX}${blobId}`,
+        JSON.stringify(envelope)
+      );
+      pruneExpiredCapabilityBlobCache();
     }
   } catch {
     // Ignore storage quota errors
@@ -91,7 +144,22 @@ export function saveCapabilityBlobToLocalCache(blobId: string, cipherBlob: strin
 export function loadCapabilityBlobFromLocalCache(blobId: string): string | null {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      return window.localStorage.getItem(`${CAPABILITY_LOCAL_CACHE_PREFIX}${blobId}`);
+      const storageKey = `${CAPABILITY_LOCAL_CACHE_PREFIX}${blobId}`;
+      const raw = window.localStorage.getItem(storageKey);
+      if (!raw) return null;
+      try {
+        const parsed = JSON.parse(raw) as Partial<CachedCapabilityEnvelope>;
+        if (parsed && typeof parsed.cipherBlob === 'string' && typeof parsed.savedAt === 'number') {
+          if (Date.now() - parsed.savedAt > CAPABILITY_CACHE_TTL_MS) {
+            window.localStorage.removeItem(storageKey);
+            return null;
+          }
+          return parsed.cipherBlob;
+        }
+      } catch {
+        // Backward-compatible read for legacy raw ciphertext cache entries
+      }
+      return raw;
     }
   } catch {
     // Ignore storage read errors

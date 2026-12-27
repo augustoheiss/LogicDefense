@@ -12,6 +12,17 @@ import type { FlatSkeletonEntry } from '../skeleton/types';
 import type { TerritoryAssignmentCycle } from '../engines/types';
 import { computeTerritoryRecencyList } from '../engines/territoryEngine';
 import { extractQuadrasFromRegistry, formatQuadraPerimeterDescription } from '../geo/quadraPolygonEngine';
+import type {
+  AssignmentBoardItem,
+  BoardTemplateId,
+} from '../doc/templates/assignmentBoardTemplate';
+import type { PageFormatId, PageOrientation } from '../doc/types';
+
+export type TerritoryPdfRenderMode =
+  | 'multi_cycle_with_cards'
+  | 'multi_cycle'
+  | 'quadra_cards'
+  | 'priority_board';
 
 async function getPdfLib() {
   return await import('pdf-lib');
@@ -125,8 +136,80 @@ export async function generateTerritoryS13AndCardsPDF(
     eventName?: string;
     serviceYear?: string; // e.g. '2027', '2026', or 'all'
     includeQuadraCards?: boolean;
+    mode?: TerritoryPdfRenderMode;
+    boardTemplate?: BoardTemplateId;
+    pageFormat?: PageFormatId;
+    orientation?: PageOrientation;
+    editableAcroForm?: boolean;
   } = {}
 ): Promise<TerritoryPDFResult> {
+  const resolvedMode: TerritoryPdfRenderMode =
+    options.mode ||
+    (options.includeQuadraCards === false ? 'multi_cycle' : 'multi_cycle_with_cards');
+
+  // Mode parity with MCP `sekundo_territory_render_pdf` (`priority_board`)
+  if (resolvedMode === 'priority_board') {
+    const priorityList = computeTerritoryRecencyList(flatRegistry, 'priority_oldest_first');
+    const quadras = extractQuadrasFromRegistry(flatRegistry);
+    const totalUnits = priorityList.reduce((acc, r) => acc + r.totalUnits, 0);
+    const workedUnits = priorityList.reduce((acc, r) => acc + r.workedUnits, 0);
+    const boardItems: AssignmentBoardItem[] = priorityList.map((t, idx) => {
+      const days = t.daysSinceCompleted;
+      const statusBadge =
+        days === null || days === undefined
+          ? t.percent >= 100
+            ? 'Concluído (sem data)'
+            : `Em andamento (${t.percent}%)`
+          : days >= 90
+            ? `URGENTE (${days}d sem trabalhar)`
+            : days >= 60
+              ? `Atenção (${days}d)`
+              : `Recente (${days}d)`;
+      const sectionLabel =
+        days !== null && days !== undefined && days >= 90
+          ? 'PRIORIDADE CRÍTICA (90+ dias)'
+          : days !== null && days !== undefined && days >= 60
+            ? 'ATENÇÃO (60–89 dias)'
+            : t.percent < 100
+              ? 'EM ANDAMENTO'
+              : 'COBERTURA RECENTE';
+      return {
+        id: `terr_prio_${idx + 1}`,
+        key: t.territoryNumber,
+        sessionLabel: options.eventName || 'Quadro de Prioridade de Territórios',
+        sectionLabel,
+        partTitle: `Território ${t.territoryNumber} — ${t.label}`,
+        assignee: statusBadge,
+        assistant: t.completedAt ? `Últ. conclusão: ${t.completedAt}` : `${t.workedUnits}/${t.totalUnits} unid.`,
+        date: t.completedAt || '',
+        room: `${t.percent}%`,
+      };
+    });
+    const { generateAssignmentBoardPdf } = await import('../doc/templates/assignmentBoardTemplate');
+    const boardRes = await generateAssignmentBoardPdf(boardItems, {
+      title: 'QUADRO DE PRIORIDADE DE TERRITORIOS',
+      subtitle: `${options.eventName || 'Gestão de Campo'} — Ordenado por Recência (Mais Atrasados Primeiro)`,
+      footerNote: `Sekundo Territory Priority Board · ${priorityList.length} territórios (${workedUnits}/${totalUnits} unid.)`,
+      template: options.boardTemplate || 'editorial_slate',
+      pageFormat: options.pageFormat || 'a4',
+      orientation: options.orientation || 'portrait',
+      editableAcroForm: Boolean(options.editableAcroForm),
+      embedSource: true,
+    });
+    return {
+      pdfBytes: boardRes.pdfBytes,
+      territoryCount: priorityList.length,
+      quadraCount: quadras.length,
+      totalUnits,
+      workedUnits,
+      rowCount: boardItems.length,
+    };
+  }
+
+  const includeMultiCycleTable = resolvedMode !== 'quadra_cards';
+  const includeQuadraCardsEffective =
+    resolvedMode === 'quadra_cards' || resolvedMode === 'multi_cycle_with_cards';
+
   const { PDFDocument, StandardFonts, rgb } = await getPdfLib();
   const pdfDoc = await PDFDocument.create();
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -187,6 +270,7 @@ export async function generateTerritoryS13AndCardsPDF(
   let totalRenderedRows = 0;
 
   // Render Multi-Cycle pages per Service Year
+  if (includeMultiCycleTable)
   for (const currentYear of yearsToRender) {
     const rowGroups: NormalizedS13RowGroup[] = [];
 
@@ -469,7 +553,7 @@ export async function generateTerritoryS13AndCardsPDF(
   }
 
   // Optional Section: Printable Quadra Cards (Tactical Cards)
-  if (options.includeQuadraCards !== false && quadras.length > 0) {
+  if (includeQuadraCardsEffective && quadras.length > 0) {
     let page = pdfDoc.addPage([595.28, 841.89]);
     let y = 795;
 

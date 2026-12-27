@@ -312,8 +312,9 @@ def resolve_board_dimensions(
 ) -> Tuple[str, str, float, float]:
     fmt = (page_format or "a4").strip().lower()
     if fmt == "custom" and width_mm and height_mm and width_mm > 0 and height_mm > 0:
-        base_w = max(50.0, min(2000.0, float(width_mm)))
-        base_h = max(50.0, min(2000.0, float(height_mm)))
+        # CRIT-01: Cap custom sheet dimensions to 600x900 mm to block oversized raster pixmap OOM
+        base_w = max(50.0, min(600.0, float(width_mm)))
+        base_h = max(50.0, min(900.0, float(height_mm)))
         res_fmt = "custom"
     elif fmt in BOARD_PAGE_FORMATS:
         base_w = float(BOARD_PAGE_FORMATS[fmt]["widthMm"])
@@ -395,6 +396,15 @@ def inspect_board_sdoc_yaml(sdoc_yaml: str) -> Dict[str, Any]:
     }
 
 
+class _NoAliasSafeLoader(yaml.SafeLoader):
+    """Hardened PyYAML SafeLoader blocking YAML anchor/alias bombs (Billion Laughs)."""
+
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.AliasEvent):
+            raise ValueError("YAML aliases/anchors não são permitidos em especificações de quadro.")
+        return super().compose_node(parent, index)
+
+
 def parse_board_yaml_input(yaml_str: str) -> Dict[str, Any]:
     """
     Accepts EITHER a canonical Sekundo `.sdoc.yaml` OR a simple human/agent YAML spec:
@@ -407,9 +417,11 @@ def parse_board_yaml_input(yaml_str: str) -> Dict[str, Any]:
     """
     if not yaml_str or not isinstance(yaml_str, str) or len(yaml_str.strip()) < 5:
         raise ValueError("Conteúdo YAML vazio ou inválido.")
+    if len(yaml_str) > 256_000:
+        raise ValueError("Conteúdo YAML excede o limite de 256 KB.")
     if re.search(r"^\s*sdoc:\s*1\b", yaml_str, re.M):
         return inspect_board_sdoc_yaml(yaml_str)
-    parsed = yaml.safe_load(yaml_str)
+    parsed = yaml.load(yaml_str, Loader=_NoAliasSafeLoader)
     if not isinstance(parsed, dict):
         raise ValueError("O YAML do quadro de anúncios deve ser um mapeamento chave-valor na raiz.")
     return parsed
@@ -1051,6 +1063,11 @@ def render_board_to_smart_pdf(
     }
 
 
+MAX_AUDIT_PAGES = 5
+MAX_AUDIT_RASTER_PIXELS = 12_000_000  # ~36 MB raw RGB ceiling per page
+MAX_EMBEDDED_ATTACHMENTS = 8
+
+
 def audit_board_pdf_visual_geometry(pdf_bytes: bytes, include_pngs: bool = False, dpi: int = 144) -> Dict[str, Any]:
     """
     Deterministic PyMuPDF Visual Quality Linter for AI Agents (0 LLM tokens):
@@ -1059,11 +1076,14 @@ def audit_board_pdf_visual_geometry(pdf_bytes: bytes, include_pngs: bool = False
     """
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     try:
+        if len(doc) > MAX_AUDIT_PAGES:
+            raise ValueError(f"PDF excede o limite máximo de {MAX_AUDIT_PAGES} páginas para inspeção.")
         pages_info = []
         type3_fonts = 0
         total_widgets = 0
         page_pngs: List[str] = []
 
+        safe_dpi = min(200, max(72, dpi))
         for idx, page in enumerate(doc):
             rect = page.rect
             w_mm = round(rect.width / PT_PER_MM, 1)
@@ -1084,10 +1104,17 @@ def audit_board_pdf_visual_geometry(pdf_bytes: bytes, include_pngs: bool = False
                 }
             )
             if include_pngs:
-                pix = page.get_pixmap(dpi=min(220, max(72, dpi)), alpha=False)
+                est_w = (rect.width / 72.0) * safe_dpi
+                est_h = (rect.height / 72.0) * safe_dpi
+                if est_w * est_h > MAX_AUDIT_RASTER_PIXELS:
+                    scale = (MAX_AUDIT_RASTER_PIXELS / max(1.0, est_w * est_h)) ** 0.5
+                    page_dpi = max(48, int(safe_dpi * scale))
+                else:
+                    page_dpi = safe_dpi
+                pix = page.get_pixmap(dpi=page_dpi, alpha=False)
                 page_pngs.append(base64.b64encode(pix.tobytes("png")).decode("ascii"))
 
-        emb_names = list(doc.embfile_names())
+        emb_names = list(doc.embfile_names())[:MAX_EMBEDDED_ATTACHMENTS]
         has_smart_yaml = SEKUNDO_SDOC_ATTACHMENT in emb_names or any(n.endswith(".sdoc.yaml") for n in emb_names)
         score = 100
         if type3_fonts > 0:
@@ -1119,10 +1146,22 @@ def inspect_smart_board_pdf(pdf_bytes: bytes) -> Dict[str, Any]:
     """
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     try:
+        if len(doc) > MAX_AUDIT_PAGES:
+            raise ValueError(f"PDF excede o limite máximo de {MAX_AUDIT_PAGES} páginas para inspeção.")
         sdoc_yaml: Optional[str] = None
         manifest: Optional[Dict[str, Any]] = None
-        emb_names = list(doc.embfile_names())
+        emb_names = list(doc.embfile_names())[:MAX_EMBEDDED_ATTACHMENTS]
         for name in emb_names:
+            if name != SEKUNDO_SDOC_ATTACHMENT and name != SEKUNDO_MANIFEST_ATTACHMENT and not name.endswith(".sdoc.yaml"):
+                continue
+            try:
+                info = doc.embfile_info(name) or {}
+                declared_size = int(info.get("size") or 0)
+                declared_len = int(info.get("length") or 0)
+                if declared_size > MAX_EMBEDDED_BYTES or declared_len > MAX_EMBEDDED_BYTES:
+                    continue
+            except Exception:
+                continue
             raw = doc.embfile_get(name)
             if len(raw) > MAX_EMBEDDED_BYTES:
                 continue
@@ -1238,7 +1277,16 @@ def apply_board_patch(current_state: Dict[str, Any], patch: Dict[str, Any]) -> D
                         items[target_idx][field] = str(upd[field]).strip() if upd[field] else None
 
     if isinstance(patch.get("removeIndices"), list) and patch["removeIndices"]:
-        rem = {int(x) for x in patch["removeIndices"]}
+        rem = set()
+        for x in patch["removeIndices"]:
+            if isinstance(x, bool):
+                raise ValueError("removeIndices deve conter apenas números inteiros positivos.")
+            try:
+                idx_val = int(x)
+            except (TypeError, ValueError):
+                raise ValueError("removeIndices deve conter apenas números inteiros positivos.")
+            if idx_val >= 1:
+                rem.add(idx_val)
         items = [it for idx, it in enumerate(items) if (idx + 1) not in rem]
 
     if isinstance(patch.get("removeIds"), list) and patch["removeIds"]:

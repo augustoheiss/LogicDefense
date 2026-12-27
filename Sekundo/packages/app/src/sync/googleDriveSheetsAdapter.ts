@@ -13,13 +13,25 @@
 import { Platform } from 'react-native';
 import {
   assertPrivateDrivePermissionOnly,
+  assertFolderCompartmentShareAllowed,
+  auditFolderPermissionsForInheritanceLeak,
+  assertConfinedDriveQuery,
+  resolveCompartmentIdFromFolderMeta,
+  autoShiftSpreadsheetTabsHeaders,
+  diagnoseDriveFolderFile,
+  SEKUNDO_FOLDER_COMPARTMENTS,
+  SEKUNDO_SUBFOLDER_COMPARTMENTS,
   encodeWorkspaceSpaceToSheets,
   decodeSheetsToWorkspaceState,
   mergeFlatEntriesThreeWay,
   mergeParticipantsThreeWay,
   SHEET_TAB_NAMES,
+  type EngineId,
   type SekundoSpaceId,
   type SekundoSpaceModule,
+  type SekundoFolderCompartmentId,
+  type FolderInheritanceAuditResult,
+  type DriveSpreadsheetDiagnosis,
   type PrivateDriveRole,
   type EncodedWorkspaceSpreadsheet,
   type DecodedWorkspaceSpreadsheet,
@@ -37,6 +49,14 @@ export interface DriveSpaceBinding {
   title: string;
   webViewLink: string;
   modules: SekundoSpaceModule[];
+  /** Optional compartment ID inside the `Sekundo/` folder sandbox */
+  compartmentId?: Exclude<SekundoFolderCompartmentId, 'root_private'>;
+  /** Parent folder ID inside `Sekundo/` */
+  folderId?: string;
+  /** Authoritative owner email reported by Google Drive API */
+  ownerEmail?: string;
+  /** Optional manual engine override chosen by the user for custom schemas */
+  forcedEngineId?: EngineId;
   /** Authoritative role reported by Google Drive API (`capabilities.canEdit`) — never user-chosen */
   role?: 'admin' | 'reader';
   /** Authoritative share capability reported by Google Drive API (`capabilities.canShare`) */
@@ -57,17 +77,27 @@ export interface DrivePermissionEntry {
 export interface DriveFileRemoteMeta {
   fileId: string;
   name: string;
+  mimeType: string;
   webViewLink: string;
   headRevisionId?: string;
   modifiedTime?: string;
   canEdit: boolean;
   canShare: boolean;
+  ownedByMe: boolean;
+  ownerEmail?: string;
+  ownerDisplayName?: string;
+  parents?: string[];
+  properties?: Record<string, string>;
+  sizeBytes?: number;
 }
 
 export interface DrivePullResult {
   meta: DriveFileRemoteMeta;
   effectiveRole: 'admin' | 'reader';
   decoded: DecodedWorkspaceSpreadsheet;
+  tabsByName: Record<string, string[][]>;
+  totalVisibleTabCount: number;
+  diagnosis: DriveSpreadsheetDiagnosis;
 }
 
 export interface DrivePushMergeResult {
@@ -206,14 +236,19 @@ export async function getDriveFileRemoteMeta(
   accessToken: string,
   fileId: string
 ): Promise<DriveFileRemoteMeta> {
-  const fields = encodeURIComponent('id,name,webViewLink,headRevisionId,modifiedTime,capabilities(canEdit,canShare)');
+  const fields = encodeURIComponent(
+    'id,name,mimeType,webViewLink,headRevisionId,modifiedTime,ownedByMe,parents,properties,size,owners(emailAddress,displayName),capabilities(canEdit,canShare)'
+  );
   const data = await googleApiJson<any>(
-    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=${fields}`,
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=${fields}&supportsAllDrives=true`,
     accessToken
   );
+  const firstOwner = Array.isArray(data.owners) && data.owners.length > 0 ? data.owners[0] : null;
+  const parsedSize = data.size !== undefined ? Number(data.size) : undefined;
   return {
     fileId: String(data.id || fileId),
     name: String(data.name || 'Planilha Sekundo'),
+    mimeType: String(data.mimeType || 'application/vnd.google-apps.spreadsheet'),
     webViewLink: String(
       data.webViewLink || `https://docs.google.com/spreadsheets/d/${encodeURIComponent(fileId)}/edit`
     ),
@@ -221,6 +256,13 @@ export async function getDriveFileRemoteMeta(
     modifiedTime: data.modifiedTime ? String(data.modifiedTime) : undefined,
     canEdit: Boolean(data.capabilities?.canEdit),
     canShare: Boolean(data.capabilities?.canShare),
+    ownedByMe: Boolean(data.ownedByMe),
+    ownerEmail: firstOwner?.emailAddress ? String(firstOwner.emailAddress).trim().toLowerCase() : undefined,
+    ownerDisplayName: firstOwner?.displayName ? String(firstOwner.displayName).trim() : undefined,
+    parents: Array.isArray(data.parents) ? data.parents.map(String) : undefined,
+    properties:
+      data.properties && typeof data.properties === 'object' ? (data.properties as Record<string, string>) : undefined,
+    sizeBytes: Number.isFinite(parsedSize) ? parsedSize : undefined,
   };
 }
 
@@ -398,6 +440,8 @@ export async function createPrivateSpaceSpreadsheet(
     territoryRegistry: FlatSkeletonEntry[];
     participants: ParticipantProfile[];
     userEmail?: string;
+    parentFolderId?: string;
+    compartmentId?: Exclude<SekundoFolderCompartmentId, 'root_private'>;
   }
 ): Promise<DriveSpaceBinding> {
   const created = await googleApiJson<{
@@ -427,6 +471,30 @@ export async function createPrivateSpaceSpreadsheet(
 
   // Populate rows + crisp slate header styling
   await writeEncodedTabsToSpreadsheet(accessToken, fileId, encoded);
+
+  // Stamp Sekundo discovery properties (and optionally place inside the chosen `Sekundo/` compartment subfolder)
+  try {
+    const props: Record<string, string> = {
+      sekundo_app: 'sekundo',
+      sekundo_schema: '3',
+      sekundo_space: encoded.spaceId,
+      ...(localStateForBase.compartmentId
+        ? { sekundo_compartment: localStateForBase.compartmentId }
+        : {}),
+    };
+    const parentId = extractDriveFileIdFromInput(localStateForBase.parentFolderId || '');
+    const addParentsQuery = parentId ? `&addParents=${encodeURIComponent(parentId)}` : '';
+    await googleApiJson(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true${addParentsQuery}`,
+      accessToken,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ properties: props }),
+      }
+    );
+  } catch {
+    // Non-critical metadata tagging should not fail spreadsheet creation
+  }
 
   const styleRequests = (created.sheets || [])
     .filter((s) => s.properties?.sheetId !== undefined && s.properties?.title !== SHEET_TAB_NAMES.META)
@@ -470,6 +538,9 @@ export async function createPrivateSpaceSpreadsheet(
     title: remoteMeta.name,
     webViewLink: remoteMeta.webViewLink || created.spreadsheetUrl,
     modules: encoded.modules,
+    compartmentId: localStateForBase.compartmentId,
+    folderId: localStateForBase.parentFolderId || remoteMeta.parents?.[0],
+    ownerEmail: remoteMeta.ownerEmail || localStateForBase.userEmail,
     role: remoteMeta.canEdit ? 'admin' : 'reader',
     canShare: remoteMeta.canShare,
     lastRevisionId: remoteMeta.headRevisionId,
@@ -488,34 +559,353 @@ export async function createPrivateSpaceSpreadsheet(
 }
 
 /**
+ * Validates that an external Google Drive / Sheets URL uses strict `https:` and an official Google host (MED-02).
+ */
+export function assertSafeGoogleDriveUrl(rawUrl: string): string {
+  const parsed = new URL(String(rawUrl || '').trim());
+  const allowedHosts = new Set(['docs.google.com', 'drive.google.com', 'sheets.google.com']);
+  if (parsed.protocol !== 'https:' || !allowedHosts.has(parsed.hostname.toLowerCase())) {
+    throw new Error('URL externa bloqueada: apenas links HTTPS oficiais do Google Drive/Sheets são permitidos.');
+  }
+  return parsed.toString();
+}
+
+export { assertConfinedDriveQuery };
+
+export interface DriveCompartmentFolderInfo {
+  folderId: string;
+  name: string;
+  compartmentId: SekundoFolderCompartmentId;
+  webViewLink: string;
+  ownedByMe: boolean;
+  ownerEmail?: string;
+  ownerDisplayName?: string;
+  canEdit: boolean;
+  canShare: boolean;
+  parentFolderId?: string;
+}
+
+export interface DriveSandboxFileReport {
+  fileId: string;
+  name: string;
+  mimeType: string;
+  webViewLink: string;
+  compartmentId: SekundoFolderCompartmentId;
+  folderId: string;
+  folderName: string;
+  ownedByMe: boolean;
+  ownerEmail?: string;
+  canEdit: boolean;
+  canShare: boolean;
+  modifiedTime?: string;
+  diagnosis: DriveSpreadsheetDiagnosis;
+  pullResult?: DrivePullResult;
+}
+
+export interface DriveFolderSandboxDiscoveryResult {
+  rootFolder: DriveCompartmentFolderInfo | null;
+  compartments: DriveCompartmentFolderInfo[];
+  quarantinedCompartments: DriveCompartmentFolderInfo[];
+  inheritanceAudits: FolderInheritanceAuditResult[];
+  files: DriveSandboxFileReport[];
+  scannedAtIso: string;
+}
+
+async function listConfinedDriveFiles(
+  accessToken: string,
+  q: string,
+  pageSize = 50
+): Promise<any[]> {
+  const safeQ = assertConfinedDriveQuery(q);
+  const params = new URLSearchParams({
+    q: safeQ,
+    fields:
+      'files(id,name,mimeType,webViewLink,headRevisionId,modifiedTime,ownedByMe,parents,properties,size,owners(emailAddress,displayName),capabilities(canEdit,canShare))',
+    includeItemsFromAllDrives: 'true',
+    supportsAllDrives: 'true',
+    orderBy: 'modifiedTime desc',
+    pageSize: String(Math.min(Math.max(1, pageSize), 100)),
+  });
+  const data = await googleApiJson<{ files?: any[] }>(
+    `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
+    accessToken
+  );
+  return Array.isArray(data.files) ? data.files : [];
+}
+
+function mapRawDriveFolderInfo(
+  raw: any,
+  fallbackCompartmentId?: SekundoFolderCompartmentId
+): DriveCompartmentFolderInfo | null {
+  if (!raw?.id) return null;
+  const resolvedComp =
+    resolveCompartmentIdFromFolderMeta({
+      folderName: raw.name,
+      properties: raw.properties,
+    }) || fallbackCompartmentId;
+  if (!resolvedComp) return null;
+  const firstOwner = Array.isArray(raw.owners) && raw.owners.length > 0 ? raw.owners[0] : null;
+  return {
+    folderId: String(raw.id),
+    name: String(raw.name || SEKUNDO_FOLDER_COMPARTMENTS[resolvedComp].folderName),
+    compartmentId: resolvedComp,
+    webViewLink: String(
+      raw.webViewLink || `https://drive.google.com/drive/folders/${encodeURIComponent(String(raw.id))}`
+    ),
+    ownedByMe: Boolean(raw.ownedByMe),
+    ownerEmail: firstOwner?.emailAddress ? String(firstOwner.emailAddress).trim().toLowerCase() : undefined,
+    ownerDisplayName: firstOwner?.displayName ? String(firstOwner.displayName).trim() : undefined,
+    canEdit: Boolean(raw.capabilities?.canEdit),
+    canShare: Boolean(raw.capabilities?.canShare),
+    parentFolderId: Array.isArray(raw.parents) && raw.parents[0] ? String(raw.parents[0]) : undefined,
+  };
+}
+
+/**
+ * Idempotently finds or creates a folder in Google Drive stamped with official Sekundo `properties`.
+ */
+async function findOrCreateSekundoFolder(
+  accessToken: string,
+  params: {
+    name: string;
+    compartmentId: SekundoFolderCompartmentId;
+    parentFolderId?: string;
+    properties: Record<string, string>;
+  }
+): Promise<DriveCompartmentFolderInfo> {
+  const cleanParent = params.parentFolderId ? extractDriveFileIdFromInput(params.parentFolderId) : '';
+  const q = cleanParent
+    ? `'${cleanParent.replace(/'/g, '')}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`
+    : `mimeType='application/vnd.google-apps.folder' and trashed=false and properties has { key='sekundo_root' and value='true' }`;
+
+  const existingList = await listConfinedDriveFiles(accessToken, q, 50);
+  const matched = existingList.find((item) => {
+    const cId = resolveCompartmentIdFromFolderMeta({
+      folderName: item.name,
+      properties: item.properties,
+    });
+    return cId === params.compartmentId && (cleanParent ? true : Boolean(item.ownedByMe));
+  });
+
+  if (matched) {
+    // Ensure official properties are stamped when editable
+    if (matched.capabilities?.canEdit) {
+      try {
+        await googleApiJson(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(String(matched.id))}?supportsAllDrives=true`,
+          accessToken,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ properties: params.properties }),
+          }
+        );
+      } catch {
+        // non-critical metadata sync
+      }
+    }
+    const mapped = mapRawDriveFolderInfo(matched, params.compartmentId);
+    if (mapped) return mapped;
+  }
+
+  const created = await googleApiJson<any>(
+    'https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink,ownedByMe,parents,properties,owners(emailAddress,displayName),capabilities(canEdit,canShare)&supportsAllDrives=true',
+    accessToken,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        name: params.name,
+        mimeType: 'application/vnd.google-apps.folder',
+        ...(cleanParent ? { parents: [cleanParent] } : {}),
+        properties: params.properties,
+      }),
+    }
+  );
+  const mappedCreated = mapRawDriveFolderInfo(created, params.compartmentId);
+  if (!mappedCreated) {
+    throw new Error(`Falha ao provisionar pasta "${params.name}" no Google Drive.`);
+  }
+  return mappedCreated;
+}
+
+/**
+ * Creates (or idempotently reuses) the complete isolated `Sekundo/` folder hierarchy in the Host's Google Drive:
+ * - `Sekundo/` (root_private — strictly unshared!)
+ *   - `00_Privado_Host/` (strict_no_share)
+ *   - `01_Admins_Governanca/` (admins_only)
+ *   - `02_Financeiro_Unidade/` (finance_restricted)
+ *   - `03_Equipe_Operacoes/` (team_mixed_rbac — readers + editors)
+ *   - `04_Consulta_Publica/` (readonly_audience — readers only)
+ * Automatically runs the inheritance-leak auditor on `Sekundo/` and `00_Privado_Host/`.
+ */
+export async function provisionSekundoFolderHierarchy(
+  accessToken: string,
+  options: { existingRootFolderId?: string } = {}
+): Promise<{
+  rootFolder: DriveCompartmentFolderInfo;
+  compartments: DriveCompartmentFolderInfo[];
+  inheritanceAudits: FolderInheritanceAuditResult[];
+}> {
+  let rootFolder: DriveCompartmentFolderInfo;
+  const existingRootId = extractDriveFileIdFromInput(options.existingRootFolderId || '');
+
+  if (existingRootId) {
+    const meta = await getDriveFileRemoteMeta(accessToken, existingRootId);
+    if (meta.canEdit) {
+      try {
+        await googleApiJson(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(existingRootId)}?supportsAllDrives=true`,
+          accessToken,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({
+              properties: SEKUNDO_FOLDER_COMPARTMENTS.root_private.driveProperties,
+            }),
+          }
+        );
+      } catch {
+        // non-critical
+      }
+    }
+    rootFolder = {
+      folderId: meta.fileId,
+      name: meta.name,
+      compartmentId: 'root_private',
+      webViewLink: meta.webViewLink,
+      ownedByMe: meta.ownedByMe,
+      ownerEmail: meta.ownerEmail,
+      ownerDisplayName: meta.ownerDisplayName,
+      canEdit: meta.canEdit,
+      canShare: meta.canShare,
+    };
+  } else {
+    rootFolder = await findOrCreateSekundoFolder(accessToken, {
+      name: SEKUNDO_FOLDER_COMPARTMENTS.root_private.folderName,
+      compartmentId: 'root_private',
+      properties: SEKUNDO_FOLDER_COMPARTMENTS.root_private.driveProperties,
+    });
+  }
+
+  const compartments: DriveCompartmentFolderInfo[] = [];
+  for (const def of SEKUNDO_SUBFOLDER_COMPARTMENTS) {
+    const sub = await findOrCreateSekundoFolder(accessToken, {
+      name: def.folderName,
+      compartmentId: def.id,
+      parentFolderId: rootFolder.folderId,
+      properties: def.driveProperties,
+    });
+    compartments.push(sub);
+  }
+
+  const inheritanceAudits: FolderInheritanceAuditResult[] = [];
+  const auditTargets: DriveCompartmentFolderInfo[] = [rootFolder, ...compartments];
+  for (const folder of auditTargets) {
+    if (!folder.canShare) continue;
+    try {
+      const permInfo = await listPrivateDrivePermissions(accessToken, folder.folderId);
+      inheritanceAudits.push(
+        auditFolderPermissionsForInheritanceLeak(folder.compartmentId, permInfo.permissions)
+      );
+    } catch {
+      // skip if permissions cannot be read
+    }
+  }
+
+  return { rootFolder, compartments, inheritanceAudits };
+}
+
+/**
+ * Grants strictly private email-based access on a shareable `Sekundo/` compartment subfolder (`01`..`04`).
+ * Physically blocks sharing `Sekundo/` root (`root_private`) or `00_Privado_Host/` (`private_host`),
+ * and blocks `writer` grants on `04_Consulta_Publica/`.
+ */
+export async function grantCompartmentFolderPermission(
+  accessToken: string,
+  folderId: string,
+  compartmentId: SekundoFolderCompartmentId,
+  emailAddress: string,
+  role: PrivateDriveRole,
+  options: { sendNotificationEmail?: boolean; emailMessage?: string } = {}
+): Promise<DrivePermissionEntry> {
+  assertFolderCompartmentShareAllowed(compartmentId, role);
+  return await grantPrivateUserPermission(accessToken, folderId, emailAddress, role, options);
+}
+
+/**
+ * Lists Google Spreadsheets inside a specific Google Drive folder (`folderId`).
+ * Confined strictly by `'<folderId>' in parents` (Zero-Scan).
+ */
+export async function listSpreadsheetsInDriveFolder(
+  accessToken: string,
+  folderId: string
+): Promise<Array<{ fileId: string; name: string; webViewLink: string; headRevisionId?: string; canEdit: boolean }>> {
+  const cleanFolder = extractDriveFileIdFromInput(folderId);
+  if (!cleanFolder) {
+    throw new Error('ID ou link de pasta do Google Drive inválido.');
+  }
+  const q = `'${cleanFolder.replace(/'/g, '')}' in parents and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`;
+  const files = await listConfinedDriveFiles(accessToken, q, 50);
+
+  return files
+    .filter((f) => Boolean(f.id))
+    .map((f) => ({
+      fileId: String(f.id),
+      name: String(f.name || 'Planilha Google'),
+      webViewLink:
+        f.webViewLink || `https://docs.google.com/spreadsheets/d/${encodeURIComponent(String(f.id))}/edit`,
+      headRevisionId: f.headRevisionId,
+      canEdit: Boolean(f.capabilities?.canEdit),
+    }));
+}
+
+/**
  * Pulls a private Google Sheet from Drive, determines live role (`admin` vs `reader`),
- * and decodes all Sekundo tabs into typed schedules, territories, cycles, and privileges.
+ * fetches ALL visible tabs (up to 16) + `_Sekundo_Meta`, auto-classifies every tab across
+ * all 10 Sekundo Universal Engines, and runs the full `diagnoseDriveFolderFile` audit.
  */
 export async function pullSpaceFromDrive(
   accessToken: string,
-  fileId: string
+  fileId: string,
+  options?: {
+    skipSaveBaseSnapshot?: boolean;
+    forcedEngineId?: EngineId;
+    autoShiftHeaders?: boolean;
+    compartmentId?: SekundoFolderCompartmentId | null;
+    trustedHostEmails?: readonly string[];
+  }
 ): Promise<DrivePullResult> {
   const meta = await getDriveFileRemoteMeta(accessToken, fileId);
   const sheetInfo = await googleApiJson<{
-    sheets?: Array<{ properties?: { title?: string } }>;
+    sheets?: Array<{ properties?: { title?: string; hidden?: boolean } }>;
   }>(
-    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(fileId)}?fields=sheets.properties.title`,
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(fileId)}?fields=sheets.properties(title,hidden)`,
     accessToken
   );
 
-  const knownTitles = new Set<string>(Object.values(SHEET_TAB_NAMES));
+  const allVisibleTitles = (sheetInfo.sheets || [])
+    .filter((s) => {
+      const title = String(s.properties?.title || '').trim();
+      return Boolean(title) && title !== SHEET_TAB_NAMES.META && s.properties?.hidden !== true;
+    })
+    .map((s) => String(s.properties?.title || '').trim());
+  const totalVisibleTabCount = allVisibleTitles.length;
+
+  // Fetch ALL visible tabs + hidden `_Sekundo_Meta` (capped at 16 tabs for bounded memory/latency)
   const titlesToFetch = (sheetInfo.sheets || [])
-    .map((s) => String(s.properties?.title || ''))
-    .filter((t) => knownTitles.has(t));
+    .filter((s) => {
+      const title = String(s.properties?.title || '').trim();
+      if (!title) return false;
+      if (title === SHEET_TAB_NAMES.META) return true;
+      return s.properties?.hidden !== true;
+    })
+    .map((s) => String(s.properties?.title || '').trim())
+    .slice(0, 16);
 
   if (titlesToFetch.length === 0) {
-    throw new Error(
-      'Esta planilha Google não contém abas no formato Sekundo (Programacao, Territorios ou Matriz_Privilegios).'
-    );
+    throw new Error('Esta planilha Google não possui abas legíveis.');
   }
 
   const rangeQuery = titlesToFetch
-    .map((t) => `ranges=${encodeURIComponent(`'${t}'!A1:ZZ5000`)}`)
+    .map((t) => `ranges=${encodeURIComponent(`'${t.replace(/'/g, "''")}'!A1:ZZ5000`)}`)
     .join('&');
   const batchData = await googleApiJson<{
     valueRanges?: Array<{ range?: string; values?: string[][] }>;
@@ -524,24 +914,345 @@ export async function pullSpaceFromDrive(
     accessToken
   );
 
-  const tabsByName: Record<string, string[][]> = {};
+  const rawTabsByName: Record<string, string[][]> = {};
   (batchData.valueRanges || []).forEach((vr, idx) => {
     const title = titlesToFetch[idx];
-    if (title) tabsByName[title] = Array.isArray(vr.values) ? vr.values : [];
+    if (title) rawTabsByName[title] = Array.isArray(vr.values) ? vr.values : [];
   });
 
-  const decoded = decodeSheetsToWorkspaceState(tabsByName);
-  saveBaseSnapshot(fileId, {
-    revisionId: meta.headRevisionId,
-    scheduleRegistry: decoded.scheduleRegistry,
-    territoryRegistry: decoded.territoryRegistry,
-    participants: decoded.participants,
+  const tabsByName = options?.autoShiftHeaders
+    ? autoShiftSpreadsheetTabsHeaders(rawTabsByName).shiftedTabs
+    : rawTabsByName;
+
+  const decoded = decodeSheetsToWorkspaceState(tabsByName, {
+    forcedEngineId: options?.forcedEngineId,
   });
+
+  const diagnosis = diagnoseDriveFolderFile({
+    fileId: meta.fileId,
+    name: meta.name,
+    mimeType: meta.mimeType,
+    compartmentId: options?.compartmentId ?? resolveCompartmentIdFromFolderMeta({ properties: meta.properties }),
+    ownerEmail: meta.ownerEmail,
+    ownedByMe: meta.ownedByMe,
+    canEdit: meta.canEdit,
+    sizeBytes: meta.sizeBytes,
+    totalVisibleTabCount,
+    trustedHostEmails: options?.trustedHostEmails,
+    tabsByName,
+    decoded,
+    forcedEngineId: options?.forcedEngineId,
+  });
+
+  if (!options?.skipSaveBaseSnapshot) {
+    saveBaseSnapshot(fileId, {
+      revisionId: meta.headRevisionId,
+      scheduleRegistry: decoded.scheduleRegistry,
+      territoryRegistry: decoded.territoryRegistry,
+      participants: decoded.participants,
+    });
+  }
 
   return {
     meta,
     effectiveRole: meta.canEdit ? 'admin' : 'reader',
     decoded,
+    tabsByName,
+    totalVisibleTabCount,
+    diagnosis,
+  };
+}
+
+/**
+ * Strictly confined Folder Sandbox discovery:
+ * 1. Inspects ONLY the Host's pinned/tagged `Sekundo/` root folder and its 5 official compartments (`00..04`),
+ *    plus any `properties.sekundo_compartment` subfolders explicitly shared with the signed-in email.
+ * 2. Enforces Trust-On-First-Host quarantine before pulling any third-party compartment's files.
+ * 3. Inspects EVERY file dropped inside authorized compartments (including malformed/unsupported files)
+ *    and returns clear PT-BR diagnostics without ever scanning the rest of the user's personal Drive.
+ */
+export async function discoverSekundoFolderSandbox(
+  accessToken: string,
+  options: {
+    pinnedRootFolderId?: string;
+    trustedHostEmails?: readonly string[];
+    manualEngineOverrides?: Record<string, EngineId>;
+    maxFilesPerCompartment?: number;
+  } = {}
+): Promise<DriveFolderSandboxDiscoveryResult> {
+  const trustedSet = new Set(
+    (options.trustedHostEmails || []).map((e) => String(e || '').trim().toLowerCase()).filter(Boolean)
+  );
+  const overrides = options.manualEngineOverrides || {};
+  const maxFiles = Math.min(Math.max(1, options.maxFilesPerCompartment || 20), 40);
+
+  let rootFolder: DriveCompartmentFolderInfo | null = null;
+  const compartmentMap = new Map<string, DriveCompartmentFolderInfo>();
+  const quarantinedCompartments: DriveCompartmentFolderInfo[] = [];
+  const inheritanceAudits: FolderInheritanceAuditResult[] = [];
+
+  // 1. Discover Host's pinned or tagged `Sekundo/` root folder
+  const pinnedId = extractDriveFileIdFromInput(options.pinnedRootFolderId || '');
+  if (pinnedId) {
+    try {
+      const meta = await getDriveFileRemoteMeta(accessToken, pinnedId);
+      rootFolder = {
+        folderId: meta.fileId,
+        name: meta.name,
+        compartmentId: 'root_private',
+        webViewLink: meta.webViewLink,
+        ownedByMe: meta.ownedByMe,
+        ownerEmail: meta.ownerEmail,
+        ownerDisplayName: meta.ownerDisplayName,
+        canEdit: meta.canEdit,
+        canShare: meta.canShare,
+      };
+    } catch {
+      rootFolder = null;
+    }
+  }
+  if (!rootFolder) {
+    try {
+      const roots = await listConfinedDriveFiles(
+        accessToken,
+        `mimeType='application/vnd.google-apps.folder' and trashed=false and properties has { key='sekundo_root' and value='true' }`,
+        10
+      );
+      const ownRoot = roots.find((r) => Boolean(r.ownedByMe)) || roots[0];
+      if (ownRoot) {
+        rootFolder = mapRawDriveFolderInfo(ownRoot, 'root_private');
+      }
+    } catch {
+      rootFolder = null;
+    }
+  }
+
+  // 2. If root exists, list ONLY its direct compartment subfolders + audit root & private inheritance safety
+  if (rootFolder) {
+    if (rootFolder.canShare) {
+      try {
+        const rootPerms = await listPrivateDrivePermissions(accessToken, rootFolder.folderId);
+        inheritanceAudits.push(
+          auditFolderPermissionsForInheritanceLeak('root_private', rootPerms.permissions)
+        );
+      } catch {
+        // ignore if non-owner
+      }
+    }
+    try {
+      const subRaw = await listConfinedDriveFiles(
+        accessToken,
+        `'${rootFolder.folderId.replace(/'/g, '')}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`,
+        20
+      );
+      for (const item of subRaw) {
+        const mapped = mapRawDriveFolderInfo(item);
+        if (mapped && mapped.compartmentId !== 'root_private') {
+          compartmentMap.set(mapped.folderId, mapped);
+          if (mapped.canShare) {
+            try {
+              const perms = await listPrivateDrivePermissions(accessToken, mapped.folderId);
+              inheritanceAudits.push(
+                auditFolderPermissionsForInheritanceLeak(mapped.compartmentId, perms.permissions)
+              );
+            } catch {
+              // ignore permission read error
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore subfolder read error
+    }
+  }
+
+  // 3. Discover tagged compartment subfolders explicitly shared with the signed-in email
+  try {
+    const sharedFolders = await listConfinedDriveFiles(
+      accessToken,
+      `mimeType='application/vnd.google-apps.folder' and trashed=false and properties has { key='sekundo_app' and value='sekundo' }`,
+      40
+    );
+    for (const item of sharedFolders) {
+      const mapped = mapRawDriveFolderInfo(item);
+      if (!mapped || mapped.compartmentId === 'root_private') continue;
+      if (compartmentMap.has(mapped.folderId)) continue;
+
+      if (!mapped.ownedByMe && mapped.ownerEmail && !trustedSet.has(mapped.ownerEmail)) {
+        quarantinedCompartments.push(mapped);
+      } else {
+        compartmentMap.set(mapped.folderId, mapped);
+      }
+    }
+  } catch {
+    // ignore if scope limits shared listing
+  }
+
+  // 4. Inspect files ONLY inside authorized compartments (plus root folder if user dropped directly inside a custom folder)
+  const files: DriveSandboxFileReport[] = [];
+  const seenFileIds = new Set<string>();
+  const foldersToScan: DriveCompartmentFolderInfo[] = Array.from(compartmentMap.values());
+  if (rootFolder && foldersToScan.length === 0) {
+    // User pinned a single flat custom folder (without 00..04 subfolders yet) -> scan that exact folder as unit_operations
+    foldersToScan.push({
+      ...rootFolder,
+      compartmentId: 'unit_operations',
+    });
+  }
+
+  for (const folder of foldersToScan) {
+    let children: any[] = [];
+    try {
+      children = await listConfinedDriveFiles(
+        accessToken,
+        `'${folder.folderId.replace(/'/g, '')}' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed=false`,
+        maxFiles
+      );
+    } catch {
+      continue;
+    }
+
+    for (const child of children) {
+      const fid = String(child.id || '');
+      if (!fid || seenFileIds.has(fid)) continue;
+      seenFileIds.add(fid);
+
+      const name = String(child.name || 'Arquivo sem nome');
+      const mimeType = String(child.mimeType || 'application/octet-stream');
+      const firstOwner = Array.isArray(child.owners) && child.owners.length > 0 ? child.owners[0] : null;
+      const ownerEmail = firstOwner?.emailAddress
+        ? String(firstOwner.emailAddress).trim().toLowerCase()
+        : folder.ownerEmail;
+      const ownedByMe = Boolean(child.ownedByMe);
+      const canEdit = Boolean(child.capabilities?.canEdit);
+      const canShare = Boolean(child.capabilities?.canShare);
+      const webViewLink = String(
+        child.webViewLink || `https://docs.google.com/spreadsheets/d/${encodeURIComponent(fid)}/edit`
+      );
+      const parsedSize = child.size !== undefined ? Number(child.size) : undefined;
+
+      // Trust-On-First-Host quarantine check at file level too
+      if (!ownedByMe && ownerEmail && !trustedSet.has(ownerEmail)) {
+        const diag = diagnoseDriveFolderFile({
+          fileId: fid,
+          name,
+          mimeType,
+          compartmentId: folder.compartmentId,
+          ownerEmail,
+          ownedByMe: false,
+          canEdit,
+          trustedHostEmails: options.trustedHostEmails,
+        });
+        files.push({
+          fileId: fid,
+          name,
+          mimeType,
+          webViewLink,
+          compartmentId: folder.compartmentId,
+          folderId: folder.folderId,
+          folderName: folder.name,
+          ownedByMe,
+          ownerEmail,
+          canEdit,
+          canShare,
+          modifiedTime: child.modifiedTime ? String(child.modifiedTime) : undefined,
+          diagnosis: diag,
+        });
+        continue;
+      }
+
+      if (mimeType !== 'application/vnd.google-apps.spreadsheet') {
+        const diag = diagnoseDriveFolderFile({
+          fileId: fid,
+          name,
+          mimeType,
+          compartmentId: folder.compartmentId,
+          ownerEmail,
+          ownedByMe,
+          canEdit,
+          sizeBytes: Number.isFinite(parsedSize) ? parsedSize : undefined,
+          trustedHostEmails: options.trustedHostEmails,
+        });
+        files.push({
+          fileId: fid,
+          name,
+          mimeType,
+          webViewLink,
+          compartmentId: folder.compartmentId,
+          folderId: folder.folderId,
+          folderName: folder.name,
+          ownedByMe,
+          ownerEmail,
+          canEdit,
+          canShare,
+          modifiedTime: child.modifiedTime ? String(child.modifiedTime) : undefined,
+          diagnosis: diag,
+        });
+        continue;
+      }
+
+      try {
+        const pulled = await pullSpaceFromDrive(accessToken, fid, {
+          skipSaveBaseSnapshot: true,
+          forcedEngineId: overrides[fid],
+          compartmentId: folder.compartmentId,
+          trustedHostEmails: options.trustedHostEmails,
+        });
+        files.push({
+          fileId: fid,
+          name: pulled.meta.name,
+          mimeType: pulled.meta.mimeType,
+          webViewLink: pulled.meta.webViewLink,
+          compartmentId: folder.compartmentId,
+          folderId: folder.folderId,
+          folderName: folder.name,
+          ownedByMe: pulled.meta.ownedByMe,
+          ownerEmail: pulled.meta.ownerEmail || ownerEmail,
+          canEdit: pulled.meta.canEdit,
+          canShare: pulled.meta.canShare,
+          modifiedTime: pulled.meta.modifiedTime,
+          diagnosis: pulled.diagnosis,
+          pullResult: pulled,
+        });
+      } catch (err: any) {
+        const status = Number(err?.status || 0);
+        const diag = diagnoseDriveFolderFile({
+          fileId: fid,
+          name,
+          mimeType,
+          compartmentId: folder.compartmentId,
+          ownerEmail,
+          ownedByMe,
+          canEdit,
+          trustedHostEmails: options.trustedHostEmails,
+          accessDeniedUnderDriveFileScope: status === 403 || status === 404,
+        });
+        files.push({
+          fileId: fid,
+          name,
+          mimeType,
+          webViewLink,
+          compartmentId: folder.compartmentId,
+          folderId: folder.folderId,
+          folderName: folder.name,
+          ownedByMe,
+          ownerEmail,
+          canEdit,
+          canShare,
+          modifiedTime: child.modifiedTime ? String(child.modifiedTime) : undefined,
+          diagnosis: diag,
+        });
+      }
+    }
+  }
+
+  return {
+    rootFolder,
+    compartments: Array.from(compartmentMap.values()),
+    quarantinedCompartments,
+    inheritanceAudits,
+    files,
+    scannedAtIso: new Date().toISOString(),
   };
 }
 
@@ -578,8 +1289,12 @@ export async function pushSpaceToDriveWithMerge(
     remoteMeta.headRevisionId !== binding.lastRevisionId;
 
   if (remoteChangedSinceLastSync) {
-    const pulled = await pullSpaceFromDrive(accessToken, binding.fileId);
+    // CRITICAL BUG FIX: Load pre-sync base snapshot BEFORE pulling remote state
+    // (pullSpaceFromDrive must NOT overwrite the base snapshot prior to 3-way merge!)
     const baseSnap = loadBaseSnapshot(binding.fileId);
+    const pulled = await pullSpaceFromDrive(accessToken, binding.fileId, {
+      skipSaveBaseSnapshot: true,
+    });
 
     if (binding.modules.includes('schedules') && pulled.decoded.scheduleRegistry.length > 0) {
       const mSched = mergeFlatEntriesThreeWay({
@@ -726,7 +1441,22 @@ export async function openGoogleDriveSpreadsheetPicker(params: {
   apiKey: string;
   appId: string;
 }): Promise<{ fileId: string; name: string } | null> {
-  const { accessToken, apiKey, appId } = params;
+  const picked = await openGoogleDriveMultiSpreadsheetPicker({ ...params, multiSelect: false });
+  return picked.length > 0 ? picked[0] : null;
+}
+
+/**
+ * Opens Google Picker supporting multi-file selection (`Feature.MULTISELECT_ENABLED`) so users
+ * can batch-authorize multiple newly created spreadsheets in a shared Drive folder in 1 click under `drive.file`.
+ */
+export async function openGoogleDriveMultiSpreadsheetPicker(params: {
+  accessToken: string;
+  apiKey: string;
+  appId: string;
+  multiSelect?: boolean;
+  parentFolderId?: string;
+}): Promise<Array<{ fileId: string; name: string }>> {
+  const { accessToken, apiKey, appId, multiSelect = true, parentFolderId } = params;
   if (!apiKey.trim()) {
     throw new Error(
       'Configure a Chave de API pública do Google Picker (gratuita e restrita ao seu domínio) em "Configurar" para usar o seletor de arquivos compartilhados.'
@@ -740,7 +1470,7 @@ export async function openGoogleDriveSpreadsheetPicker(params: {
 
   await loadGooglePickerApi();
 
-  return await new Promise<{ fileId: string; name: string } | null>((resolve, reject) => {
+  return await new Promise<Array<{ fileId: string; name: string }>>((resolve, reject) => {
     try {
       const pickerNs = (window as any).google?.picker;
       if (!pickerNs?.PickerBuilder) {
@@ -755,23 +1485,106 @@ export async function openGoogleDriveSpreadsheetPicker(params: {
       const mySheetsView = new pickerNs.DocsView(pickerNs.ViewId.SPREADSHEETS)
         .setOwnedByMe(true)
         .setMode(pickerNs.DocsViewMode.LIST);
+      if (parentFolderId && typeof mySheetsView.setParent === 'function') {
+        mySheetsView.setParent(parentFolderId);
+      }
 
-      const picker = new pickerNs.PickerBuilder()
+      const builder = new pickerNs.PickerBuilder()
         .setLocale('pt-BR')
         .setAppId(appId.trim())
         .setOAuthToken(accessToken)
         .setDeveloperKey(apiKey.trim())
         .addView(sharedView)
         .addView(mySheetsView)
-        .setTitle('Selecione a planilha privada do Sekundo (Compartilhados comigo ou Meu Drive)')
+        .setTitle(
+          multiSelect
+            ? 'Selecione uma ou mais planilhas do Sekundo (Compartilhados comigo ou Pasta Sekundo/)'
+            : 'Selecione a planilha privada do Sekundo (Compartilhados comigo ou Pasta Sekundo/)'
+        );
+
+      if (multiSelect && pickerNs.Feature?.MULTISELECT_ENABLED) {
+        builder.enableFeature(pickerNs.Feature.MULTISELECT_ENABLED);
+      }
+
+      const picker = builder
+        .setCallback((data: any) => {
+          if (data?.action === pickerNs.Action.PICKED) {
+            const docs = Array.isArray(data.docs) ? data.docs : [];
+            const mapped = docs
+              .filter((d: any) => Boolean(d?.id))
+              .map((d: any) => ({
+                fileId: String(d.id),
+                name: String(d.name || 'Planilha Sekundo'),
+              }));
+            resolve(mapped);
+          } else if (data?.action === pickerNs.Action.CANCEL) {
+            resolve([]);
+          }
+        })
+        .build();
+
+      picker.setVisible(true);
+    } catch (err: any) {
+      reject(new Error(err?.message || 'Erro ao abrir o Google Picker.'));
+    }
+  });
+}
+
+/**
+ * Opens Google Picker specifically in Folder Selection mode so the Host or Guest can pick
+ * their dedicated `Sekundo/` folder (or a shared compartment folder) without scanning the rest of Drive.
+ */
+export async function openGoogleDriveFolderPicker(params: {
+  accessToken: string;
+  apiKey: string;
+  appId: string;
+}): Promise<{ folderId: string; name: string } | null> {
+  const { accessToken, apiKey, appId } = params;
+  if (!apiKey.trim()) {
+    throw new Error(
+      'Configure a Chave de API pública do Google Picker em "Configurar" para selecionar uma pasta no Google Drive.'
+    );
+  }
+  if (!appId.trim()) {
+    throw new Error('Client ID inválido para extrair o Project Number do Google Picker.');
+  }
+
+  await loadGooglePickerApi();
+
+  return await new Promise<{ folderId: string; name: string } | null>((resolve, reject) => {
+    try {
+      const pickerNs = (window as any).google?.picker;
+      if (!pickerNs?.PickerBuilder) {
+        reject(new Error('Google Picker indisponível neste navegador.'));
+        return;
+      }
+
+      const myFoldersView = new pickerNs.DocsView(pickerNs.ViewId.FOLDERS)
+        .setIncludeFolders(true)
+        .setSelectFolderEnabled(true)
+        .setOwnedByMe(true)
+        .setMode(pickerNs.DocsViewMode.LIST);
+
+      const sharedFoldersView = new pickerNs.DocsView(pickerNs.ViewId.FOLDERS)
+        .setIncludeFolders(true)
+        .setSelectFolderEnabled(true)
+        .setOwnedByMe(false)
+        .setMode(pickerNs.DocsViewMode.LIST);
+
+      const picker = new pickerNs.PickerBuilder()
+        .setLocale('pt-BR')
+        .setAppId(appId.trim())
+        .setOAuthToken(accessToken)
+        .setDeveloperKey(apiKey.trim())
+        .addView(myFoldersView)
+        .addView(sharedFoldersView)
+        .setTitle('Selecione a pasta dedicada Sekundo/ (ou subpasta compartilhada)')
         .setCallback((data: any) => {
           if (data?.action === pickerNs.Action.PICKED) {
             const doc = Array.isArray(data.docs) ? data.docs[0] : null;
-            if (doc?.id) {
-              resolve({ fileId: String(doc.id), name: String(doc.name || 'Planilha Sekundo') });
-            } else {
-              resolve(null);
-            }
+            resolve(
+              doc?.id ? { folderId: String(doc.id), name: String(doc.name || 'Sekundo') } : null
+            );
           } else if (data?.action === pickerNs.Action.CANCEL) {
             resolve(null);
           }
@@ -780,7 +1593,7 @@ export async function openGoogleDriveSpreadsheetPicker(params: {
 
       picker.setVisible(true);
     } catch (err: any) {
-      reject(new Error(err?.message || 'Erro ao abrir o Google Picker.'));
+      reject(new Error(err?.message || 'Erro ao abrir o seletor de pastas do Google Drive.'));
     }
   });
 }

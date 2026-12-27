@@ -126,8 +126,12 @@ export default function StudioScreen() {
         ? 'territorios-multiciclo'
         : params.preset === 'fichas-4up'
         ? 'fichas-4up'
+        : params.preset === 'auto'
+        ? 'auto'
         : params.preset === 'saved-board'
         ? 'saved-board'
+        : typeof params.preset === 'string' && params.preset.startsWith('board:')
+        ? params.preset
         : 'quadro-designacoes',
     explicitPreset: Boolean(params.preset && params.preset !== 'saved-board'),
   });
@@ -180,17 +184,33 @@ export default function StudioScreen() {
   const handleSelectPreset = (
     preset: 'quadro-designacoes' | 'fichas-4up' | 'territorios-multiciclo' | 'auto' | string
   ) => {
+    let targetRegistry = effectiveRegistry;
     if (
       preset.startsWith('board:') ||
+      preset.startsWith('board-format:') ||
       preset === 'quadro-designacoes' ||
       preset === 'fichas-4up' ||
       preset.endsWith('-4up')
     ) {
       setDataSourceMode('reuniao');
+      const partitionedRoster = selectEnginePartitionNodes(flatRegistry, 'roster_assignments');
+      targetRegistry =
+        partitionedRoster.length > 0
+          ? partitionedRoster
+          : savedScheduleRegistry && savedScheduleRegistry.length > 0
+          ? savedScheduleRegistry
+          : buildProgramacaoReuniaoRegistry();
     } else if (preset !== 'auto') {
       setDataSourceMode('territorios');
+      const partitionedTerr = selectEnginePartitionNodes(flatRegistry, 'territory_logistics');
+      targetRegistry =
+        partitionedTerr.length > 0
+          ? partitionedTerr
+          : savedTerritoryRegistry && savedTerritoryRegistry.length > 0
+          ? savedTerritoryRegistry
+          : buildTerritoriosS13HistoricalRegistry();
     }
-    doc.loadBuiltinPreset(preset);
+    doc.loadBuiltinPreset(preset, targetRegistry);
   };
 
   const bannerText = doc.ingestionStage
@@ -274,7 +294,7 @@ export default function StudioScreen() {
       activeRoute="studio"
       variant="canvas"
       title="Estúdio Documental YAML ⇄ PDF"
-      subtitle="Composição vetorial em milímetros, Quadro Único A4, AcroForms e exportação offline"
+      subtitle="Composição vetorial em milímetros, 6 Templates (A3/A4/A5/Carta/Tabloid), AcroForms e Smart PDF offline"
       eventId={eventId}
       headerRight={
         <SekundoButton
