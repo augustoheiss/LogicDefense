@@ -494,7 +494,7 @@ async function run() {
     assert.equal(patchedPdf.state.assignments[0].assignee, 'Participante 09');
     assert.ok(fs.existsSync(path.join(tmpDir, 'cartao_a5.pdf')));
 
-    // Tool #25: Sherlock WhatsApp Dispatch with WhatsApp numbers imported from CSV
+    // Tool #25: WhatsApp Dispatch with WhatsApp numbers imported from CSV (neutral Sekundo default + custom persona)
     const csvWithPhones = [
       'Nome,Grupo,WhatsApp,Presidente,Leitura',
       'Participante 01,Grupo 1,(41) 99111-2233,1,1',
@@ -512,22 +512,40 @@ async function run() {
         arguments: {
           boardFilePath: 'mural_a3.pdf',
           participantsPath: 'priv_phones.csv',
-          assistantName: 'Sherlock',
-          ownerName: 'Augusto',
-          outputJsonPath: 'sherlock_queue.json',
+          outputJsonPath: 'sekundo_whatsapp_queue.json',
         },
       },
     });
     const dispatchData = JSON.parse(dispatchResp.result.content[0].text);
     assert.equal(dispatchData.ok, true);
+    assert.equal(dispatchData.assistantName, 'Sekundo');
+    assert.equal(dispatchData.ownerName, '');
     assert.equal(dispatchData.totalRecipients, 3);
     assert.equal(dispatchData.readyWithPhoneCount, 2);
     const p1 = dispatchData.dispatches.find((d) => d.recipient === 'Participante 01');
     assert.equal(p1.phoneE164, '5541991112233');
     assert.ok(p1.whatsappUrl.startsWith('https://wa.me/5541991112233?text='));
-    assert.ok(p1.message.includes('Sherlock'));
-    assert.ok(p1.message.includes('Augusto'));
-    assert.ok(fs.existsSync(path.join(tmpDir, 'sherlock_queue.json')));
+    assert.ok(p1.message.includes('Eu sou o assistente do *Sekundo*'));
+    assert.ok(fs.existsSync(path.join(tmpDir, 'sekundo_whatsapp_queue.json')));
+
+    // Verify optional custom persona override works cleanly
+    const customResp = await handleJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 29,
+      method: 'tools/call',
+      params: {
+        name: 'sekundo_whatsapp_prepare_dispatch',
+        arguments: {
+          boardFilePath: 'mural_a3.pdf',
+          participantsPath: 'priv_phones.csv',
+          assistantName: 'Sherlock',
+          ownerName: 'Coordenação',
+        },
+      },
+    });
+    const customData = JSON.parse(customResp.result.content[0].text);
+    const p1Custom = customData.dispatches.find((d) => d.recipient === 'Participante 01');
+    assert.ok(p1Custom.message.includes('Eu sou o *Sherlock*, assistente de IA de *Coordenação*'));
   } finally {
     if (prevWorkdir === undefined) delete process.env.SEKUNDO_MCP_WORKDIR;
     else process.env.SEKUNDO_MCP_WORKDIR = prevWorkdir;

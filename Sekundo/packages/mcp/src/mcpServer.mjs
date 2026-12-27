@@ -452,7 +452,7 @@ export const MCP_TOOLS = [
   {
     name: 'sekundo_whatsapp_prepare_dispatch',
     description:
-      'Matches weekly schedule assignments against saved participant WhatsApp numbers (from CSV/JSON or inline) and generates consolidated Sherlock-persona WhatsApp messages + direct `wa.me/55...` URLs ready for automated dispatch (100% offline, 0 tokens).',
+      'Matches weekly schedule assignments against saved participant WhatsApp numbers (from CSV/JSON or inline) and generates consolidated WhatsApp messages (neutral Sekundo assistant default, customizable persona) + direct `wa.me/55...` URLs ready for automated dispatch (100% offline, 0 tokens).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -461,14 +461,14 @@ export const MCP_TOOLS = [
         sdocYaml: { type: 'string', description: 'Optional inline `.sdoc.yaml` to extract assignments from' },
         participants: { type: 'array', items: { type: 'object' }, description: 'Participants with `name` and `phone`' },
         participantsPath: { type: 'string', description: 'Optional workspace-relative `.json` or `.csv` privilege matrix with WhatsApp numbers' },
-        assistantName: { type: 'string', default: 'Sherlock' },
-        ownerName: { type: 'string', default: 'Augusto' },
+        assistantName: { type: 'string', default: 'Sekundo', description: 'Assistant display name (defaults to neutral "Sekundo")' },
+        ownerName: { type: 'string', default: '', description: 'Optional organizer/responsible name (empty by default)' },
         introTemplate: { type: 'string', description: 'Optional custom intro template using {{recipient}}, {{assistantName}}, {{ownerName}}, {{date}}' },
         closingNote: { type: 'string' },
         unitName: { type: 'string' },
         sessionLabel: { type: 'string' },
         defaultCountryCode: { type: 'string', default: '55' },
-        outputJsonPath: { type: 'string', description: 'Optional workspace-relative `.json` path to save the Sherlock dispatch batch' },
+        outputJsonPath: { type: 'string', description: 'Optional workspace-relative `.json` path to save the dispatch batch' },
       },
     },
   },

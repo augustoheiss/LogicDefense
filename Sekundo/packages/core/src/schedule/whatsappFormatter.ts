@@ -34,15 +34,15 @@ export type WhatsAppExportMode =
   | 'sherlock_dispatch';
 
 export interface WhatsAppAssistantConfig {
-  /** When true, prefixes individual and batch dispatches with the AI assistant greeting */
+  /** When true, prefixes individual and batch dispatches with the assistant greeting */
   enabled: boolean;
-  /** Name of the user's WhatsApp AI assistant (e.g. "Sherlock") */
+  /** Name of the WhatsApp assistant (defaults to neutral "Sekundo"; user-customizable locally) */
   assistantName: string;
-  /** Name of the organizer/owner (e.g. "Augusto") */
+  /** Optional organizer/responsible name (empty by default for neutral multi-user messaging) */
   ownerName: string;
-  /** Customizable intro template supporting {{recipient}}, {{assistantName}}, {{ownerName}}, {{date}} */
+  /** Optional custom intro template supporting {{recipient}}, {{assistantName}}, {{ownerName}}, {{date}} */
   introTemplate?: string;
-  /** Optional closing note supporting {{ownerName}}, {{assistantName}} */
+  /** Optional custom closing note supporting {{ownerName}}, {{assistantName}} */
   closingNote?: string;
   /** Default country calling code for local numbers without DDI (default "55") */
   defaultCountryCode?: string;
@@ -50,14 +50,37 @@ export interface WhatsAppAssistantConfig {
 
 export const DEFAULT_WHATSAPP_ASSISTANT_CONFIG: WhatsAppAssistantConfig = {
   enabled: true,
-  assistantName: 'Sherlock',
-  ownerName: 'Augusto',
-  introTemplate:
-    'Olá, *{{recipient}}*! 👋 Eu sou o *{{assistantName}}*, assistente de IA do *{{ownerName}}*. Você tem designação essa semana!! Segue as informações:',
-  closingNote:
-    'Qualquer dúvida ou imprevisto, pode responder por aqui mesmo que eu aviso o {{ownerName}}! ✨',
+  assistantName: 'Sekundo',
+  ownerName: '',
+  introTemplate: '',
+  closingNote: '',
   defaultCountryCode: '55',
 };
+
+function resolveDefaultAssistantIntro(assistantName: string, ownerName: string): string {
+  const cleanAssistant = assistantName.trim() || 'Sekundo';
+  const cleanOwner = ownerName.trim();
+  const isDefaultSekundo = cleanAssistant.toLowerCase() === 'sekundo';
+
+  if (isDefaultSekundo && !cleanOwner) {
+    return 'Olá, *{{recipient}}*! 👋 Eu sou o assistente do *Sekundo*. Você tem designação nesta semana! Seguem as informações:';
+  }
+  if (isDefaultSekundo && cleanOwner) {
+    return 'Olá, *{{recipient}}*! 👋 Eu sou o assistente do *Sekundo* (em nome de *{{ownerName}}*). Você tem designação nesta semana! Seguem as informações:';
+  }
+  if (!cleanOwner) {
+    return 'Olá, *{{recipient}}*! 👋 Eu sou o *{{assistantName}}*, assistente do *Sekundo*. Você tem designação nesta semana! Seguem as informações:';
+  }
+  return 'Olá, *{{recipient}}*! 👋 Eu sou o *{{assistantName}}*, assistente de IA de *{{ownerName}}*. Você tem designação nesta semana! Seguem as informações:';
+}
+
+function resolveDefaultAssistantClosing(ownerName: string): string {
+  const cleanOwner = ownerName.trim();
+  if (cleanOwner) {
+    return 'Qualquer dúvida ou imprevisto, pode responder por aqui mesmo que eu aviso *{{ownerName}}*! ✨';
+  }
+  return 'Qualquer dúvida ou imprevisto, pode responder por aqui mesmo! ✨';
+}
 
 export interface WeeklyDispatchAssignmentDetail {
   slotKey: string;
@@ -352,7 +375,7 @@ function renderAssistantTemplate(
 /**
  * Mode 3: Formats a personalized 1-tap commitment card
  * for an individual participant. When `assistantConfig?.enabled` is true,
- * greets the recipient as the configured AI assistant (e.g., Sherlock, assistente de IA do Augusto).
+ * greets the recipient with the neutral Sekundo assistant greeting (or user-customized persona).
  */
 export function formatIndividualCommitmentWhatsApp(
   slot: FlatSkeletonEntry,
@@ -373,12 +396,14 @@ export function formatIndividualCommitmentWhatsApp(
   const room = meta.room || 'Auditório Principal';
 
   if (assistantConfig?.enabled) {
-    const assistantName = (assistantConfig.assistantName || DEFAULT_WHATSAPP_ASSISTANT_CONFIG.assistantName).trim();
-    const ownerName = (assistantConfig.ownerName || DEFAULT_WHATSAPP_ASSISTANT_CONFIG.ownerName).trim();
+    const assistantName = (assistantConfig.assistantName ?? DEFAULT_WHATSAPP_ASSISTANT_CONFIG.assistantName).trim() || 'Sekundo';
+    const ownerName = (assistantConfig.ownerName ?? DEFAULT_WHATSAPP_ASSISTANT_CONFIG.ownerName).trim();
     const introTpl =
-      assistantConfig.introTemplate || DEFAULT_WHATSAPP_ASSISTANT_CONFIG.introTemplate!;
+      assistantConfig.introTemplate?.trim() ||
+      resolveDefaultAssistantIntro(assistantName, ownerName);
     const closingTpl =
-      assistantConfig.closingNote ?? DEFAULT_WHATSAPP_ASSISTANT_CONFIG.closingNote!;
+      assistantConfig.closingNote?.trim() ||
+      resolveDefaultAssistantClosing(ownerName);
     const vars = {
       recipient,
       assistantName,
@@ -436,7 +461,7 @@ export function formatIndividualCommitmentWhatsApp(
 }
 
 /**
- * Formats a consolidated Sherlock-persona WhatsApp message for a recipient
+ * Formats a consolidated assistant-persona WhatsApp message for a recipient
  * containing one or multiple assignments in the same week.
  */
 export function formatSherlockAssignmentWhatsApp(params: {
@@ -450,15 +475,17 @@ export function formatSherlockAssignmentWhatsApp(params: {
     ...DEFAULT_WHATSAPP_ASSISTANT_CONFIG,
     ...(params.assistantConfig || {}),
   };
+  const assistantName = cfg.assistantName.trim() || 'Sekundo';
+  const ownerName = cfg.ownerName.trim();
   const vars = {
     recipient: params.recipientName,
-    assistantName: cfg.assistantName.trim() || 'Sherlock',
-    ownerName: cfg.ownerName.trim() || 'Augusto',
+    assistantName,
+    ownerName,
     date: params.dateLabel,
   };
   const introLine = cfg.enabled
     ? renderAssistantTemplate(
-        cfg.introTemplate || DEFAULT_WHATSAPP_ASSISTANT_CONFIG.introTemplate!,
+        cfg.introTemplate?.trim() || resolveDefaultAssistantIntro(assistantName, ownerName),
         vars
       )
     : `Olá, *${params.recipientName}*! 👋 Segue sua designação para a semana de *${params.dateLabel}*:`;
@@ -486,9 +513,9 @@ export function formatSherlockAssignmentWhatsApp(params: {
   });
 
   lines.push('━━━━━━━━━━━━━━━━━━━━━━━━');
-  const closing = cfg.closingNote
-    ? renderAssistantTemplate(cfg.closingNote, vars)
-    : '';
+  const closingTpl =
+    cfg.closingNote?.trim() || resolveDefaultAssistantClosing(ownerName);
+  const closing = closingTpl ? renderAssistantTemplate(closingTpl, vars) : '';
   if (closing) {
     lines.push(closing);
   }

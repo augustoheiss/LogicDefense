@@ -513,22 +513,35 @@ export function autoAssignScheduleOffline(input = {}) {
 
 
 /**
- * Generates a Sherlock-ready WhatsApp dispatch queue 100% offline from a list of assignments
+ * Generates an assistant-ready WhatsApp dispatch queue 100% offline from a list of assignments
  * + participant directory (with WhatsApp numbers), consolidating multiple roles per recipient
  * and producing direct `https://wa.me/<e164>?text=...` URLs.
+ * Defaults to a neutral Sekundo assistant greeting; callers can pass custom `assistantName`,
+ * `ownerName`, `introTemplate`, and `closingNote` for personal WhatsApp bots.
  */
 export function prepareWhatsAppDispatchOffline(input = {}) {
-  const assistantName = String(input.assistantName || 'Sherlock').trim();
-  const ownerName = String(input.ownerName || 'Augusto').trim();
+  const assistantName = String(input.assistantName || 'Sekundo').trim() || 'Sekundo';
+  const ownerName = String(input.ownerName || '').trim();
   const defaultCountryCode = String(input.defaultCountryCode || '55').replace(/\D/g, '') || '55';
-  const introTemplate = String(
-    input.introTemplate ||
-      'Olá, *{{recipient}}*! 👋 Eu sou o *{{assistantName}}*, assistente de IA do *{{ownerName}}*. Você tem designação essa semana!! Segue as informações:'
-  );
-  const closingNote = String(
-    input.closingNote ??
-      'Qualquer dúvida ou imprevisto, pode responder por aqui mesmo que eu aviso o {{ownerName}}! ✨'
-  );
+  const isDefaultSekundo = assistantName.toLowerCase() === 'sekundo';
+
+  const defaultIntro = isDefaultSekundo
+    ? ownerName
+      ? 'Olá, *{{recipient}}*! 👋 Eu sou o assistente do *Sekundo* (em nome de *{{ownerName}}*). Você tem designação nesta semana! Seguem as informações:'
+      : 'Olá, *{{recipient}}*! 👋 Eu sou o assistente do *Sekundo*. Você tem designação nesta semana! Seguem as informações:'
+    : ownerName
+      ? 'Olá, *{{recipient}}*! 👋 Eu sou o *{{assistantName}}*, assistente de IA de *{{ownerName}}*. Você tem designação nesta semana! Seguem as informações:'
+      : 'Olá, *{{recipient}}*! 👋 Eu sou o *{{assistantName}}*, assistente do *Sekundo*. Você tem designação nesta semana! Seguem as informações:';
+
+  const defaultClosing = ownerName
+    ? 'Qualquer dúvida ou imprevisto, pode responder por aqui mesmo que eu aviso *{{ownerName}}*! ✨'
+    : 'Qualquer dúvida ou imprevisto, pode responder por aqui mesmo! ✨';
+
+  const introTemplate = String(input.introTemplate || '').trim() || defaultIntro;
+  const closingNote =
+    input.closingNote !== undefined && String(input.closingNote).trim() !== ''
+      ? String(input.closingNote)
+      : defaultClosing;
   const unitName = String(input.unitName || '').trim();
   const sessionLabel = String(input.sessionLabel || input.periodLabel || 'Esta semana').trim();
 

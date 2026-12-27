@@ -1855,7 +1855,7 @@ export default function ScheduleHubConsole() {
                               style={styles.quickWaSendPill}
                             >
                               <Text style={styles.quickWaSendPillText}>
-                                📲 Enviar ({assistantConfig.assistantName})
+                                📲 Enviar ({assistantConfig.assistantName?.trim() || 'Sekundo'})
                               </Text>
                             </Pressable>
                           </View>
@@ -2364,7 +2364,7 @@ export default function ScheduleHubConsole() {
           <View style={[styles.modalCard, { maxWidth: 760, maxHeight: '90%' }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
-                📲 Central WhatsApp & Assistente {assistantConfig.assistantName}
+                📲 Central WhatsApp & Assistente {assistantConfig.assistantName || 'Sekundo'}
               </Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <Pressable
@@ -2374,7 +2374,7 @@ export default function ScheduleHubConsole() {
                     showAssistantSettings && { backgroundColor: '#1D4ED8', borderColor: '#60A5FA' },
                   ]}
                 >
-                  <Text style={styles.microChipText}>⚙️ {assistantConfig.assistantName}</Text>
+                  <Text style={styles.microChipText}>⚙️ Assistente</Text>
                 </Pressable>
                 <Pressable onPress={() => setShowWhatsAppModal(false)}>
                   <Text style={{ color: '#94A3B8', fontSize: 13, fontWeight: '800' }}>✕ Fechar</Text>
@@ -2382,7 +2382,7 @@ export default function ScheduleHubConsole() {
               </View>
             </View>
 
-            {/* Collapsible Sherlock Persona Config */}
+            {/* Collapsible Assistant Persona Config (100% local & customizable) */}
             {showAssistantSettings && (
               <View style={styles.sherlockConfigBox}>
                 <View style={styles.compactRow}>
@@ -2394,18 +2394,18 @@ export default function ScheduleHubConsole() {
                       onChangeText={(assistantName) =>
                         handleUpdateAssistantConfig({ assistantName })
                       }
-                      placeholder="Sherlock"
+                      placeholder="Sekundo"
                       placeholderTextColor="#64748B"
                       style={styles.searchInput}
                     />
                   </View>
                   <View style={{ flex: 1, minWidth: 140 }}>
-                    <Text style={styles.sherlockMiniLbl}>SEU NOME (RESPONSÁVEL)</Text>
+                    <Text style={styles.sherlockMiniLbl}>RESPONSÁVEL (OPCIONAL)</Text>
                     <TextInput
                       testID="sherlock-owner-name-input"
                       value={assistantConfig.ownerName}
                       onChangeText={(ownerName) => handleUpdateAssistantConfig({ ownerName })}
-                      placeholder="Augusto"
+                      placeholder="Opcional (ex.: Coordenação)"
                       placeholderTextColor="#64748B"
                       style={styles.searchInput}
                     />
@@ -2423,18 +2423,19 @@ export default function ScheduleHubConsole() {
                     ]}
                   >
                     <Text style={styles.microChipText}>
-                      {assistantConfig.enabled ? '🤖 Saudação IA: ON' : 'Saudação IA: OFF'}
+                      {assistantConfig.enabled ? '🤖 Saudação: ON' : 'Saudação: OFF'}
                     </Text>
                   </Pressable>
                 </View>
                 <View>
                   <Text style={styles.sherlockMiniLbl}>
-                    MENSAGEM INICIAL ({'{{recipient}}, {{assistantName}}, {{ownerName}}, {{date}}'})
+                    MENSAGEM INICIAL PERSONALIZADA (vazio = padrão neutro do Sekundo)
                   </Text>
                   <TextInput
                     value={assistantConfig.introTemplate || ''}
                     onChangeText={(introTemplate) => handleUpdateAssistantConfig({ introTemplate })}
                     multiline
+                    placeholder="Automático: Olá, *{{recipient}}*! 👋 Eu sou o assistente do *Sekundo*..."
                     style={[styles.searchInput, { minHeight: 46 }]}
                     placeholderTextColor="#64748B"
                   />
@@ -2445,7 +2446,10 @@ export default function ScheduleHubConsole() {
             <View style={styles.compactRow}>
               {(
                 [
-                  { id: 'sherlock_dispatch', label: `🤖 Fila ${assistantConfig.assistantName} (${weeklyDispatchQueue.length})` },
+                  {
+                    id: 'sherlock_dispatch',
+                    label: `🤖 Fila ${assistantConfig.assistantName?.trim() || 'Sekundo'} (${weeklyDispatchQueue.length})`,
+                  },
                   { id: 'individual_card', label: '🎯 Individual' },
                   { id: 'full_week', label: '📋 Semana' },
                   { id: 'group_filter', label: '👥 Grupo' },
@@ -2612,13 +2616,13 @@ export default function ScheduleHubConsole() {
                     onPress={() =>
                       handleCopyWhatsAppMessage(
                         whatsappPreviewText,
-                        `🤖 Pacote JSON para ${assistantConfig.assistantName} copiado!`
+                        `🤖 Pacote JSON de envio (${assistantConfig.assistantName || 'Sekundo'}) copiado!`
                       )
                     }
                     style={[styles.cadCommandBtn, styles.cadBtnBlue]}
                   >
                     <Text style={styles.cadCommandBtnText}>
-                      🤖 Copiar Pacote JSON p/ {assistantConfig.assistantName}
+                      🤖 Copiar JSON Automação ({assistantConfig.assistantName || 'Sekundo'})
                     </Text>
                   </Pressable>
                   <Pressable
@@ -2626,7 +2630,7 @@ export default function ScheduleHubConsole() {
                       const stamp = new Date().toISOString().slice(0, 10);
                       await deliverFile(
                         whatsappPreviewText,
-                        `sherlock_whatsapp_fila_${stamp}.json`,
+                        `sekundo_whatsapp_fila_${stamp}.json`,
                         'application/json;charset=utf-8'
                       );
                       setCopyFeedback('💾 Fila JSON baixada!');

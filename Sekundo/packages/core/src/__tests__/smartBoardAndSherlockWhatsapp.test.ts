@@ -192,7 +192,7 @@ describe('Automated Participant WhatsApp Numbers & Sherlock Direct Dispatch', ()
     expect(merged.merged[0].capabilities?.cap_leitura_tecnica).toBe(true);
   });
 
-  it('builds a consolidated Sherlock weekly dispatch queue with direct wa.me links and custom greeting', () => {
+  it('builds a consolidated neutral Sekundo weekly dispatch queue with direct wa.me links and optional custom persona', () => {
     const registry = buildProgramacaoReuniaoRegistry();
     const sessions = extractStructuredSessions(registry);
     const week1 = sessions[0];
@@ -204,6 +204,7 @@ describe('Automated Participant WhatsApp Numbers & Sherlock Direct Dispatch', ()
     );
     dir = updateParticipantPhoneInDirectory(dir, 'Participante 13', '11988887777');
 
+    // 1. Neutral out-of-the-box Sekundo assistant default (zero hardcoded personal names)
     const queue = buildWeeklyWhatsAppDispatchQueue(week1, dir, DEFAULT_WHATSAPP_ASSISTANT_CONFIG);
     expect(queue.length).toBeGreaterThan(5);
 
@@ -212,12 +213,11 @@ describe('Automated Participant WhatsApp Numbers & Sherlock Direct Dispatch', ()
     expect(p12.hasValidPhone).toBe(true);
     expect(p12.phoneE164).toBe('5541991234567');
     expect(p12.assignments.length).toBeGreaterThanOrEqual(2); // Consolidated Chair + Part 8!
-    expect(p12.message).toContain('Sherlock');
-    expect(p12.message).toContain('Augusto');
-    expect(p12.message).toContain('você tem designação essa semana!!'.replace('você', 'Você'));
+    expect(p12.message).toContain('Eu sou o assistente do *Sekundo*');
+    expect(p12.message).toContain('Você tem designação nesta semana!');
     expect(p12.whatsappUrl.startsWith('https://wa.me/5541991234567?text=')).toBe(true);
 
-    // Individual Sherlock card also works
+    // Individual card uses neutral Sekundo greeting by default
     const slot4 = week1.sections[1].slots[0];
     const indivMsg = formatIndividualCommitmentWhatsApp(
       slot4,
@@ -225,13 +225,21 @@ describe('Automated Participant WhatsApp Numbers & Sherlock Direct Dispatch', ()
       'primary',
       DEFAULT_WHATSAPP_ASSISTANT_CONFIG
     );
-    expect(indivMsg).toContain('Eu sou o *Sherlock*, assistente de IA do *Augusto*');
+    expect(indivMsg).toContain('Eu sou o assistente do *Sekundo*');
 
-    // Batch JSON payload for Sherlock automation
+    // 2. Optional user-customized persona (e.g. local bot + organizer configured in UI settings)
+    const customMsg = formatIndividualCommitmentWhatsApp(slot4, week1, 'primary', {
+      enabled: true,
+      assistantName: 'Sherlock',
+      ownerName: 'Coordenação',
+    });
+    expect(customMsg).toContain('Eu sou o *Sherlock*, assistente de IA de *Coordenação*');
+
+    // Batch JSON payload for automated WhatsApp dispatch
     const batch = JSON.parse(formatSherlockBatchJson(queue, week1, DEFAULT_WHATSAPP_ASSISTANT_CONFIG));
     expect(batch.schema).toBe('sekundo-whatsapp-dispatch-v1');
-    expect(batch.assistantName).toBe('Sherlock');
-    expect(batch.ownerName).toBe('Augusto');
+    expect(batch.assistantName).toBe('Sekundo');
+    expect(batch.ownerName).toBe('');
     expect(batch.readyWithPhoneCount).toBe(2);
   });
 });
