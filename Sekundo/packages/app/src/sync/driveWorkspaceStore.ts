@@ -34,8 +34,7 @@ import {
 } from '../storage/omniStorageBridge';
 import {
   getConfiguredGoogleClientId,
-  getActiveGoogleDriveSession,
-  signInWithGoogleDrive,
+  ensureFreshGoogleDriveSession,
 } from './googleDriveAuth';
 import {
   loadAllDriveSpaceBindings,
@@ -621,19 +620,16 @@ export async function syncDriveLinkedEvent(params: {
     );
   }
 
-  let session = getActiveGoogleDriveSession();
-  if (!session) {
-    const clientId = getConfiguredGoogleClientId();
-    if (!clientId) {
-      throw new Error(
-        'Configure seu Google Client ID na aba Google Drive antes de sincronizar.'
-      );
-    }
-    session = await signInWithGoogleDrive({
-      clientIdOverride: clientId,
-      forceSelectAccount: forceAccountPicker,
-    });
+  const clientId = getConfiguredGoogleClientId();
+  if (!clientId) {
+    throw new Error(
+      'Configure seu Google Client ID na aba Google Drive antes de sincronizar.'
+    );
   }
+  const session = await ensureFreshGoogleDriveSession({
+    clientIdOverride: clientId,
+    forceSelectAccount: forceAccountPicker,
+  });
 
   const allBindings = loadAllDriveSpaceBindings();
   const rawStoredBinding = allBindings[driveSync.spaceId];

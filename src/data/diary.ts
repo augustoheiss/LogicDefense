@@ -64,12 +64,12 @@ O núcleo \`@sekundo/core\` reúne motores especializados que funcionam tanto na
 
 ![Estúdio Documental SDOC — Templates YAML compilados em PDF vetorial A4 direto no navegador](/images/sekundo-a2a/captura-estudio-pdf.png)
 
-### 3. Camada Agent-Native: A2A v1.0, Passaporte \`did:key\` e MCP (23 Tools)
+### 3. Camada Agent-Native: A2A v1.0, Passaporte \`did:key\` e MCP (25 Tools)
 Para que qualquer agente moderno opere o Sekundo com precisão cirúrgica — sem depender de cliques na tela — implementamos três padrões abertos em conjunto:
 
 - **Descoberta A2A v1.0 (\`Agent Card\`):** o Sekundo publica seu cartão oficial em [\`/.well-known/agent-card.json\`](https://sekundo.heisslab.com.br/.well-known/agent-card.json), declarando habilidades, entradas, saídas e políticas de aprovação para que outros agentes (OpenRide, orquestradores corporativos ou agentes pessoais) saibam exatamente o que ele faz.
 - **Identidade Criptográfica Soberana (\`did:key\` Ed25519):** no **Agent Hub** (\`/agent-hub\`), cada usuário gera seu próprio Passaporte Criptográfico local em Ed25519. Não há cadastro em servidor central nem senha vazável — a assinatura digital prova quem autorizou uma tarefa.
-- **Servidor \`@heisslab/sekundo-mcp\` (23 Tools Determinísticas):** conectável em 1 minuto no Claude Desktop, Cursor, Antigravity ou qualquer cliente MCP padrão. Em vez de o LLM "chutar" uma escala, ele chama a tool determinística \`propose_fair_schedule\`, recebe a matriz matematicamente balanceada, gera o Quadro PDF A4 e apresenta o rascunho pronto para a sua aprovação.
+- **Servidor \`@heisslab/sekundo-mcp\` (25 Tools Determinísticas):** conectável em 1 minuto no Claude Desktop, Cursor, Antigravity ou qualquer cliente MCP padrão. Em vez de o LLM "chutar" uma escala, ele chama a tool determinística \`propose_fair_schedule\`, recebe a matriz matematicamente balanceada, gera o Smart Hybrid PDF (6 templates editoriais) e apresenta o rascunho pronto para a sua aprovação.
 
 ![Agent Hub do Sekundo v3 — Passaporte Criptográfico did:key (Ed25519), A2A v1.0 e ponte MCP](/images/sekundo-a2a/captura-agent-hub-a2a.png)
 
@@ -77,22 +77,23 @@ Assista ao passo a passo completo em vídeo mostrando como conectar o seu própr
 
 [Vídeo: Sekundo v3 — Como Conectar Seu Próprio Agente de IA (MCP 23 Tools, A2A v1.0 e did:key)](https://youtu.be/qH_DgKcE_JI)
 
-## III. Google Drive Privado com Papéis Definidos pelo Host (RBAC) e Merge 3-Vias
+## III. Pasta Sandbox \`Sekundo/\` no Google Drive: 5 Compartimentos Isolados, Zero-Link & Diagnóstico Inteligente
 
 Durante os testes reais de uso coletivo, ficou clara uma verdade simples de UX: soluções criptográficas complexas de troca de chaves funcionam bem para engenheiros, mas afastam pessoas comuns que só precisam abrir a escala ou atualizar um território sem dor de cabeça.
 
-Por isso, substituímos o compartilhamento complexo por uma integração direta e minimalista com o **Google Drive Privado por e-mail**, desenhada sobre quatro garantias de segurança:
+Por isso, evoluímos o compartilhamento para a **Pasta Sandbox \`Sekundo/\` no Google Drive Privado por e-mail**, desenhada sobre cinco garantias de segurança:
 
-1. **Zero link público:** a planilha nasce privada na conta Google do Administrador (Host). Ninguém encontra no Google; só entra quem teve o e-mail explicitamente autorizado pelo Host.
-2. **Escopo mínimo \`drive.file\` + Google Picker:** o Sekundo **nunca** pede permissão para enxergar o restante do seu Google Drive pessoal. O acesso existe apenas nos arquivos criados pelo app ou selecionados explicitamente pelo convidado na janela oficial do **Google Picker**.
-3. **RBAC imposto pelo Host (Leitor vs. Admin):** somente o Host define quem é \`Leitor\` (somente consulta) ou \`Admin\` (editor). O servidor do Google Drive bloqueia gravações de leitores (\`HTTP 403\`), e a própria interface do Sekundo oculta botões de edição, sincronização de envio e gestão de pessoas para quem entrou como Leitor.
-4. **Sincronia Bidirecional com Merge Seguro em 3 Vias:** você pode editar na planilha do Google Sheets ou direto nas Engines do Sekundo (usando o botão **\`Sincronizar\`** ao lado de **\`Drive\`**). O algoritmo compara a versão base, a local e a remota para mesclar alterações sem sobrescrever silenciosamente o trabalho de outro administrador.
+1. **Confinamento Estrito à Pasta \`Sekundo/\` (Zero Varredura do Drive Pessoal):** o Sekundo lê exclusivamente a pasta configurada e os compartimentos autorizados — com trava em runtime (\`Zero-Scan Guard\`) que impede qualquer varredura aberta nos arquivos privados do usuário.
+2. **Hierarquia de 5 Compartimentos + Auditoria Anti-Herança:** em 1 clique, o Host cria a raiz privada \`Sekundo/\` (nunca compartilhada) e 5 subpastas isoladas (\`00_Privado_Host\`, \`01_Admins_Governanca\`, \`02_Financeiro_Unidade\`, \`03_Equipe_Operacoes\` e \`04_Consulta_Publica\`). O app audita permissões automaticamente e dispara alerta crítico caso detecte compartilhamento acidental na raiz ou link público (\`anyone\`/\`domain\`).
+3. **Zero Copiar/Colar Link + Quarentena Anti-Phishing:** o Host compartilha apenas a subpasta certa por e-mail (\`Leitor\` ou \`Editor\`). Quando o convidado entra com o mesmo e-mail Google (com sessão persistente cifrada via AES-256-GCM no dispositivo), confirma o Anfitrião 1 única vez (salvo como digest anônimo, zero e-mail em texto claro no \`localStorage\`) e o papel é imposto pelo servidor do Google Drive.
+4. **Auto-Detecção das 10 Engines & Diagnóstico de Erros:** qualquer planilha jogada dentro de um compartimento é classificada automaticamente; se houver título mesclado na Linha 1, data inválida ou colunas desconhecidas, o app mostra exatamente aba, linha, motivo e botões de reparo (**Auto-ajustar Cabeçalhos** e **Escolher Engine Manualmente**).
+5. **Sincronia Bidirecional com Merge Seguro em 3 Vias:** você pode editar na planilha do Google Sheets ou direto nas Engines do Sekundo (usando o botão **\`Sincronizar\`** no topo), mesclando alterações concorrentes sem sobrescrever o trabalho de outro administrador.
 
 ![Fluxo de governança e segurança do Sekundo v3 — Compartimentos isolados, papéis definidos pelo Host, Merge 3-Vias e aprovação HITL](/images/sekundo-a2a/fluxo-drive-hitl-seguranca.png)
 
-Veja no vídeo abaixo o tutorial passo a passo completo (do setup gratuito de 5 minutos no Google Cloud até a sincronia bidirecional nas Engines):
+Veja no vídeo atualizado abaixo o tutorial passo a passo completo da Pasta Sandbox \`Sekundo/\` (Google Cloud Dual-Mode, 5 compartimentos, anti-herança, quarentena anti-phishing e diagnóstico inteligente):
 
-[Vídeo: Sekundo v3 — Como Sincronizar e Compartilhar no Google Drive Privado (Passo a Passo)](https://youtu.be/JDciVXd2qZY)
+[Vídeo: Sekundo v3.3 — Pasta Sandbox no Google Drive: 5 Compartimentos Isolados, Zero-Link e Diagnóstico](https://youtu.be/67gnzpLOmzM)
 
 ## IV. Zero Aprisionamento: Importação e Exportação Multi-Formato
 
@@ -128,7 +129,7 @@ Quando juntamos **motores determinísticos locais**, **protocolos abertos para a
 ### Links rápidos para começar hoje
 - **Abrir o Sekundo v3 (gratuito, no navegador):** [sekundo.heisslab.com.br](https://sekundo.heisslab.com.br)
 - **Central de Guias Passo a Passo (com vídeos e checklists):** [sekundo.heisslab.com.br/guia](https://sekundo.heisslab.com.br/guia)
-- **Agent Hub (\`did:key\` & MCP 23 Tools):** [sekundo.heisslab.com.br/agent-hub](https://sekundo.heisslab.com.br/agent-hub)
+- **Agent Hub (\`did:key\` & MCP 25 Tools):** [sekundo.heisslab.com.br/agent-hub](https://sekundo.heisslab.com.br/agent-hub)
 - **Cartão A2A v1.0 oficial:** [\`/.well-known/agent-card.json\`](https://sekundo.heisslab.com.br/.well-known/agent-card.json)
 `,
   },

@@ -28,6 +28,7 @@ import {
   extractGoogleCloudProjectNumberFromClientId,
   getConfiguredDriveDiscoveryMode,
   saveLocalDriveDiscoveryMode,
+  ensureFreshGoogleDriveSession,
   type GoogleDriveDiscoveryMode,
   type GoogleDriveSession,
 } from '../../sync/googleDriveAuth';
@@ -184,7 +185,13 @@ export function DriveFolderHealthPanel({
           overrideApprovedDigests ?? loadApprovedHostDigests(session.email).map((h) => h.hostDigest);
         const currentEngines = overrideEngines ?? loadManualEngineOverrides(session.email);
 
-        const res = await discoverSekundoFolderSandbox(session.accessToken, {
+        const freshSession =
+          Date.now() < session.expiresAtMs - 30_000
+            ? session
+            : await ensureFreshGoogleDriveSession({
+                discoveryModeOverride: discoveryMode,
+              });
+        const res = await discoverSekundoFolderSandbox(freshSession.accessToken, {
           pinnedRootFolderId: currentPinned,
           trustedHostDigests: currentDigests,
           manualEngineOverrides: currentEngines,

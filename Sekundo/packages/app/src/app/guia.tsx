@@ -56,8 +56,8 @@ const DRIVE_STEPS: GuideStep[] = [
   {
     id: 'drv-1',
     tag: 'PASSO 1 · HOST (5 MIN · GRATUITO)',
-    title: 'Criar projeto gratuito no Google Cloud e ativar as APIs',
-    body: 'Acesse console.cloud.google.com com a conta do Administrador (Host), crie o projeto "Sekundo" e ative Google Drive API + Google Sheets API (e Google Picker API para convidados). Não exige cartão de crédito.',
+    title: 'Criar projeto gratuito no Google Cloud e ativar as 3 APIs',
+    body: 'Acesse console.cloud.google.com com a conta do Administrador (Host), crie o projeto "Sekundo" e ative Google Drive API + Google Sheets API + Google Picker API. Não exige cartão de crédito.',
     copyItems: [
       { value: 'Sekundo' },
       { value: 'Google Drive API' },
@@ -68,50 +68,65 @@ const DRIVE_STEPS: GuideStep[] = [
   },
   {
     id: 'drv-2',
-    tag: 'PASSO 2 · PRIVACIDADE MÁXIMA',
-    title: 'Configurar Google Auth Platform (Externo) com escopo mínimo drive.file',
-    body: 'Em Google Auth Platform → Público-alvo escolha Externo e adicione os e-mails autorizados em Usuários de teste. Em Acesso a dados adicione somente o escopo drive.file — assim o Sekundo nunca enxerga outras planilhas pessoais do seu Drive.',
-    copyItems: [{ value: 'https://www.googleapis.com/auth/drive.file' }],
+    tag: 'PASSO 2 · ESCOPO DUAL-MODE & PRIVACIDADE',
+    title: 'Configurar Google Auth Platform (drive.file padrão ou drive.readonly Zero-Click)',
+    body: 'Em Google Auth Platform → Público-alvo escolha Externo e adicione os e-mails da equipe em Usuários de teste. Em Acesso a dados adicione drive.file (padrão público R$ 0). Se quiser descoberta 100% automática Zero-Click por e-mail para até 100 usuários de teste ou Google Workspace, adicione também drive.readonly.',
+    copyItems: [
+      { label: 'Padrão CASA-Free (obrigatório)', value: 'https://www.googleapis.com/auth/drive.file' },
+      { label: 'Opcional · Zero-Click até 100 contas / Workspace', value: 'https://www.googleapis.com/auth/drive.readonly' },
+    ],
     note: {
       tone: 'emerald',
-      text: 'Blindagem Google: com drive.file o próprio servidor do Google bloqueia o acesso a qualquer arquivo pessoal do seu Drive e evita auditoria paga.',
+      text: 'Zero Varredura do Drive: mesmo no modo Zero-Click, o Sekundo bloqueia em código qualquer busca fora da sua pasta dedicada Sekundo/ e dos compartimentos autorizados.',
     },
   },
   {
     id: 'drv-3',
     tag: 'PASSO 3 · CLIENT ID PÚBLICO',
     title: 'Criar Cliente OAuth (Aplicativo da Web) e colar no Sekundo',
-    body: 'Em Clientes → Criar cliente → Aplicativo da Web, adicione as Origens JavaScript autorizadas abaixo, copie o Client ID público (.apps.googleusercontent.com) e cole na aba Google Drive → Configurar. Nunca exponha a chave secreta.',
+    body: 'Em Clientes → Criar cliente → Aplicativo da Web, adicione as Origens JavaScript autorizadas abaixo, copie o Client ID público (.apps.googleusercontent.com) e cole em Google Drive (/drive ou /share). Nunca exponha a chave secreta.',
     copyItems: [
       { value: 'https://sekundo.heisslab.com.br' },
       { value: 'https://heisslab.com.br' },
       { value: 'https://www.heisslab.com.br' },
       { value: 'http://localhost:8081' },
     ],
-    action: { label: 'Abrir Google Drive no App', route: '/share' },
+    action: { label: 'Abrir Pasta Sekundo/ (/drive)', route: '/drive' },
   },
   {
     id: 'drv-4',
-    tag: 'PASSO 4 · COMPARTIMENTOS ISOLADOS',
-    title: 'Separar Unidade, Admins, Tesouraria e Planilhas Locais (Só PC)',
-    body: 'Planilhas que você cria no seu PC permanecem 100% locais (selo "Local · Só PC") e nunca são compartilhadas automaticamente. No Google Drive, crie planilhas separadas para cada compartimento: Unidade (Escalas + Territórios LGPD) e Admins (Matriz de Privilégios). Finanças Pessoais são bloqueadas por arquitetura.',
+    tag: 'PASSO 4 · PASTA SANDBOX SEKUNDO/ (00..04)',
+    title: 'Criar em 1 clique a hierarquia de 5 compartimentos isolados',
+    body: 'Na tela Google Drive (/drive), entre com sua conta Google e clique em "Criar Estrutura Sekundo/ (00..04)". O app cria automaticamente a pasta raiz privada Sekundo/ e 5 subpastas isoladas: 00_Privado_Host (só você), 01_Admins_Governanca (só Admins), 02_Financeiro_Unidade (Tesouraria), 03_Equipe_Operacoes (Leitores + Editores) e 04_Consulta_Publica (somente leitura geral).',
     note: {
-      tone: 'amber',
-      text: 'No login do Google, marque a caixinha "Ver, editar, criar e excluir apenas os arquivos do Google Drive que você usa com este app".',
+      tone: 'danger',
+      text: 'REGRA DE OURO ANTI-HERANÇA: NUNCA compartilhe a pasta raiz Sekundo/ nem 00_Privado_Host/! Compartilhe somente as subpastas 01 a 04. O próprio Sekundo audita permissões a cada abertura e dispara alerta vermelho com revogação em 1 clique se houver vazamento.',
     },
+    action: { label: 'Provisionar Pastas em /drive', route: '/drive' },
   },
   {
     id: 'drv-5',
-    tag: 'PASSO 5 · CONTROLE DO HOST (RBAC)',
-    title: 'Host define quem é Leitor ou Admin por e-mail (zero link público)',
-    body: 'Na seção 4 (visível apenas para o Host), digite o e-mail Google da pessoa e escolha Leitor (somente consulta) ou Admin (editor). O papel é imposto pelos servidores do Google Drive — o convidado nunca consegue escolher nem alterar seu próprio acesso.',
+    tag: 'PASSO 5 · CONVIDADOS ZERO-LINK + ANTI-PHISHING',
+    title: 'Compartilhar somente a subpasta certa por e-mail (zero copiar/colar link)',
+    body: 'O Host convida cada pessoa pelo e-mail Google na subpasta desejada (definindo Leitor ou Editor — em 04_Consulta_Publica o app bloqueia papel de Editor). Quando o convidado abre o Sekundo e faz login com o mesmo e-mail, confirma o proprietário 1 única vez na Quarentena Anti-Phishing (armazenada apenas como digest anônimo, zero e-mail em localStorage) e acessa automaticamente suas planilhas.',
+    note: {
+      tone: 'amber',
+      text: 'No Modo Padrão (drive.file puro), convidados autorizam a pasta/planilhas 1 única vez no botão Picker (multi-seleção). No Modo Zero-Click (drive.readonly), aparece automaticamente assim que logar no mesmo e-mail.',
+    },
   },
   {
     id: 'drv-6',
-    tag: 'PASSO 6 · SINCRONIA BIDIRECIONAL',
-    title: 'Editar no Sekundo ou no Google Planilhas com botão Sincronizar no topo',
-    body: 'Abra qualquer base marcada como "Google Drive" em Escalas, Territórios ou Mapa: o botão Sincronizar aparece direto ao lado de Drive no topo. Editou no Google Planilhas? Clique Puxar. Editou no Sekundo? Clique Sincronizar (Merge Seguro em 3 Vias sem sobrescrever outros admins). Convidados usam o botão Picker 1 vez para autorizar a planilha compartilhada.',
-    action: { label: 'Abrir Escalas', route: '/schedule-hub' },
+    tag: 'PASSO 6 · JOGOU NA PASTA, AUTO-DETECTOU & DIAGNOSTICOU',
+    title: 'Adicionar novas planilhas e resolver erros com Diagnóstico Inteligente',
+    body: 'Qualquer planilha colocada dentro de uma subpasta de Sekundo/ é classificada automaticamente entre as 10 Engines (Escalas, Territórios, Financeiro, Torneios, ICS, Run-of-Show etc.). Se a planilha tiver problema (título mesclado na Linha 1, data inválida, colunas desconhecidas ou arquivo errado), o app explica exatamente aba, linha, motivo e como corrigir — com botões "Auto-ajustar Cabeçalhos" e "Escolher Engine Manualmente".',
+    action: { label: 'Ver Diagnóstico em /drive', route: '/drive' },
+  },
+  {
+    id: 'drv-7',
+    tag: 'PASSO 7 · COCKPIT HOJE & SINCRONIA 3-VIAS',
+    title: 'Operar no Cockpit Hoje & Rituais com dados reais e Merge Seguro em 3 Vias',
+    body: 'Abra Hoje & Rituais (/hoje) para acompanhar compromissos, WhatsApp, territórios por recência, finanças locais e alertas de saúde da sua pasta Sekundo/. Editou no Google Planilhas? Clique Puxar. Editou no Sekundo como Admin? Clique Sincronizar (Merge Seguro em 3 Vias sem sobrescrever outros editores). Suas planilhas "Local · Só PC" e Finanças Pessoais continuam 100% isoladas.',
+    action: { label: 'Abrir Cockpit Hoje', route: '/hoje' },
   },
 ];
 
@@ -148,10 +163,10 @@ const IMPORT_EXPORT_STEPS: GuideStep[] = [
   },
   {
     id: 'io-5',
-    tag: 'PASSO 5 · PDF VETORIAL, WHATSAPP E CALENDÁRIO .ICS',
-    title: 'Gerar Quadro PDF A4, Registro Multi-Ciclo e convites de agenda sem servidor',
-    body: 'Em Escalas clique em PDF para gerar o Quadro completo em 1 folha A4 (ou abra o Estúdio PDF para customizar layouts YAML em milímetros). Use WhatsApp para mensagens prontas por semana/grupo e Calendário .ics para salvar lembretes no celular.',
-    action: { label: 'Abrir Estúdio PDF', route: '/studio' },
+    tag: 'PASSO 5 · SMART HYBRID PDF (6 TEMAS), WHATSAPP & .ICS',
+    title: 'Gerar Quadros PDF (A3/A4/A5/Carta/Custom), 4 Modos de Territórios e .ICS',
+    body: 'Em Escalas, Hoje ou Formulários PDF (/pdf-forms), escolha entre 6 templates editoriais, 7 formatos físicos + Custom (mm), AcroForms editáveis, 4 modos de Territórios (Multi-Ciclo, Quadras e Prioridade) e Smart Hybrid PDF (.sdoc.yaml embutido) 100% offline. Use WhatsApp para mensagens prontas e Calendário .ics para lembretes.',
+    action: { label: 'Abrir Formulários PDF', route: '/pdf-forms' },
   },
 ];
 
@@ -169,7 +184,7 @@ const AGENT_STEPS: GuideStep[] = [
     id: 'ag-1',
     tag: 'PASSO 1 · ARQUITETURA AGENT-NATIVE',
     title: 'Entender por que o Sekundo economiza tokens e protege seus dados',
-    body: 'Em vez de mandar planilhas inteiras para a IA "chutar" contas ou datas, o Sekundo expõe 23 ferramentas determinísticas (rotação justa de privilégios, detecção de conflitos, recência de territórios, compilação de PDF vetorial A4 e finanças) executadas localmente — zero PII vazada para nuvem.',
+    body: 'Em vez de mandar planilhas inteiras para a IA "chutar" contas ou datas, o Sekundo expõe 25 ferramentas determinísticas (rotação justa de privilégios, detecção de conflitos, recência de territórios, compilação de Smart Hybrid PDF em 6 templates e finanças) executadas localmente — zero PII vazada para nuvem.',
   },
   {
     id: 'ag-2',
@@ -186,7 +201,7 @@ const AGENT_STEPS: GuideStep[] = [
     id: 'ag-3',
     tag: 'PASSO 3 · CONECTAR MCP NO SEU AGENTE',
     title: 'Adicionar o servidor @heisslab/sekundo-mcp no Claude, Cursor ou Antigravity',
-    body: 'Cole o bloco JSON abaixo na configuração MCP do seu cliente de IA preferido (Claude Desktop, Cursor, Windsurf, Antigravity ou OpenClaw). Imediatamente o seu agente ganha acesso às 23 tools, 5 resources e 4 prompts prontos do Sekundo.',
+    body: 'Cole o bloco JSON abaixo na configuração MCP do seu cliente de IA preferido (Claude Desktop, Cursor, Windsurf, Antigravity ou OpenClaw). Imediatamente o seu agente ganha acesso às 25 tools, 5 resources e 4 prompts prontos do Sekundo.',
     copyItems: [
       { label: 'Configuração MCP JSON', value: MCP_CONFIG_SNIPPET },
       { label: 'Executar via NPX', value: 'npx -y @heisslab/sekundo-mcp' },
@@ -228,7 +243,7 @@ const FORMAT_MATRIX: Array<{ format: string; importOk: string; exportOk: string;
   { format: '.XLSX (Excel 18 col.)', importOk: 'Sim', exportOk: 'Sim', useCase: 'Planilhas Microsoft Excel, LibreOffice e Google Sheets' },
   { format: '.KML (Google Earth)', importOk: 'Sim', exportOk: 'Sim', useCase: 'Google MyMaps, Google Earth e polígonos de quadras' },
   { format: '.GeoJSON / .ZIP GIS', importOk: 'Sim', exportOk: 'Sim', useCase: 'QGIS, WebGIS e pacotes consolidados por setor' },
-  { format: '.PDF (A4 / Fichas)', importOk: 'AcroForm', exportOk: 'Sim', useCase: 'Quadro de Designações A4, Registro Multi-Ciclo e Estúdio SDOC YAML' },
+  { format: '.PDF (Smart Hybrid · 6 Temas)', importOk: 'AcroForm / SDOC', exportOk: 'Sim', useCase: 'Quadro (A3/A4/A5/Carta/Custom), 4-Up, Territórios (4 Modos) e Auto-Template' },
   { format: '.ICS (Calendário)', importOk: '—', exportOk: 'Sim', useCase: 'Lembretes no Google Agenda, Apple Calendar e celular' },
 ];
 

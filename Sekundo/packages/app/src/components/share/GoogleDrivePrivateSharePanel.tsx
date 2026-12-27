@@ -32,9 +32,12 @@ import {
   saveLocalGooglePickerApiKey,
   extractGoogleCloudProjectNumberFromClientId,
   getActiveGoogleDriveSession,
+  getRememberedGoogleAccount,
+  restorePersistedGoogleDriveSession,
   signInWithGoogleDrive,
   signOutGoogleDriveSession,
   type GoogleDriveSession,
+  type RememberedGoogleAccount,
 } from '../../sync/googleDriveAuth';
 import {
   assertSafeGoogleDriveUrl,
@@ -123,6 +126,9 @@ export function GoogleDrivePrivateSharePanel({
   );
   const [showSetupGuide, setShowSetupGuide] = useState<boolean>(() => !getConfiguredGoogleClientId());
   const [session, setSession] = useState<GoogleDriveSession | null>(() => getActiveGoogleDriveSession());
+  const [rememberedAccount, setRememberedAccount] = useState<RememberedGoogleAccount | null>(() =>
+    getRememberedGoogleAccount()
+  );
 
   // Drive space bindings & permissions (role & canShare enforced by Google Drive API, never user-chosen)
   const [bindings, setBindings] = useState<Partial<Record<SekundoSpaceId, DriveSpaceBinding>>>(() =>
@@ -155,11 +161,22 @@ export function GoogleDrivePrivateSharePanel({
     (liveCanShare || activeBinding?.canShare !== false);
 
   useEffect(() => {
+    let active = true;
+    restorePersistedGoogleDriveSession()
+      .then(({ session: restored, remembered }) => {
+        if (!active) return;
+        if (restored) setSession(restored);
+        if (remembered) setRememberedAccount(remembered);
+      })
+      .catch(() => undefined);
     hydrateMissingDriveEventsFromStoredSnapshots()
       .then((count) => {
         if (count > 0) void onDriveEventsChanged?.();
       })
       .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, [onDriveEventsChanged]);
 
   useEffect(() => {
@@ -247,9 +264,10 @@ export function GoogleDrivePrivateSharePanel({
         forceSelectAccount,
       });
       setSession(nextSession);
+      setRememberedAccount(getRememberedGoogleAccount());
       setFeedback({
         tone: 'emerald',
-        text: `Conectado como ${nextSession.email} (escopo mínimo drive.file — 100% privado).`,
+        text: `Conectado como ${nextSession.email} — sessão persistente salva em cofre cifrado local (mantém login após F5 e reinício).`,
       });
     } catch (err: any) {
       setFeedback({ tone: 'danger', text: err?.message || 'Falha ao autenticar no Google.' });
@@ -261,6 +279,7 @@ export function GoogleDrivePrivateSharePanel({
   const handleSignOut = () => {
     signOutGoogleDriveSession();
     setSession(null);
+    setRememberedAccount(null);
     setPermissions([]);
     setFeedback({ tone: 'amber', text: 'Sessão Google desconectada (token removido da RAM).' });
   };
@@ -739,8 +758,8 @@ export function GoogleDrivePrivateSharePanel({
         <View style={styles.rowBetween}>
           <View style={{ flex: 1 }}>
             <SekundoSectionHeader
-              title="2. Conta Google (Login Obrigatório por E-mail)"
-              meta="Escopo mínimo drive.file · Token mantido apenas em RAM"
+              title="2. Conta Google (Login Persistente por E-mail)"
+              meta="Sessão cifrada no dispositivo (AES-256-GCM · mantém login após F5 e reinício do PC)"
             />
           </View>
           <SekundoButton
@@ -758,11 +777,11 @@ export function GoogleDrivePrivateSharePanel({
               Configuração rápida no Google Cloud Console (5 min · gratuito)
             </Text>
             <Text style={[styles.setupStep, { color: c.inkSecondary }]}>
-              1. Ative Google Drive API + Google Sheets API (+ Google Picker API opcional para convidados).{'\n'}
-              2. Em Tela de Permissão OAuth, adicione o escopo drive.file (evita auditoria paga).{'\n'}
+              1. Ative Google Drive API + Google Sheets API (+ Google Picker API para convidados).{'\n'}
+              2. Em Tela de Permissão OAuth, adicione drive.file (padrão CASA-free) — e opcionalmente drive.readonly para Modo Zero-Click por e-mail na pasta Sekundo/ (grátis até 100 contas de teste / Workspace).{'\n'}
               3. Em Credenciais → ID do Cliente OAuth (Web), adicione origens:{'\n'}
               {'   '}https://sekundo.heisslab.com.br · https://heisslab.com.br · http://localhost:8081{'\n'}
-              4. Cole o Client ID público (.apps.googleusercontent.com) abaixo:
+              4. Cole o Client ID público (.apps.googleusercontent.com) abaixo e gerencie seus 5 compartimentos isolados em /drive:
             </Text>
             <View style={styles.inlineInputRow}>
               <TextInput
@@ -807,7 +826,9 @@ export function GoogleDrivePrivateSharePanel({
           <View style={styles.rowBetween}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.accountEmail, { color: c.emerald }]}>● {session.email}</Text>
-              <Text style={[styles.metaText, { color: c.inkMuted }]}>{session.name}</Text>
+              <Text style={[styles.metaText, { color: c.inkMuted }]}>
+                {session.name} · Sessão persistente ativa (salva em cofre cifrado local)
+              </Text>
             </View>
             <View style={styles.actionsWrap}>
               <SekundoButton
@@ -823,7 +844,49 @@ export function GoogleDrivePrivateSharePanel({
                 variant="ghost"
                 icon="close"
                 label="Sair"
-                onPress={handleSignOut}
+                onPress={() => {
+                  handleSignOut();
+                  setRememberedAccount(null);
+                }}
+              />
+            </View>
+          </View>
+        ) : rememberedAccount ? (
+          <View style={styles.rowBetween}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.accountEmail, { color: c.emerald }]}>
+                ● {rememberedAccount.email}
+              </Text>
+              <Text style={[styles.metaText, { color: c.inkMuted }]}>
+                {rememberedAccount.name} · Conta lembrada neste dispositivo (clique em Reconectar para renovar o token do Google em 1s)
+              </Text>
+            </View>
+            <View style={styles.actionsWrap}>
+              <SekundoButton
+                size="sm"
+                variant="primary"
+                icon="sync"
+                label={busyLabel || 'Reconectar 1 Clique'}
+                onPress={() => handleSignIn(false)}
+                disabled={Boolean(busyLabel) || !clientId}
+              />
+              <SekundoButton
+                size="sm"
+                variant="secondary"
+                icon="swap"
+                label="Trocar"
+                onPress={() => handleSignIn(true)}
+                disabled={Boolean(busyLabel)}
+              />
+              <SekundoButton
+                size="sm"
+                variant="ghost"
+                icon="close"
+                label="Sair"
+                onPress={() => {
+                  handleSignOut();
+                  setRememberedAccount(null);
+                }}
               />
             </View>
           </View>

@@ -16,11 +16,11 @@ export interface SekundoGuideVideoMeta {
 export const SEKUNDO_GUIDE_VIDEOS: Record<SekundoGuideTrackId, SekundoGuideVideoMeta> = {
   google_drive: {
     id: 'google_drive',
-    youtubeVideoId: 'JDciVXd2qZY',
-    title: 'Sekundo v3 — Como Sincronizar e Compartilhar no Google Drive Privado (Passo a Passo)',
-    durationLabel: '2m46 · Passo a passo completo',
+    youtubeVideoId: '67gnzpLOmzM',
+    title: 'Sekundo v3.3 — Pasta Sandbox no Google Drive: 5 Compartimentos Isolados, Zero-Link e Diagnóstico',
+    durationLabel: '5m25 · Passo a passo v3.3',
     summary:
-      'Configure o Google Cloud em 5 minutos com escopo drive.file, separe Unidade vs. Admins vs. Local (Só PC) e sincronize em 2 sentidos com Merge Seguro em 3 Vias.',
+      'Configure o Google Cloud em modo Dual-Mode (drive.file / drive.readonly), crie a Pasta Sandbox Sekundo/ com 5 compartimentos isolados, proteja contra vazamento por herança e Drive Phishing e resolva erros de planilhas com Diagnóstico Inteligente.',
   },
   import_export: {
     id: 'import_export',
@@ -33,10 +33,10 @@ export const SEKUNDO_GUIDE_VIDEOS: Record<SekundoGuideTrackId, SekundoGuideVideo
   agents_a2a: {
     id: 'agents_a2a',
     youtubeVideoId: 'qH_DgKcE_JI',
-    title: 'Sekundo v3 — Como Conectar Seu Próprio Agente de IA (MCP 23 Tools, A2A v1.0 e did:key)',
+    title: 'Sekundo v3 — Como Conectar Seu Próprio Agente de IA (MCP 25 Tools, A2A v1.0 e did:key)',
     durationLabel: '2m30 · Passo a passo completo',
     summary:
-      'Ative o Passaporte Ed25519 (did:key), conecte Claude, Cursor ou Antigravity ao servidor @heisslab/sekundo-mcp e automatize escalas e mapas com aprovação HITL.',
+      'Ative o Passaporte Ed25519 (did:key), conecte Claude, Cursor ou Antigravity ao servidor @heisslab/sekundo-mcp (25 tools) e automatize escalas, Smart PDFs e mapas com aprovação HITL.',
   },
 };
 
