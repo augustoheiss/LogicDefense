@@ -54,9 +54,14 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build & Push logicdefense-web and logicdefense-api
+        env:
+          EXPO_PUBLIC_GOOGLE_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_CLIENT_ID }}
+          EXPO_PUBLIC_GOOGLE_PICKER_API_KEY: ${{ secrets.EXPO_PUBLIC_GOOGLE_PICKER_API_KEY }}
         run: |
           set -euo pipefail
           docker build -f deploy/Dockerfile.web \
+            --build-arg "EXPO_PUBLIC_GOOGLE_CLIENT_ID=${EXPO_PUBLIC_GOOGLE_CLIENT_ID:-}" \
+            --build-arg "EXPO_PUBLIC_GOOGLE_PICKER_API_KEY=${EXPO_PUBLIC_GOOGLE_PICKER_API_KEY:-}" \
             -t "${{ steps.meta.outputs.web_image }}" \
             -t "${{ steps.meta.outputs.web_latest }}" .
           docker build -f deploy/Dockerfile.api \

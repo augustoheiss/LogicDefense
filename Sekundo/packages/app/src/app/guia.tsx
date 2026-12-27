@@ -55,15 +55,19 @@ interface GuideStep {
 const DRIVE_STEPS: GuideStep[] = [
   {
     id: 'drv-1',
-    tag: 'PASSO 1 · HOST (5 MIN · GRATUITO)',
+    tag: 'PASSO 1 · OPCIONAL (SELF-HOSTING / PRÓPRIO CLOUD)',
     title: 'Criar projeto gratuito no Google Cloud e ativar as 3 APIs',
-    body: 'Acesse console.cloud.google.com com a conta do Administrador (Host), crie o projeto "Sekundo" e ative Google Drive API + Google Sheets API + Google Picker API. Não exige cartão de crédito.',
+    body: 'Se você vai hospedar o Sekundo no seu próprio domínio (ou usar sua própria conta Google Cloud), acesse console.cloud.google.com, crie o projeto "Sekundo" e ative Google Drive API + Google Sheets API + Google Picker API. Não exige cartão de crédito.',
     copyItems: [
       { value: 'Sekundo' },
       { value: 'Google Drive API' },
       { value: 'Google Sheets API' },
       { value: 'Google Picker API' },
     ],
+    note: {
+      tone: 'emerald',
+      text: 'Usando o site oficial sekundo.heisslab.com.br? Pule direto para o Passo 4! O Client ID e o Google Picker oficiais já vêm pré-configurados no site — cada usuário entra com o próprio Google e cria a pasta Sekundo/ 100% privada no próprio Google Drive.',
+    },
     action: { label: 'Abrir Google Cloud', externalUrl: 'https://console.cloud.google.com/apis/library' },
   },
   {

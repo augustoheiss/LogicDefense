@@ -24,7 +24,11 @@ COPY scripts ./scripts
 COPY Sekundo ./Sekundo
 
 # 5. Full production build (Expo Web sub-apps + root PWA + OG assets + Vite + 37 SEO shells + sitemap/llms.txt)
-ENV NODE_OPTIONS="--max-old-space-size=4096"
+ARG EXPO_PUBLIC_GOOGLE_CLIENT_ID=""
+ARG EXPO_PUBLIC_GOOGLE_PICKER_API_KEY=""
+ENV NODE_OPTIONS="--max-old-space-size=4096" \
+    EXPO_PUBLIC_GOOGLE_CLIENT_ID=${EXPO_PUBLIC_GOOGLE_CLIENT_ID} \
+    EXPO_PUBLIC_GOOGLE_PICKER_API_KEY=${EXPO_PUBLIC_GOOGLE_PICKER_API_KEY}
 RUN node scripts/build-all.js && chmod -R a+rX /app/dist /app/dist-sekundo-root
 
 # ── Stage 2: Hardened non-root Caddy static & reverse-proxy runtime ──────────
