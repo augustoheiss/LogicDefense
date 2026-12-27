@@ -833,8 +833,10 @@ export function formatTerritoryAssignmentWhatsApp(territoryEntry: FlatSkeletonEn
 }
 
 /**
- * Builds a safe `https://wa.me/` URL for instant WhatsApp sharing.
- * Automatically normalizes Brazilian/international numbers to E.164 digits.
+ * Builds an emoji-safe `https://api.whatsapp.com/send` URL for instant WhatsApp sharing.
+ * Uses `api.whatsapp.com/send` directly (instead of `wa.me`) because Meta's `wa.me` HTTP 302
+ * redirector corrupts 4-byte UTF-8 emojis (e.g. 👋, 📅, 🎙️) into replacement chars (`%EF%BF%BD` / ``).
+ * Automatically normalizes Brazilian/international numbers to E.164 digits and Unicode to NFC.
  */
 export function buildWhatsAppUrl(
   message: string,
@@ -842,10 +844,10 @@ export function buildWhatsAppUrl(
   defaultCountryCode: string = '55'
 ): string {
   const cleanPhone = normalizeWhatsAppPhone(phone, defaultCountryCode);
-  const encoded = encodeURIComponent(message);
+  const encoded = encodeURIComponent((message || '').normalize('NFC'));
   return cleanPhone
-    ? `https://wa.me/${cleanPhone}?text=${encoded}`
-    : `https://wa.me/?text=${encoded}`;
+    ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encoded}`
+    : `https://api.whatsapp.com/send?text=${encoded}`;
 }
 
 /**

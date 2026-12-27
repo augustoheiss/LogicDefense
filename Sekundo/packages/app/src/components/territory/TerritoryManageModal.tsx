@@ -30,6 +30,7 @@ import {
   deleteTerritoryOrQuadra,
   transferAddressesBetweenTerritories,
   formatShareTerritoryOrQuadraLocationsText,
+  buildWhatsAppUrl,
   resolveTerritoryNumber,
   importTerritoryMultiFormatAsync,
   buildCleanRoomTerritoryImportSample,
@@ -904,7 +905,7 @@ export function TerritoryManageModal({
       title: combinedTitle,
       text: combinedText,
       mapsUrl: payloads[0]?.mapsUrl || '',
-      whatsappUrl: `https://wa.me/?text=${encodeURIComponent(combinedText)}`,
+      whatsappUrl: buildWhatsAppUrl(combinedText),
     };
   }, [
     cleanNodes,

@@ -15,6 +15,7 @@ import { resolveTerritoryNumber, parseLatLng } from '../geo/geoUtils';
 import { buildGoogleMapsDirectionsUrl, buildGoogleMapsSearchUrl } from '../geo/googleMapsLinks';
 import { parseAddressLine } from '../geo/quadraPolygonEngine';
 import { sanitizeCanvassNotesForLgpd } from '../engines/canvassingEngine';
+import { buildWhatsAppUrl } from '../schedule/whatsappFormatter';
 
 export interface TerritoryIdentitySummary {
   territoryNumber: string;
@@ -1380,7 +1381,7 @@ export function formatShareAddressLocationText(
   messageLines.push(`🗺️ *Abrir no Google Maps:* ${mapsUrl}`);
 
   const text = messageLines.join('\n');
-  const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  const whatsappUrl = buildWhatsAppUrl(text);
 
   return {
     title: `${headerTitle} • ${line || item.label}`,
@@ -1515,7 +1516,7 @@ export function formatShareTerritoryOrQuadraLocationsText(params: {
   }
 
   const text = lines.join('\n');
-  const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  const whatsappUrl = buildWhatsAppUrl(text);
 
   return {
     title: titleHeader,

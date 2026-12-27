@@ -193,7 +193,8 @@ describe('territoryCrudEngine', () => {
     expect(addrShare.text).toContain('Território 03 — Jardim Europa');
     expect(addrShare.text).not.toContain('Interfone 42 confidencial');
     expect(addrShare.mapsUrl).toContain('google.com/maps');
-    expect(addrShare.whatsappUrl).toContain('wa.me');
+    expect(addrShare.whatsappUrl).toContain('https://api.whatsapp.com/send?text=');
+    expect(addrShare.whatsappUrl).not.toContain('wa.me');
 
     const addrShareWithNotes = formatShareAddressLocationText(created.nodes[1], undefined, {
       includeNotes: true,
