@@ -452,6 +452,10 @@ export {
   findParticipantProfile,
   enrichRegistryWithDirectory,
   listOperationalGroups,
+  normalizeWhatsAppPhone,
+  formatWhatsAppPhoneDisplay,
+  resolveParticipantPhone,
+  updateParticipantPhoneInDirectory,
 } from './roster/participantDirectory';
 export type { ParticipantProfile } from './roster/participantDirectory';
 
@@ -464,10 +468,14 @@ export {
 export type { ScheduleParseOptions } from './schedule/scheduleParser';
 
 export {
+  DEFAULT_WHATSAPP_ASSISTANT_CONFIG,
   extractStructuredSessions,
   formatWeeklyScheduleWhatsApp,
   formatGroupFilterWhatsApp,
   formatIndividualCommitmentWhatsApp,
+  formatSherlockAssignmentWhatsApp,
+  buildWeeklyWhatsAppDispatchQueue,
+  formatSherlockBatchJson,
   formatLivePocketScheduleWhatsApp,
   formatTerritoryAssignmentWhatsApp,
   formatPartnerSyncWhatsAppMessage,
@@ -476,6 +484,9 @@ export {
 } from './schedule/whatsappFormatter';
 export type {
   WhatsAppExportMode,
+  WhatsAppAssistantConfig,
+  WeeklyDispatchAssignmentDetail,
+  WeeklyWhatsAppDispatchItem,
   StructuredSessionSection,
   StructuredProgramSession,
 } from './schedule/whatsappFormatter';
@@ -630,16 +641,41 @@ export {
 } from './doc/templates/builtinTemplates';
 
 export {
+  SEKUNDO_SDOC_ATTACHMENT,
+  SEKUNDO_MANIFEST_ATTACHMENT,
+  MAX_EMBEDDED_SDOC_BYTES,
+  attachSdocBundleToPdfDoc,
+  embedSdocBundleInPdf,
+  extractSdocBundleFromPdf,
+} from './doc/smartPdf';
+export type {
+  SmartPdfEmbedPayload,
+  SmartPdfExtractedBundle,
+} from './doc/smartPdf';
+
+export {
+  BOARD_TEMPLATES,
+  BOARD_TEMPLATE_LIST,
+  BOARD_PAGE_FORMAT_OPTIONS,
+  resolveBoardTemplateId,
   extractAssignmentBoardItemsFromRegistry,
   buildAssignmentBoardSdocYaml,
+  inspectAssignmentBoardSdocYaml,
+  inspectAssignmentBoardPdf,
+  patchAssignmentBoardState,
   generateAssignmentBoardPdf,
   renderSdocWithEditableAcroForm,
 } from './doc/templates/assignmentBoardTemplate';
 export type {
+  BoardTemplateId,
+  BoardColumnsOption,
+  BoardTemplateSpec,
   AssignmentBoardItem,
   AssignmentBoardConfig,
   ResolvedAssignmentBoardConfig,
   AssignmentBoardPdfResult,
+  InspectedBoardState,
+  BoardPatchInput,
 } from './doc/templates/assignmentBoardTemplate';
 
 // PDF Ingestion Stages (Phase F4: Pure Functions)

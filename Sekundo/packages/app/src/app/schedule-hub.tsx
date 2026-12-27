@@ -79,12 +79,19 @@ import {
   listOperationalGroups,
   normalizePersonKey,
   findParticipantProfile,
+  normalizeWhatsAppPhone,
+  formatWhatsAppPhoneDisplay,
+  resolveParticipantPhone,
+  updateParticipantPhoneInDirectory,
+  DEFAULT_WHATSAPP_ASSISTANT_CONFIG,
   formatWeeklyScheduleWhatsApp,
   formatGroupFilterWhatsApp,
   formatIndividualCommitmentWhatsApp,
   formatPartnerSyncWhatsAppMessage,
   formatLivePocketScheduleWhatsApp,
   formatTerritoryAssignmentWhatsApp,
+  buildWeeklyWhatsAppDispatchQueue,
+  formatSherlockBatchJson,
   buildWhatsAppUrl,
   generateCommitmentICS,
   generateTerritoryS13AndCardsPDF,
@@ -109,6 +116,7 @@ import {
   type ParticipantProfile,
   type StructuredProgramSession,
   type WhatsAppExportMode,
+  type WhatsAppAssistantConfig,
   type ReadinessState,
 } from '@sekundo/core';
 import {
@@ -133,6 +141,7 @@ const MY_PARTICIPANT_STORAGE_KEY = 'sekundo:my_participant_name';
 const SUNLIGHT_MODE_STORAGE_KEY = 'sekundo:sunlight_mode';
 const LOCAL_BUNDLE_STORAGE_KEY = 'sekundo:loaded_schedule_bundle_v1';
 const PRIVILEGE_DIRECTORY_STORAGE_KEY = 'sekundo:privilege_directory_v1';
+const WHATSAPP_ASSISTANT_CONFIG_STORAGE_KEY = 'sekundo:whatsapp_assistant_config_v1';
 
 /**
  * Generates an A4 `.sdoc.yaml` specification for the full vertical event sheet
@@ -394,15 +403,21 @@ export default function ScheduleHubConsole() {
   const [rehearsalRemainingSec, setRehearsalRemainingSec] = useState<number>(0);
   const [rehearsalRunning, setRehearsalRunning] = useState<boolean>(false);
 
-  // WhatsApp Export Studio Modal State
+  // WhatsApp Export Studio & Sherlock Direct Dispatch State
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
-  const [waMode, setWaMode] = useState<WhatsAppExportMode>('full_week');
+  const [waMode, setWaMode] = useState<WhatsAppExportMode>('sherlock_dispatch');
   const [waTargetGroup, setWaTargetGroup] = useState<string>('Grupo 1');
   const [waTargetSlot, setWaTargetSlot] = useState<FlatSkeletonEntry | null>(null);
   const [waTargetRole, setWaTargetRole] = useState<'primary' | 'assistant'>('primary');
   const [waStartTime, setWaStartTime] = useState<string>('19:30');
   const [waTargetTerritoryIdx, setWaTargetTerritoryIdx] = useState<number>(0);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const [assistantConfig, setAssistantConfig] = useState<WhatsAppAssistantConfig>(
+    DEFAULT_WHATSAPP_ASSISTANT_CONFIG
+  );
+  const [showAssistantSettings, setShowAssistantSettings] = useState(false);
+  const [sentDispatchIds, setSentDispatchIds] = useState<Record<string, boolean>>({});
+  const [inlinePhoneDrafts, setInlinePhoneDrafts] = useState<Record<string, string>>({});
 
   // Custom Text/CSV Paste Modal
   const [showImportModal, setShowImportModal] = useState(false);
@@ -509,6 +524,17 @@ export default function ScheduleHubConsole() {
       if (savedName) setMyParticipantName(sanitizeLegacySensitiveText(savedName).text);
       const savedSun = window.localStorage.getItem(SUNLIGHT_MODE_STORAGE_KEY);
       if (savedSun === '1') setSunlightMode(true);
+      const savedAssistantRaw = window.localStorage.getItem(WHATSAPP_ASSISTANT_CONFIG_STORAGE_KEY);
+      if (savedAssistantRaw) {
+        try {
+          const parsedCfg = JSON.parse(savedAssistantRaw);
+          if (parsedCfg && typeof parsedCfg === 'object') {
+            setAssistantConfig({ ...DEFAULT_WHATSAPP_ASSISTANT_CONFIG, ...parsedCfg });
+          }
+        } catch {
+          // ignore malformed saved config
+        }
+      }
     }
     return () => {
       mounted = false;
@@ -1167,9 +1193,67 @@ export default function ScheduleHubConsole() {
     );
   };
 
+  const handleUpdateAssistantConfig = (patch: Partial<WhatsAppAssistantConfig>) => {
+    setAssistantConfig((prev) => {
+      const next = { ...prev, ...patch };
+      const serialized = JSON.stringify(next);
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(WHATSAPP_ASSISTANT_CONFIG_STORAGE_KEY, serialized);
+        } catch {
+          // ignore
+        }
+      }
+      storage.storage.setItem(WHATSAPP_ASSISTANT_CONFIG_STORAGE_KEY, serialized).catch(() => undefined);
+      return next;
+    });
+  };
+
+  const handleQuickSaveParticipantPhone = (personNameOrId: string, rawPhone: string) => {
+    const cleanTarget = personNameOrId.trim();
+    if (!cleanTarget) return;
+    const norm = normalizeWhatsAppPhone(rawPhone, assistantConfig.defaultCountryCode || '55');
+    const existing = findParticipantProfile(cleanTarget, activeDirectory);
+    let updated: ParticipantProfile[];
+    if (existing) {
+      updated = updateParticipantPhoneInDirectory(
+        activeDirectory,
+        existing.id,
+        norm || rawPhone,
+        assistantConfig.defaultCountryCode || '55'
+      );
+    } else {
+      const created = ensureParticipantPrivilegeMatrix(
+        {
+          id: `p-wa-${Date.now().toString().slice(-5)}`,
+          name: cleanTarget,
+          groupTag: 'Grupo 1',
+          capabilityTags: [],
+          phone: norm || rawPhone.trim(),
+          active: true,
+        },
+        activeDirectory.length
+      );
+      updated = [...activeDirectory, created];
+    }
+    handleUpdateParticipants(updated);
+    setStatusBanner(
+      norm
+        ? `📱 WhatsApp de ${existing?.name || cleanTarget} salvo (${formatWhatsAppPhoneDisplay(norm)})!`
+        : `📱 Contato de ${existing?.name || cleanTarget} atualizado!`
+    );
+  };
+
+  const weeklyDispatchQueue = useMemo(() => {
+    if (!currentSession) return [];
+    return buildWeeklyWhatsAppDispatchQueue(currentSession, activeDirectory, assistantConfig);
+  }, [currentSession, activeDirectory, assistantConfig]);
+
   const whatsappPreviewText = useMemo(() => {
     if (!currentSession) return '';
     switch (waMode) {
+      case 'sherlock_dispatch':
+        return formatSherlockBatchJson(weeklyDispatchQueue, currentSession, assistantConfig);
       case 'full_week':
         return formatWeeklyScheduleWhatsApp(currentSession);
       case 'group_filter':
@@ -1185,7 +1269,12 @@ export default function ScheduleHubConsole() {
           activeInspectedSlotInfo?.slot ||
           currentSession.sections[0]?.slots[0];
         if (!fallbackSlot) return 'Selecione uma designação.';
-        return formatIndividualCommitmentWhatsApp(fallbackSlot, currentSession, waTargetRole);
+        return formatIndividualCommitmentWhatsApp(
+          fallbackSlot,
+          currentSession,
+          waTargetRole,
+          assistantConfig
+        );
       }
       case 'live_pocket':
         return formatLivePocketScheduleWhatsApp(currentSession, waStartTime);
@@ -1208,19 +1297,39 @@ export default function ScheduleHubConsole() {
     territoryRegistry,
     consolidatedTerritorySectors,
     activeInspectedSlotInfo,
+    weeklyDispatchQueue,
+    assistantConfig,
   ]);
 
-  const handleCopyWhatsAppMessage = async () => {
-    if (!whatsappPreviewText) return;
+  const waIndividualResolvedPhone = useMemo(() => {
+    if (waMode !== 'individual_card' || !currentSession) return '';
+    const slot =
+      waTargetSlot || activeInspectedSlotInfo?.slot || currentSession.sections[0]?.slots[0];
+    if (!slot) return '';
+    const meta = (slot.meta || {}) as Record<string, any>;
+    const recipient =
+      waTargetRole === 'assistant' && meta.assistantTo
+        ? String(meta.assistantTo)
+        : String(meta.assignedTo || slot.value || '');
+    return resolveParticipantPhone(
+      recipient,
+      activeDirectory,
+      assistantConfig.defaultCountryCode || '55'
+    );
+  }, [waMode, currentSession, waTargetSlot, activeInspectedSlotInfo, waTargetRole, activeDirectory, assistantConfig.defaultCountryCode]);
+
+  const handleCopyWhatsAppMessage = async (customText?: string, feedbackMsg = '✅ Copiado!') => {
+    const txt = customText ?? whatsappPreviewText;
+    if (!txt) return;
     if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-      await navigator.clipboard.writeText(whatsappPreviewText);
-      setCopyFeedback('✅ Copiado!');
-      setTimeout(() => setCopyFeedback(null), 2000);
+      await navigator.clipboard.writeText(txt);
+      setCopyFeedback(feedbackMsg);
+      setTimeout(() => setCopyFeedback(null), 2200);
     }
   };
 
-  const handleOpenWhatsAppExternal = (text: string) => {
-    const url = buildWhatsAppUrl(text);
+  const handleOpenWhatsAppExternal = (text: string, phone?: string) => {
+    const url = buildWhatsAppUrl(text, phone, assistantConfig.defaultCountryCode || '55');
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       window.open(url, '_blank', 'noopener,noreferrer');
     } else {
@@ -1308,7 +1417,7 @@ export default function ScheduleHubConsole() {
             icon="message"
             label="WhatsApp"
             onPress={() => {
-              setWaMode('full_week');
+              setWaMode('sherlock_dispatch');
               setShowWhatsAppModal(true);
             }}
           />
@@ -1649,6 +1758,18 @@ export default function ScheduleHubConsole() {
                 const assistantGroup =
                   meta.assistantGroupTag ||
                   findParticipantProfile(assistant, activeDirectory)?.groupTag;
+                const primaryPhoneE164 = resolveParticipantPhone(
+                  primary,
+                  activeDirectory,
+                  assistantConfig.defaultCountryCode || '55'
+                );
+                const assistantPhoneE164 = resolveParticipantPhone(
+                  assistant,
+                  activeDirectory,
+                  assistantConfig.defaultCountryCode || '55'
+                );
+                const primaryDraftKey = `insp_p_${primary}`;
+                const assistantDraftKey = `insp_a_${assistant || ''}`;
                 const allCols = getEffectiveCapabilityColumns(activeDirectory);
                 const capMeta = allCols.find(
                   (c) => c.key === inspectedRequirement?.primaryCapability
@@ -1688,7 +1809,7 @@ export default function ScheduleHubConsole() {
                       />
                     )}
 
-                    {/* Assignees Boxes with 1-Click Reassignment */}
+                    {/* Assignees Boxes with 1-Click Reassignment & Saved WhatsApp Number */}
                     <View style={styles.inspectorAssigneesRow}>
                       <View style={styles.inspectorPersonBox}>
                         <View style={styles.inspectorPersonFooter}>
@@ -1715,6 +1836,61 @@ export default function ScheduleHubConsole() {
                             />
                           )}
                         </View>
+                        {/* Saved WhatsApp or Quick Inline Register */}
+                        {primaryPhoneE164 ? (
+                          <View style={styles.inlinePhoneBar}>
+                            <Text style={styles.inlinePhoneBadge}>
+                              📱 {formatWhatsAppPhoneDisplay(primaryPhoneE164)}
+                            </Text>
+                            <Pressable
+                              onPress={() => {
+                                const msg = formatIndividualCommitmentWhatsApp(
+                                  slot,
+                                  currentSession,
+                                  'primary',
+                                  assistantConfig
+                                );
+                                handleOpenWhatsAppExternal(msg, primaryPhoneE164);
+                              }}
+                              style={styles.quickWaSendPill}
+                            >
+                              <Text style={styles.quickWaSendPillText}>
+                                📲 Enviar ({assistantConfig.assistantName?.trim() || 'Sekundo'})
+                              </Text>
+                            </Pressable>
+                          </View>
+                        ) : !isReadOnlyDriveBase && primary !== 'A designar' ? (
+                          <View style={styles.inlinePhoneBar}>
+                            <TextInput
+                              value={inlinePhoneDrafts[primaryDraftKey] ?? ''}
+                              onChangeText={(txt) =>
+                                setInlinePhoneDrafts((prev) => ({
+                                  ...prev,
+                                  [primaryDraftKey]: txt,
+                                }))
+                              }
+                              placeholder="📱 WhatsApp (DDD+Nº)..."
+                              placeholderTextColor="#64748B"
+                              keyboardType="phone-pad"
+                              style={styles.inlinePhoneInput}
+                            />
+                            <Pressable
+                              onPress={() => {
+                                const val = inlinePhoneDrafts[primaryDraftKey] || '';
+                                if (val.trim()) {
+                                  handleQuickSaveParticipantPhone(primary, val);
+                                  setInlinePhoneDrafts((prev) => ({
+                                    ...prev,
+                                    [primaryDraftKey]: '',
+                                  }));
+                                }
+                              }}
+                              style={styles.quickSavePhoneBtn}
+                            >
+                              <Text style={styles.quickSavePhoneBtnText}>Salvar</Text>
+                            </Pressable>
+                          </View>
+                        ) : null}
                       </View>
 
                       {(assistant || inspectedRequirement?.requiresPartner) && (
@@ -1743,6 +1919,60 @@ export default function ScheduleHubConsole() {
                               />
                             )}
                           </View>
+                          {assistant && assistantPhoneE164 ? (
+                            <View style={styles.inlinePhoneBar}>
+                              <Text style={styles.inlinePhoneBadge}>
+                                📱 {formatWhatsAppPhoneDisplay(assistantPhoneE164)}
+                              </Text>
+                              <Pressable
+                                onPress={() => {
+                                  const msg = formatIndividualCommitmentWhatsApp(
+                                    slot,
+                                    currentSession,
+                                    'assistant',
+                                    assistantConfig
+                                  );
+                                  handleOpenWhatsAppExternal(msg, assistantPhoneE164);
+                                }}
+                                style={styles.quickWaSendPill}
+                              >
+                                <Text style={styles.quickWaSendPillText}>
+                                  📲 Enviar ({assistantConfig.assistantName})
+                                </Text>
+                              </Pressable>
+                            </View>
+                          ) : assistant && !isReadOnlyDriveBase ? (
+                            <View style={styles.inlinePhoneBar}>
+                              <TextInput
+                                value={inlinePhoneDrafts[assistantDraftKey] ?? ''}
+                                onChangeText={(txt) =>
+                                  setInlinePhoneDrafts((prev) => ({
+                                    ...prev,
+                                    [assistantDraftKey]: txt,
+                                  }))
+                                }
+                                placeholder="📱 WhatsApp do Par..."
+                                placeholderTextColor="#64748B"
+                                keyboardType="phone-pad"
+                                style={styles.inlinePhoneInput}
+                              />
+                              <Pressable
+                                onPress={() => {
+                                  const val = inlinePhoneDrafts[assistantDraftKey] || '';
+                                  if (val.trim()) {
+                                    handleQuickSaveParticipantPhone(assistant, val);
+                                    setInlinePhoneDrafts((prev) => ({
+                                      ...prev,
+                                      [assistantDraftKey]: '',
+                                    }));
+                                  }
+                                }}
+                                style={styles.quickSavePhoneBtn}
+                              >
+                                <Text style={styles.quickSavePhoneBtnText}>Salvar</Text>
+                              </Pressable>
+                            </View>
+                          ) : null}
                         </View>
                       )}
                     </View>
@@ -1817,7 +2047,7 @@ export default function ScheduleHubConsole() {
                                 dateLabel,
                                 myParticipantName || primary
                               );
-                              handleOpenWhatsAppExternal(msg);
+                              handleOpenWhatsAppExternal(msg, assistantPhoneE164 || undefined);
                             }}
                           />
                         )}
@@ -2127,30 +2357,109 @@ export default function ScheduleHubConsole() {
       />
 
       {/* ================================================================= */}
-      {/* MODAL: WHATSAPP EXPORT STUDIO                                     */}
+      {/* MODAL: WHATSAPP EXPORT STUDIO & SHERLOCK DIRECT DISPATCH          */}
       {/* ================================================================= */}
       <Modal visible={showWhatsAppModal} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+          <View style={[styles.modalCard, { maxWidth: 760, maxHeight: '90%' }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>📲 Exportador WhatsApp (5 Modos)</Text>
-              <Pressable onPress={() => setShowWhatsAppModal(false)}>
-                <Text style={{ color: '#94A3B8', fontSize: 13, fontWeight: '800' }}>✕ Fechar</Text>
-              </Pressable>
+              <Text style={styles.modalTitle}>
+                📲 Central WhatsApp & Assistente {assistantConfig.assistantName || 'Sekundo'}
+              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Pressable
+                  onPress={() => setShowAssistantSettings((prev) => !prev)}
+                  style={[
+                    styles.microChip,
+                    showAssistantSettings && { backgroundColor: '#1D4ED8', borderColor: '#60A5FA' },
+                  ]}
+                >
+                  <Text style={styles.microChipText}>⚙️ Assistente</Text>
+                </Pressable>
+                <Pressable onPress={() => setShowWhatsAppModal(false)}>
+                  <Text style={{ color: '#94A3B8', fontSize: 13, fontWeight: '800' }}>✕ Fechar</Text>
+                </Pressable>
+              </View>
             </View>
+
+            {/* Collapsible Assistant Persona Config (100% local & customizable) */}
+            {showAssistantSettings && (
+              <View style={styles.sherlockConfigBox}>
+                <View style={styles.compactRow}>
+                  <View style={{ flex: 1, minWidth: 140 }}>
+                    <Text style={styles.sherlockMiniLbl}>NOME DO ASSISTENTE</Text>
+                    <TextInput
+                      testID="sherlock-assistant-name-input"
+                      value={assistantConfig.assistantName}
+                      onChangeText={(assistantName) =>
+                        handleUpdateAssistantConfig({ assistantName })
+                      }
+                      placeholder="Sekundo"
+                      placeholderTextColor="#64748B"
+                      style={styles.searchInput}
+                    />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 140 }}>
+                    <Text style={styles.sherlockMiniLbl}>RESPONSÁVEL (OPCIONAL)</Text>
+                    <TextInput
+                      testID="sherlock-owner-name-input"
+                      value={assistantConfig.ownerName}
+                      onChangeText={(ownerName) => handleUpdateAssistantConfig({ ownerName })}
+                      placeholder="Opcional (ex.: Coordenação)"
+                      placeholderTextColor="#64748B"
+                      style={styles.searchInput}
+                    />
+                  </View>
+                  <Pressable
+                    onPress={() =>
+                      handleUpdateAssistantConfig({ enabled: !assistantConfig.enabled })
+                    }
+                    style={[
+                      styles.microChip,
+                      assistantConfig.enabled && {
+                        backgroundColor: '#059669',
+                        borderColor: '#34D399',
+                      },
+                    ]}
+                  >
+                    <Text style={styles.microChipText}>
+                      {assistantConfig.enabled ? '🤖 Saudação: ON' : 'Saudação: OFF'}
+                    </Text>
+                  </Pressable>
+                </View>
+                <View>
+                  <Text style={styles.sherlockMiniLbl}>
+                    MENSAGEM INICIAL PERSONALIZADA (vazio = padrão neutro do Sekundo)
+                  </Text>
+                  <TextInput
+                    value={assistantConfig.introTemplate || ''}
+                    onChangeText={(introTemplate) => handleUpdateAssistantConfig({ introTemplate })}
+                    multiline
+                    placeholder="Automático: Olá, *{{recipient}}*! 👋 Eu sou o assistente do *Sekundo*..."
+                    style={[styles.searchInput, { minHeight: 46 }]}
+                    placeholderTextColor="#64748B"
+                  />
+                </View>
+              </View>
+            )}
 
             <View style={styles.compactRow}>
               {(
                 [
+                  {
+                    id: 'sherlock_dispatch',
+                    label: `🤖 Fila ${assistantConfig.assistantName?.trim() || 'Sekundo'} (${weeklyDispatchQueue.length})`,
+                  },
+                  { id: 'individual_card', label: '🎯 Individual' },
                   { id: 'full_week', label: '📋 Semana' },
                   { id: 'group_filter', label: '👥 Grupo' },
-                  { id: 'individual_card', label: '🎯 Individual' },
                   { id: 'live_pocket', label: '⏱️ 19:30' },
                   { id: 'territory_assignment', label: '🗺️ Território' },
                 ] as const
               ).map((tab) => (
                 <Pressable
                   key={tab.id}
+                  testID={`wa-tab-${tab.id}`}
                   onPress={() => setWaMode(tab.id)}
                   style={[
                     styles.microChip,
@@ -2165,30 +2474,217 @@ export default function ScheduleHubConsole() {
               ))}
             </View>
 
-            <ScrollView style={styles.waPreviewScroll}>
-              <Text style={styles.waBubbleText}>{whatsappPreviewText}</Text>
-            </ScrollView>
+            {waMode === 'sherlock_dispatch' ? (
+              <>
+                <View style={styles.sherlockStatsBar}>
+                  <Text style={styles.sherlockStatsText}>
+                    📱 {weeklyDispatchQueue.filter((q) => q.hasValidPhone).length}/{weeklyDispatchQueue.length} com WhatsApp salvo ·{' '}
+                    ✅ {Object.values(sentDispatchIds).filter(Boolean).length} disparados nesta sessão
+                  </Text>
+                </View>
 
-            {copyFeedback && (
-              <Text style={{ color: '#34D399', fontSize: 12, fontWeight: '800' }}>
-                {copyFeedback}
-              </Text>
+                <ScrollView style={styles.sherlockListScroll} contentContainerStyle={{ gap: 8 }}>
+                  {weeklyDispatchQueue.map((item) => {
+                    const isSent = Boolean(sentDispatchIds[item.id]);
+                    const draftVal =
+                      inlinePhoneDrafts[item.id] !== undefined
+                        ? inlinePhoneDrafts[item.id]
+                        : item.phoneRaw;
+                    return (
+                      <View
+                        key={item.id}
+                        testID={`sherlock-dispatch-row-${item.id}`}
+                        style={[
+                          styles.sherlockRowCard,
+                          isSent && { borderColor: '#10B981', backgroundColor: '#052E24' },
+                        ]}
+                      >
+                        <View style={{ flex: 1, gap: 4 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <Text style={styles.sherlockRowName}>{item.recipientName}</Text>
+                            {item.groupTag ? (
+                              <Text style={styles.sherlockRowGroup}>{item.groupTag}</Text>
+                            ) : null}
+                            {isSent && (
+                              <Text style={{ color: '#34D399', fontSize: 10, fontWeight: '800' }}>
+                                ✅ ENVIADO
+                              </Text>
+                            )}
+                          </View>
+                          <Text style={styles.sherlockRowParts} numberOfLines={2}>
+                            {item.assignments
+                              .map((a) => `${a.partTitle} (${a.roleLabel})`)
+                              .join(' • ')}
+                          </Text>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                            <TextInput
+                              value={draftVal}
+                              onChangeText={(txt) =>
+                                setInlinePhoneDrafts((prev) => ({ ...prev, [item.id]: txt }))
+                              }
+                              onBlur={() => {
+                                if (inlinePhoneDrafts[item.id] !== undefined) {
+                                  handleQuickSaveParticipantPhone(
+                                    item.participantId || item.recipientName,
+                                    inlinePhoneDrafts[item.id]
+                                  );
+                                }
+                              }}
+                              placeholder="📱 Digite WhatsApp (ex: 41999998888)..."
+                              placeholderTextColor="#64748B"
+                              keyboardType="phone-pad"
+                              style={styles.inlinePhoneInput}
+                            />
+                            {inlinePhoneDrafts[item.id] !== undefined &&
+                              inlinePhoneDrafts[item.id] !== item.phoneRaw && (
+                                <Pressable
+                                  onPress={() =>
+                                    handleQuickSaveParticipantPhone(
+                                      item.participantId || item.recipientName,
+                                      inlinePhoneDrafts[item.id]
+                                    )
+                                  }
+                                  style={styles.quickSavePhoneBtn}
+                                >
+                                  <Text style={styles.quickSavePhoneBtnText}>💾 Salvar</Text>
+                                </Pressable>
+                              )}
+                          </View>
+                        </View>
+
+                        <View style={{ gap: 5, alignItems: 'flex-end', justifyContent: 'center' }}>
+                          <Pressable
+                            testID={`sherlock-send-btn-${item.id}`}
+                            onPress={() => {
+                              const currentPhone =
+                                normalizeWhatsAppPhone(
+                                  draftVal,
+                                  assistantConfig.defaultCountryCode || '55'
+                                ) || item.phoneE164;
+                              if (
+                                inlinePhoneDrafts[item.id] !== undefined &&
+                                inlinePhoneDrafts[item.id] !== item.phoneRaw
+                              ) {
+                                handleQuickSaveParticipantPhone(
+                                  item.participantId || item.recipientName,
+                                  inlinePhoneDrafts[item.id]
+                                );
+                              }
+                              handleOpenWhatsAppExternal(item.message, currentPhone || undefined);
+                              setSentDispatchIds((prev) => ({ ...prev, [item.id]: true }));
+                            }}
+                            style={[
+                              styles.sherlockSendBtn,
+                              !item.hasValidPhone &&
+                                !normalizeWhatsAppPhone(draftVal) && {
+                                  backgroundColor: '#334155',
+                                },
+                            ]}
+                          >
+                            <Text style={styles.sherlockSendBtnText}>
+                              {item.hasValidPhone || normalizeWhatsAppPhone(draftVal)
+                                ? '📲 Enviar Direto'
+                                : '📲 Abrir WPP'}
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={() =>
+                              handleCopyWhatsAppMessage(
+                                item.message,
+                                `✅ Mensagem de ${item.recipientName} copiada!`
+                              )
+                            }
+                            style={styles.sherlockCopyMiniBtn}
+                          >
+                            <Text style={styles.sherlockCopyMiniText}>📋 Copiar Msg</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </ScrollView>
+
+                {copyFeedback && (
+                  <Text style={{ color: '#34D399', fontSize: 12, fontWeight: '800' }}>
+                    {copyFeedback}
+                  </Text>
+                )}
+
+                <View style={styles.compactRow}>
+                  <Pressable
+                    testID="sherlock-copy-batch-json-btn"
+                    onPress={() =>
+                      handleCopyWhatsAppMessage(
+                        whatsappPreviewText,
+                        `🤖 Pacote JSON de envio (${assistantConfig.assistantName || 'Sekundo'}) copiado!`
+                      )
+                    }
+                    style={[styles.cadCommandBtn, styles.cadBtnBlue]}
+                  >
+                    <Text style={styles.cadCommandBtnText}>
+                      🤖 Copiar JSON Automação ({assistantConfig.assistantName || 'Sekundo'})
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={async () => {
+                      const stamp = new Date().toISOString().slice(0, 10);
+                      await deliverFile(
+                        whatsappPreviewText,
+                        `sekundo_whatsapp_fila_${stamp}.json`,
+                        'application/json;charset=utf-8'
+                      );
+                      setCopyFeedback('💾 Fila JSON baixada!');
+                      setTimeout(() => setCopyFeedback(null), 2200);
+                    }}
+                    style={[styles.cadCommandBtn, styles.cadBtnEmerald]}
+                  >
+                    <Text style={styles.cadCommandBtnText}>💾 Baixar JSON Fila</Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : (
+              <>
+                {waMode === 'individual_card' && waIndividualResolvedPhone ? (
+                  <Text style={{ color: '#6EE7B7', fontSize: 11.5, fontWeight: '700' }}>
+                    📱 Envio direto configurado para: {formatWhatsAppPhoneDisplay(waIndividualResolvedPhone)}
+                  </Text>
+                ) : null}
+
+                <ScrollView style={styles.waPreviewScroll}>
+                  <Text style={styles.waBubbleText}>{whatsappPreviewText}</Text>
+                </ScrollView>
+
+                {copyFeedback && (
+                  <Text style={{ color: '#34D399', fontSize: 12, fontWeight: '800' }}>
+                    {copyFeedback}
+                  </Text>
+                )}
+
+                <View style={styles.compactRow}>
+                  <Pressable
+                    onPress={() => handleCopyWhatsAppMessage()}
+                    style={[styles.cadCommandBtn, styles.cadBtnBlue]}
+                  >
+                    <Text style={styles.cadCommandBtnText}>📋 Copiar Texto</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() =>
+                      handleOpenWhatsAppExternal(
+                        whatsappPreviewText,
+                        waMode === 'individual_card' ? waIndividualResolvedPhone || undefined : undefined
+                      )
+                    }
+                    style={[styles.cadCommandBtn, styles.cadBtnEmerald]}
+                  >
+                    <Text style={styles.cadCommandBtnText}>
+                      {waMode === 'individual_card' && waIndividualResolvedPhone
+                        ? '📲 Enviar Direto no WhatsApp'
+                        : '📲 Abrir WhatsApp'}
+                    </Text>
+                  </Pressable>
+                </View>
+              </>
             )}
-
-            <View style={styles.compactRow}>
-              <Pressable
-                onPress={handleCopyWhatsAppMessage}
-                style={[styles.cadCommandBtn, styles.cadBtnBlue]}
-              >
-                <Text style={styles.cadCommandBtnText}>📋 Copiar Texto</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => handleOpenWhatsAppExternal(whatsappPreviewText)}
-                style={[styles.cadCommandBtn, styles.cadBtnEmerald]}
-              >
-                <Text style={styles.cadCommandBtnText}>📲 Abrir WhatsApp</Text>
-              </Pressable>
-            </View>
           </View>
         </View>
       </Modal>
@@ -2774,5 +3270,137 @@ const rawStyles = StyleSheet.create({
     paddingVertical: 6,
     color: '#F8FAFC',
     fontSize: 12,
+  },
+  inlinePhoneBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    marginTop: 5,
+    paddingTop: 5,
+    borderTopWidth: 1,
+    borderTopColor: '#1E293B',
+  },
+  inlinePhoneBadge: {
+    color: '#6EE7B7',
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  quickWaSendPill: {
+    backgroundColor: '#059669',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 5,
+  },
+  quickWaSendPillText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  inlinePhoneInput: {
+    flex: 1,
+    minWidth: 130,
+    backgroundColor: '#090D16',
+    borderWidth: 1,
+    borderColor: '#1E3A2F',
+    borderRadius: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    color: '#6EE7B7',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  quickSavePhoneBtn: {
+    backgroundColor: '#1D4ED8',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 5,
+  },
+  quickSavePhoneBtnText: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  sherlockConfigBox: {
+    backgroundColor: '#0B1120',
+    borderWidth: 1,
+    borderColor: '#1E3A8A',
+    borderRadius: 8,
+    padding: 9,
+    gap: 7,
+  },
+  sherlockMiniLbl: {
+    color: '#93C5FD',
+    fontSize: 9.5,
+    fontWeight: '800',
+    marginBottom: 3,
+  },
+  sherlockStatsBar: {
+    backgroundColor: '#064E3B',
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderWidth: 1,
+    borderColor: '#10B981',
+  },
+  sherlockStatsText: {
+    color: '#A7F3D0',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  sherlockListScroll: {
+    maxHeight: 340,
+  },
+  sherlockRowCard: {
+    flexDirection: 'row',
+    gap: 10,
+    backgroundColor: '#0B1120',
+    borderWidth: 1,
+    borderColor: '#1E293B',
+    borderRadius: 8,
+    padding: 9,
+  },
+  sherlockRowName: {
+    color: '#F8FAFC',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  sherlockRowGroup: {
+    color: '#38BDF8',
+    fontSize: 10,
+    fontWeight: '700',
+    backgroundColor: '#1E293B',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  sherlockRowParts: {
+    color: '#94A3B8',
+    fontSize: 10.5,
+    lineHeight: 14,
+  },
+  sherlockSendBtn: {
+    backgroundColor: '#059669',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 6,
+  },
+  sherlockSendBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  sherlockCopyMiniBtn: {
+    backgroundColor: '#1E293B',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  sherlockCopyMiniText: {
+    color: '#CBD5E1',
+    fontSize: 10,
+    fontWeight: '700',
   },
 });

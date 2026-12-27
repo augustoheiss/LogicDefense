@@ -61,6 +61,10 @@ export const pdfOutputWriter: OutputWriter<Uint8Array> = {
       if (tplName.includes('quadro') || tplName.includes('board')) {
         sdocYaml = buildAssignmentBoardSdocYaml(input.registry, {
           title: input.eventName ? `QUADRO DE DESIGNACOES — ${input.eventName}` : undefined,
+          template: input.options?.boardTemplate as any,
+          pageFormat: input.options?.pageFormat as any,
+          orientation: input.options?.orientation as any,
+          columns: input.options?.columns as any,
         });
       } else if (tplName.includes('territorio') || tplName.includes('multiciclo') || tplName.includes('ledger')) {
         sdocYaml = S13S_MULTICYCLE_SDOC_YAML;

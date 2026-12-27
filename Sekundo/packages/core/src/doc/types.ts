@@ -159,6 +159,7 @@ export interface SdocField {
   size?: number;
   weight?: 'normal' | 'bold';
   align?: 'left' | 'center' | 'right';
+  color?: string;
   fieldType?: 'text' | 'checkbox' | 'dropdown' | 'radio' | 'optionlist' | 'signature';
   options?: string[];
   maxLength?: number;

@@ -11,6 +11,7 @@
 import type { DisplayList, ResolvedOp } from '../types';
 import { mmToPt, toPdf } from '../units';
 import { sanitizeForWinAnsiWithWarnings } from '../../pdf/unicodeFont';
+import { attachSdocBundleToPdfDoc, type SmartPdfEmbedPayload } from '../smartPdf';
 
 async function getPdfLib() {
   return await import('pdf-lib');
@@ -65,6 +66,8 @@ export interface PdfPainterOptions {
     templateHash?: string;
     dataHash?: string;
   };
+  /** Optional lossless `.sdoc.yaml` + JSON manifest embedded into `/EmbeddedFiles` (Smart Hybrid PDF) */
+  embedSource?: SmartPdfEmbedPayload;
 }
 
 export async function renderDisplayListToPdf(
@@ -239,6 +242,10 @@ export async function renderDisplayListToPdf(
         color: rgb(0.2, 0.2, 0.2),
       });
     });
+  }
+
+  if (options.embedSource?.sdocYaml) {
+    await attachSdocBundleToPdfDoc(pdfDoc, options.embedSource);
   }
 
   return await pdfDoc.save({ useObjectStreams: true });

@@ -13,6 +13,32 @@ function normalizeKey(str) {
     .trim();
 }
 
+export function normalizeWhatsAppPhoneOffline(rawPhone, defaultCountryCode = '55') {
+  if (!rawPhone || typeof rawPhone !== 'string') return '';
+  const trimmed = rawPhone.trim();
+  if (!trimmed || trimmed.includes('@')) return '';
+  let digits = trimmed.replace(/\D/g, '');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.length < 8 || digits.length > 15) return '';
+  const cc = String(defaultCountryCode || '55').replace(/\D/g, '') || '55';
+  if ((digits.length === 10 || digits.length === 11) && !digits.startsWith(cc)) {
+    return `${cc}${digits}`;
+  }
+  return digits;
+}
+
+export function formatWhatsAppPhoneDisplayOffline(rawPhone, defaultCountryCode = '55') {
+  const e164 = normalizeWhatsAppPhoneOffline(rawPhone, defaultCountryCode);
+  if (!e164) return '';
+  if (e164.startsWith('55') && e164.length === 13) {
+    return `+55 (${e164.slice(2, 4)}) ${e164.slice(4, 9)}-${e164.slice(9)}`;
+  }
+  if (e164.startsWith('55') && e164.length === 12) {
+    return `+55 (${e164.slice(2, 4)}) ${e164.slice(4, 8)}-${e164.slice(8)}`;
+  }
+  return `+${e164}`;
+}
+
 function parseBoolCell(raw) {
   const v = normalizeKey(raw);
   return v === '1' || v === 'true' || v === 'sim' || v === 'yes' || v === 's' || v === 'x' || v === 'ok' || v === '✓' || v === '✔';
@@ -114,15 +140,19 @@ export function importPrivilegeMatrixCsv(csvText, options = {}) {
     throw new Error('Privilege CSV is empty or missing header row.');
   }
 
-  // Detect identity columns (name, group, category/tier)
+  // Detect identity & contact columns (name, group, category/tier, whatsapp/phone, email)
   let nameColIdx = headers.findIndex((h) => /^(nome|name|participante|participant|usuario|operador)$/i.test(normalizeKey(h)));
   if (nameColIdx < 0) nameColIdx = 0;
   const groupColIdx = headers.findIndex((h) => /^(grupo|group|grouptag|equipe|turma|unidade)$/i.test(normalizeKey(h)));
   const categoryColIdx = headers.findIndex((h) => /^(perfil|categoria|category|grade|genero)$/i.test(normalizeKey(h)));
   const tierColIdx = headers.findIndex((h) => /^(escalao|tier|cargo|nivel|role|roletier)$/i.test(normalizeKey(h)));
   const idColIdx = headers.findIndex((h) => /^(id|codigo|code)$/i.test(normalizeKey(h)));
+  const phoneColIdx = headers.findIndex((h) => /^(whatsapp|whats|wpp|telefone|tel|celular|cel|fone|phone|contato|contact_or_location)$/i.test(normalizeKey(h)));
+  const emailColIdx = headers.findIndex((h) => /^(email|e-mail)$/i.test(normalizeKey(h)));
 
-  const metaIndices = new Set([nameColIdx, groupColIdx, categoryColIdx, tierColIdx, idColIdx].filter((i) => i >= 0));
+  const metaIndices = new Set(
+    [nameColIdx, groupColIdx, categoryColIdx, tierColIdx, idColIdx, phoneColIdx, emailColIdx].filter((i) => i >= 0)
+  );
 
   // Disambiguate duplicate capability headers by column index
   const seenCounts = new Map();
@@ -195,10 +225,16 @@ export function importPrivilegeMatrixCsv(csvText, options = {}) {
           ? 'nivel_tecnico'
           : 'operador_base';
 
+    const rawPhoneCell = phoneColIdx >= 0 ? String(cells[phoneColIdx] || '').trim() : '';
+    const phone = normalizeWhatsAppPhoneOffline(rawPhoneCell) || undefined;
+    const email = emailColIdx >= 0 && cells[emailColIdx] ? String(cells[emailColIdx]).trim() : undefined;
+
     participants.push({
       id: idColIdx >= 0 && cells[idColIdx] ? String(cells[idColIdx]).trim() : `p-${String(participants.length + 1).padStart(3, '0')}`,
       name,
       groupTag: groupColIdx >= 0 && cells[groupColIdx] ? String(cells[groupColIdx]).trim() : 'Grupo 1',
+      ...(phone ? { phone, phoneDisplay: formatWhatsAppPhoneDisplayOffline(phone) } : {}),
+      ...(email ? { email } : {}),
       profileCategory,
       roleTier,
       active: true,
@@ -472,5 +508,168 @@ export function autoAssignScheduleOffline(input = {}) {
       totalPoolSize: pool.length,
     },
     updatedParticipants: pool,
+  };
+}
+
+
+/**
+ * Generates an assistant-ready WhatsApp dispatch queue 100% offline from a list of assignments
+ * + participant directory (with WhatsApp numbers), consolidating multiple roles per recipient
+ * and producing direct `https://wa.me/<e164>?text=...` URLs.
+ * Defaults to a neutral Sekundo assistant greeting; callers can pass custom `assistantName`,
+ * `ownerName`, `introTemplate`, and `closingNote` for personal WhatsApp bots.
+ */
+export function prepareWhatsAppDispatchOffline(input = {}) {
+  const assistantName = String(input.assistantName || 'Sekundo').trim() || 'Sekundo';
+  const ownerName = String(input.ownerName || '').trim();
+  const defaultCountryCode = String(input.defaultCountryCode || '55').replace(/\D/g, '') || '55';
+  const isDefaultSekundo = assistantName.toLowerCase() === 'sekundo';
+
+  const defaultIntro = isDefaultSekundo
+    ? ownerName
+      ? 'Olá, *{{recipient}}*! 👋 Eu sou o assistente do *Sekundo* (em nome de *{{ownerName}}*). Você tem designação nesta semana! Seguem as informações:'
+      : 'Olá, *{{recipient}}*! 👋 Eu sou o assistente do *Sekundo*. Você tem designação nesta semana! Seguem as informações:'
+    : ownerName
+      ? 'Olá, *{{recipient}}*! 👋 Eu sou o *{{assistantName}}*, assistente de IA de *{{ownerName}}*. Você tem designação nesta semana! Seguem as informações:'
+      : 'Olá, *{{recipient}}*! 👋 Eu sou o *{{assistantName}}*, assistente do *Sekundo*. Você tem designação nesta semana! Seguem as informações:';
+
+  const defaultClosing = ownerName
+    ? 'Qualquer dúvida ou imprevisto, pode responder por aqui mesmo que eu aviso *{{ownerName}}*! ✨'
+    : 'Qualquer dúvida ou imprevisto, pode responder por aqui mesmo! ✨';
+
+  const introTemplate = String(input.introTemplate || '').trim() || defaultIntro;
+  const closingNote =
+    input.closingNote !== undefined && String(input.closingNote).trim() !== ''
+      ? String(input.closingNote)
+      : defaultClosing;
+  const unitName = String(input.unitName || '').trim();
+  const sessionLabel = String(input.sessionLabel || input.periodLabel || 'Esta semana').trim();
+
+  const participants = Array.isArray(input.participants) ? input.participants : [];
+  const byNormName = new Map();
+  for (const p of participants) {
+    if (!p || !p.name) continue;
+    byNormName.set(normalizeKey(p.name), p);
+  }
+  const resolveParticipant = (rawName) => {
+    const key = normalizeKey(rawName);
+    if (!key) return null;
+    if (byNormName.has(key)) return byNormName.get(key);
+    for (const [k, p] of byNormName.entries()) {
+      if (k.includes(key) || key.includes(k)) return p;
+    }
+    return null;
+  };
+
+  const assignments = Array.isArray(input.assignments) ? input.assignments : [];
+  const grouped = new Map();
+
+  const addRole = (rawName, detail) => {
+    const clean = String(rawName || '').trim();
+    if (!clean || /^a\s*(designar|definir)$/i.test(clean) || clean === '-' || clean === '—') return;
+    const prof = resolveParticipant(clean);
+    const groupKey = prof?.id || normalizeKey(clean);
+    let bucket = grouped.get(groupKey);
+    if (!bucket) {
+      bucket = {
+        recipient: prof?.name || clean,
+        participantId: prof?.id || null,
+        groupTag: prof?.groupTag || null,
+        phoneRaw: prof?.phone || '',
+        assignments: [],
+      };
+      grouped.set(groupKey, bucket);
+    }
+    bucket.assignments.push(detail);
+  };
+
+  for (const item of assignments) {
+    if (!item || typeof item !== 'object') continue;
+    const partTitle = String(item.partTitle || item.label || 'Designação').trim();
+    const dateLabel = String(item.date || sessionLabel).trim();
+    const room = String(item.room || 'Auditório Principal').trim();
+    const assignee = String(item.assignee || item.studentName || '').trim();
+    const assistant = String(item.assistant || item.assistantName || '').trim();
+    if (assignee) {
+      addRole(assignee, {
+        partTitle,
+        role: 'Titular',
+        partner: assistant || null,
+        dateLabel,
+        room,
+      });
+    }
+    if (assistant) {
+      addRole(assistant, {
+        partTitle,
+        role: 'Par / Ajudante',
+        partner: assignee || null,
+        dateLabel,
+        room,
+      });
+    }
+  }
+
+  const renderTpl = (tpl, vars) =>
+    tpl.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_m, k) => vars[k] ?? '');
+
+  const dispatches = [];
+  for (const bucket of grouped.values()) {
+    const phoneE164 = normalizeWhatsAppPhoneOffline(bucket.phoneRaw, defaultCountryCode);
+    const phoneDisplay = formatWhatsAppPhoneDisplayOffline(bucket.phoneRaw, defaultCountryCode);
+    const dateLabel = bucket.assignments[0]?.dateLabel || sessionLabel;
+    const vars = {
+      recipient: bucket.recipient,
+      assistantName,
+      ownerName,
+      date: dateLabel,
+    };
+    const lines = [
+      renderTpl(introTemplate, vars),
+      '',
+      `📅 *Semana:* ${dateLabel}`,
+    ];
+    if (unitName) lines.push(`🏛️ *Unidade:* ${unitName}`);
+    lines.push('━━━━━━━━━━━━━━━━━━━━━━━━');
+    bucket.assignments.forEach((a, idx) => {
+      const prefix = bucket.assignments.length > 1 ? `${idx + 1}. ` : '';
+      lines.push(`📌 ${prefix}*${a.partTitle}*`);
+      lines.push(`   🎯 *Função:* ${a.role}`);
+      if (a.partner) lines.push(`   🤝 *Parceiro(a):* ${a.partner}`);
+      if (a.room) lines.push(`   📍 *Local:* ${a.room}`);
+      if (idx < bucket.assignments.length - 1) lines.push('');
+    });
+    lines.push('━━━━━━━━━━━━━━━━━━━━━━━━');
+    if (closingNote) lines.push(renderTpl(closingNote, vars));
+
+    const message = lines.join('\n');
+    const encoded = encodeURIComponent(message);
+    const whatsappUrl = phoneE164
+      ? `https://wa.me/${phoneE164}?text=${encoded}`
+      : `https://wa.me/?text=${encoded}`;
+
+    dispatches.push({
+      recipient: bucket.recipient,
+      participantId: bucket.participantId,
+      groupTag: bucket.groupTag,
+      phoneE164: phoneE164 || null,
+      phoneInternational: phoneE164 ? `+${phoneE164}` : null,
+      phoneDisplay: phoneDisplay || null,
+      hasValidPhone: phoneE164.length >= 10,
+      whatsappUrl,
+      assignments: bucket.assignments,
+      message,
+    });
+  }
+
+  return {
+    schema: 'sekundo-whatsapp-dispatch-v1',
+    assistantName,
+    ownerName,
+    sessionLabel,
+    totalRecipients: dispatches.length,
+    readyWithPhoneCount: dispatches.filter((d) => d.hasValidPhone).length,
+    missingPhoneRecipients: dispatches.filter((d) => !d.hasValidPhone).map((d) => d.recipient),
+    dispatches,
   };
 }

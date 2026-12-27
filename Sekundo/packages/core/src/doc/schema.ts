@@ -263,6 +263,7 @@ export function parseSdocYaml(yamlText: string): SdocParseResult {
           size: f.size !== undefined ? Number(f.size) : 10,
           weight: f.weight === 'bold' ? 'bold' : 'normal',
           align: f.align === 'center' || f.align === 'right' ? f.align : 'left',
+          ...(f.color ? { color: String(f.color) } : {}),
           ...(f.fieldType ? { fieldType: f.fieldType } : {}),
           ...(Array.isArray(f.options) ? { options: f.options.map(String) } : {}),
           ...(f.maxLength !== undefined ? { maxLength: Number(f.maxLength) } : {}),

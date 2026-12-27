@@ -10,11 +10,15 @@ import {
 import type {
   S89Assignment,
   AssignmentBoardItem,
+  BoardTemplateId,
+  BoardColumnsOption,
+  PageFormatId,
   FieldMappingCandidate,
   TemplateRecognitionResult,
   TerritoryRecencyItem,
   PageOrientation,
 } from '@sekundo/core';
+import { BOARD_TEMPLATE_LIST, BOARD_PAGE_FORMAT_OPTIONS } from '@sekundo/core';
 import { SearchableVerticalFilter } from '../ui/SearchableVerticalFilter';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useSekundoTheme } from '../../theme/ThemeContext';
@@ -24,8 +28,10 @@ export interface AssignmentBoardSectionProps {
   boardSubtitle: string;
   boardPeriod: string;
   boardFooter: string;
+  template: BoardTemplateId;
+  pageFormat: PageFormatId;
   orientation: PageOrientation;
-  columns: 'auto' | 1 | 2;
+  columns: BoardColumnsOption;
   selectedSessionKey: string;
   sessionOptions: Array<{ id: string; label: string }>;
   items: AssignmentBoardItem[];
@@ -36,13 +42,16 @@ export interface AssignmentBoardSectionProps {
     period?: string;
     footer?: string;
   }) => void;
+  onChangeTemplate: (tpl: BoardTemplateId) => void;
+  onChangePageFormat: (fmt: PageFormatId) => void;
   onChangeOrientation: (ori: PageOrientation) => void;
-  onChangeColumns: (cols: 'auto' | 1 | 2) => void;
+  onChangeColumns: (cols: BoardColumnsOption) => void;
   onSelectSessionKey: (key: string) => void;
   onUpdateItem: (id: string, patch: Partial<AssignmentBoardItem>) => void;
   onAddItem: () => void;
   onRemoveItem: (id: string) => void;
   onResetFromSchedule: () => void;
+  onImportExistingBoard: () => void;
   onGenerateBoardPdf: (editableAcroForm: boolean) => void;
   onOpenInStudio: () => void;
   onDownloadBoardYaml: () => void;
@@ -53,6 +62,8 @@ export function AssignmentBoardSection({
   boardSubtitle,
   boardPeriod,
   boardFooter,
+  template,
+  pageFormat,
   orientation,
   columns,
   selectedSessionKey,
@@ -60,6 +71,8 @@ export function AssignmentBoardSection({
   items,
   loading,
   onChangeHeader,
+  onChangeTemplate,
+  onChangePageFormat,
   onChangeOrientation,
   onChangeColumns,
   onSelectSessionKey,
@@ -67,6 +80,7 @@ export function AssignmentBoardSection({
   onAddItem,
   onRemoveItem,
   onResetFromSchedule,
+  onImportExistingBoard,
   onGenerateBoardPdf,
   onOpenInStudio,
   onDownloadBoardYaml,
@@ -74,31 +88,108 @@ export function AssignmentBoardSection({
   const styles = useThemedStyles(rawStyles);
   const { theme } = useSekundoTheme();
   const c = theme.colors;
+  const activeFmtLabel =
+    BOARD_PAGE_FORMAT_OPTIONS.find((f) => f.id === pageFormat)?.name || String(pageFormat).toUpperCase();
 
   return (
     <View style={styles.section} testID="assignment-board-section">
       <View style={styles.boardHeaderRow}>
         <View style={{ flex: 1 }}>
           <Text style={styles.sectionTitle}>
-            QUADRO GERAL DE DESIGNAÇÕES — FOLHA ÚNICA A4 ({items.length} DESIGNAÇÕES)
+            QUADRO DE ANÚNCIOS & DESIGNAÇÕES — FOLHA ÚNICA {activeFmtLabel} ({items.length} ITENS)
           </Text>
           <Text style={[styles.helperSub, { color: c.inkSecondary }]}>
-            Todas as designações em 1 única folha A4 pronta para o quadro de avisos. Edite aqui, no Estúdio YAML ⇄ mm, via PDF AcroForm editável ou via MCP (`sekundo_board_*`).
+            6 templates editoriais + folhas A3, A4, A5, Carta, Ofício e Tabloid. Todo PDF sai como Smart PDF (`.sdoc.yaml` embutido): edite aqui, no Estúdio mm, via API ou MCP sem recriar do zero.
           </Text>
         </View>
-        <Pressable
-          testID="board-reset-schedule-btn"
-          onPress={onResetFromSchedule}
-          style={[styles.subtleChip, { backgroundColor: c.surfaceMuted, borderColor: c.border }]}
-        >
-          <Text style={[styles.subtleChipText, { color: c.inkPrimary }]}>↻ Recarregar Escala</Text>
-        </Pressable>
+        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+          <Pressable
+            testID="board-import-existing-btn"
+            onPress={onImportExistingBoard}
+            style={[styles.subtleChip, { backgroundColor: c.accentSoft, borderColor: c.accent }]}
+          >
+            <Text style={[styles.subtleChipText, { color: c.accent }]}>📂 Re-editar PDF / YAML</Text>
+          </Pressable>
+          <Pressable
+            testID="board-reset-schedule-btn"
+            onPress={onResetFromSchedule}
+            style={[styles.subtleChip, { backgroundColor: c.surfaceMuted, borderColor: c.border }]}
+          >
+            <Text style={[styles.subtleChipText, { color: c.inkPrimary }]}>↻ Recarregar Escala</Text>
+          </Pressable>
+        </View>
       </View>
 
-      {/* Scope, Orientation & Columns Controls */}
+      {/* Visual Template Gallery (6 Editorial Notice Board Themes) */}
+      <View style={[styles.configCard, { backgroundColor: c.surface, borderColor: c.border }]}>
+        <Text style={[styles.fieldMiniLabel, { color: c.inkMuted }]}>
+          ESTILO VISUAL DO QUADRO DE ANÚNCIOS (6 TEMPLATES PROFISSIONAIS)
+        </Text>
+        <View style={styles.templateGalleryGrid}>
+          {BOARD_TEMPLATE_LIST.map((tpl) => {
+            const active = template === tpl.id;
+            return (
+              <Pressable
+                key={tpl.id}
+                testID={`board-tpl-${tpl.id}`}
+                onPress={() => onChangeTemplate(tpl.id)}
+                style={[
+                  styles.tplMiniCard,
+                  {
+                    backgroundColor: active ? c.accentSoft : c.surfaceMuted,
+                    borderColor: active ? c.accent : c.border,
+                    borderWidth: active ? 2 : 1,
+                  },
+                ]}
+              >
+                {/* Miniature sheet composition swatch */}
+                <View
+                  style={[
+                    styles.tplMiniSheet,
+                    {
+                      backgroundColor: tpl.swatches.bg,
+                      borderColor: tpl.outerFrame ? tpl.outerFrame.color : '#CBD5E1',
+                      borderWidth: tpl.outerFrame ? 1.5 : 1,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.tplMiniHdr,
+                      {
+                        backgroundColor: tpl.headerStyle === 'swiss_rule' ? '#FFFFFF' : tpl.swatches.header,
+                        borderBottomColor: tpl.swatches.accent,
+                        borderBottomWidth: 2,
+                        borderTopColor: tpl.headerStyle === 'swiss_rule' ? tpl.swatches.accent : 'transparent',
+                        borderTopWidth: tpl.headerStyle === 'swiss_rule' ? 3 : 0,
+                      },
+                    ]}
+                  />
+                  <View style={[styles.tplMiniGrp, { backgroundColor: tpl.swatches.group, borderLeftColor: tpl.swatches.accent }]} />
+                  <View style={styles.tplMiniLine} />
+                  <View style={styles.tplMiniLine} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={[styles.tplMiniName, { color: c.inkPrimary }]} numberOfLines={1}>
+                    {tpl.name}
+                  </Text>
+                  <Text style={[styles.tplMiniTag, { color: c.inkSecondary }]} numberOfLines={2}>
+                    {tpl.tagline}
+                  </Text>
+                  <Text style={[styles.tplMiniFmt, { color: c.accent }]}>
+                    Ideal: {tpl.idealFormats.map((f) => f.toUpperCase()).join(' · ')}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Scope, Paper Format (A3/A4/A5/...), Orientation & Columns Controls */}
       <View style={[styles.configCard, { backgroundColor: c.surface, borderColor: c.border }]}>
         {sessionOptions.length > 1 && (
-          <View style={{ marginBottom: 10 }}>
+          <View style={{ marginBottom: 4 }}>
             <SearchableVerticalFilter
               label="Escopo das Designações no Quadro"
               testID="board-session-scope-filter"
@@ -116,14 +207,48 @@ export function AssignmentBoardSection({
           </View>
         )}
 
+        <View style={styles.controlGroup}>
+          <Text style={[styles.fieldMiniLabel, { color: c.inkMuted }]}>
+            TAMANHO DA FOLHA FÍSICA (A3 MURAL, A4 PADRÃO, A5 BOLSO, CARTA, OFÍCIO, TABLOID)
+          </Text>
+          <View style={styles.pillRow}>
+            {BOARD_PAGE_FORMAT_OPTIONS.map((fmt) => {
+              const active = pageFormat === fmt.id;
+              return (
+                <Pressable
+                  key={fmt.id}
+                  testID={`board-format-${fmt.id}`}
+                  onPress={() => onChangePageFormat(fmt.id)}
+                  style={[
+                    styles.togglePill,
+                    {
+                      backgroundColor: active ? c.accent : c.surfaceMuted,
+                      borderColor: active ? c.accent : c.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.togglePillText,
+                      { color: active ? c.accentInk : c.inkSecondary },
+                    ]}
+                  >
+                    {fmt.name} · {fmt.badge}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
         <View style={styles.controlsRow}>
           <View style={styles.controlGroup}>
-            <Text style={[styles.fieldMiniLabel, { color: c.inkMuted }]}>ORIENTAÇÃO A4</Text>
+            <Text style={[styles.fieldMiniLabel, { color: c.inkMuted }]}>ORIENTAÇÃO ({activeFmtLabel})</Text>
             <View style={styles.pillRow}>
               {(
                 [
-                  ['portrait', 'Retrato (210×297mm)'],
-                  ['landscape', 'Paisagem (297×210mm)'],
+                  ['portrait', 'Retrato (Vertical)'],
+                  ['landscape', 'Paisagem (Horizontal)'],
                 ] as const
               ).map(([val, lbl]) => {
                 const active = orientation === val;
@@ -160,8 +285,9 @@ export function AssignmentBoardSection({
               {(
                 [
                   ['auto', 'Auto'],
-                  [1, '1 Coluna'],
-                  [2, '2 Colunas'],
+                  [1, '1 Col'],
+                  [2, '2 Col'],
+                  [3, '3 Col (A3)'],
                 ] as const
               ).map(([val, lbl]) => {
                 const active = columns === val;
@@ -266,7 +392,7 @@ export function AssignmentBoardSection({
               style={[styles.primaryCtaBtn, { backgroundColor: c.accent }]}
             >
               <Text style={[styles.primaryCtaText, { color: c.accentInk }]}>
-                🖨️ Baixar PDF Quadro (Folha Única A4)
+                🖨️ Baixar Smart PDF ({activeFmtLabel} · Folha Única)
               </Text>
             </Pressable>
 
@@ -709,6 +835,15 @@ const rawStyles = StyleSheet.create({
   subtleChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1 },
   subtleChipText: { fontSize: 12, fontWeight: '700' },
   configCard: { borderRadius: 12, borderWidth: 1, padding: 14, gap: 12, marginBottom: 14 },
+  templateGalleryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  tplMiniCard: { flexDirection: 'row', alignItems: 'center', gap: 10, width: '31.8%', minWidth: 230, flexGrow: 1, padding: 10, borderRadius: 10 },
+  tplMiniSheet: { width: 38, height: 50, borderRadius: 4, overflow: 'hidden', padding: 3, gap: 3 },
+  tplMiniHdr: { height: 11, borderRadius: 1 },
+  tplMiniGrp: { height: 6, borderLeftWidth: 3, borderRadius: 1 },
+  tplMiniLine: { height: 3, backgroundColor: '#CBD5E1', borderRadius: 1, opacity: 0.7 },
+  tplMiniName: { fontSize: 12.5, fontWeight: '800' },
+  tplMiniTag: { fontSize: 10.5, lineHeight: 14, marginTop: 1 },
+  tplMiniFmt: { fontSize: 9.5, fontWeight: '700', marginTop: 3 },
   controlsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
   controlGroup: { gap: 6 },
   fieldMiniLabel: { fontSize: 10, fontWeight: '700', letterSpacing: 0.7 },

@@ -280,10 +280,32 @@ export function mergeParticipantsThreeWay(params: {
       }
     }
 
+    const resolveField = <T>(fieldName: string, bv: T, lv: T, rv: T): T => {
+      if (stableEqual(lv, rv)) return lv;
+      if (stableEqual(bv, lv)) return rv;
+      if (stableEqual(bv, rv)) return lv;
+      const chosen = policy === 'remote_wins' ? rv : lv;
+      conflicts.push({
+        entityType: 'participant',
+        idOrKey: id,
+        field: fieldName,
+        baseValue: bv,
+        localValue: lv,
+        remoteValue: rv,
+        resolvedValue: chosen,
+      });
+      return chosen;
+    };
+
     merged.push({
       ...l,
-      name: l.name === r.name ? l.name : b?.name === l.name ? r.name : l.name,
-      groupTag: l.groupTag === r.groupTag ? l.groupTag : b?.groupTag === l.groupTag ? r.groupTag : l.groupTag,
+      name: resolveField('name', b?.name ?? '', l.name, r.name),
+      groupTag: resolveField('groupTag', b?.groupTag ?? '', l.groupTag, r.groupTag),
+      phone: resolveField('phone', b?.phone, l.phone, r.phone),
+      email: resolveField('email', b?.email, l.email, r.email),
+      active: resolveField('active', b?.active, l.active, r.active),
+      roleTier: resolveField('roleTier', b?.roleTier, l.roleTier, r.roleTier),
+      profileCategory: resolveField('profileCategory', b?.profileCategory, l.profileCategory, r.profileCategory),
       capabilities: mergedCaps,
     });
   }

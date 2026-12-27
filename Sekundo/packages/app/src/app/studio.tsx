@@ -180,7 +180,12 @@ export default function StudioScreen() {
   const handleSelectPreset = (
     preset: 'quadro-designacoes' | 'fichas-4up' | 'territorios-multiciclo' | 'auto' | string
   ) => {
-    if (preset === 'quadro-designacoes' || preset === 'fichas-4up' || preset.endsWith('-4up')) {
+    if (
+      preset.startsWith('board:') ||
+      preset === 'quadro-designacoes' ||
+      preset === 'fichas-4up' ||
+      preset.endsWith('-4up')
+    ) {
       setDataSourceMode('reuniao');
     } else if (preset !== 'auto') {
       setDataSourceMode('territorios');
