@@ -31,6 +31,8 @@ import {
   extractStructuredSessions,
   extractAssignmentBoardItemsFromRegistry,
   buildAssignmentBoardSdocYaml,
+  inspectAssignmentBoardPdf,
+  inspectAssignmentBoardSdocYaml,
   generateAssignmentBoardPdf,
   compileSdocToPdf,
   S89_4UP_SDOC_YAML,
@@ -38,9 +40,13 @@ import {
   selectEnginePartitionNodes,
   normalizePdfTemplateId,
   PROGRAMACAO_UNIT_NAME,
+  BOARD_TEMPLATES,
   type FlatSkeletonEntry,
   type S89Assignment,
   type AssignmentBoardItem,
+  type BoardTemplateId,
+  type BoardColumnsOption,
+  type PageFormatId,
   type PageOrientation,
   type FieldMappingCandidate,
   type TemplateRecognitionResult,
@@ -97,10 +103,12 @@ export default function PDFFormsConsole() {
     null
   );
 
-  // Notice Board Editable State (1-Page A4)
+  // Notice Board Editable State (Multi-Sheet A3/A4/A5 & 6 Editorial Templates)
   const [selectedSessionKey, setSelectedSessionKey] = useState<string>('ALL');
+  const [boardTemplate, setBoardTemplate] = useState<BoardTemplateId>('editorial_slate');
+  const [boardPageFormat, setBoardPageFormat] = useState<PageFormatId>('a4');
   const [boardOrientation, setBoardOrientation] = useState<PageOrientation>('portrait');
-  const [boardColumns, setBoardColumns] = useState<'auto' | 1 | 2>('auto');
+  const [boardColumns, setBoardColumns] = useState<BoardColumnsOption>('auto');
   const [boardTitle, setBoardTitle] = useState<string>('QUADRO DE DESIGNACOES');
   const [boardSubtitle, setBoardSubtitle] = useState<string>(
     `${PROGRAMACAO_UNIT_NAME} — Folha Unica para Quadro de Avisos`
@@ -108,7 +116,7 @@ export default function PDFFormsConsole() {
   const [boardPeriod, setBoardPeriod] = useState<string>('');
   const [boardPeriodDirty, setBoardPeriodDirty] = useState<boolean>(false);
   const [boardFooter, setBoardFooter] = useState<string>(
-    'Quadro Geral — Editavel via Sekundo App & MCP'
+    'Quadro Geral — Smart PDF Editavel via Sekundo App, API & MCP'
   );
   const [customBoardItems, setCustomBoardItems] = useState<AssignmentBoardItem[] | null>(null);
 
@@ -237,12 +245,92 @@ export default function PDFFormsConsole() {
       subtitle: boardSubtitle,
       periodLabel: boardPeriod || undefined,
       footerNote: boardFooter,
+      template: boardTemplate,
+      pageFormat: boardPageFormat,
       orientation: boardOrientation,
       columns: boardColumns,
       includeEditableFields: true,
+      embedSource: true,
     }),
-    [boardTitle, boardSubtitle, boardPeriod, boardFooter, boardOrientation, boardColumns]
+    [
+      boardTitle,
+      boardSubtitle,
+      boardPeriod,
+      boardFooter,
+      boardTemplate,
+      boardPageFormat,
+      boardOrientation,
+      boardColumns,
+    ]
   );
+
+  const applyImportedBoardBytesOrYaml = async (fileName: string, bytes: Uint8Array) => {
+    const lower = fileName.toLowerCase();
+    const inspected =
+      lower.endsWith('.pdf')
+        ? await inspectAssignmentBoardPdf(bytes)
+        : inspectAssignmentBoardSdocYaml(new TextDecoder('utf-8').decode(bytes));
+    if (!inspected) {
+      setStatusMessage(
+        '⚠️ Não encontrei fonte editável (Smart PDF ou .sdoc.yaml) neste arquivo. Use PDFs gerados pelo Sekundo.'
+      );
+      return;
+    }
+    setBoardTitle(inspected.title);
+    setBoardSubtitle(inspected.subtitle);
+    setBoardPeriod(inspected.periodLabel);
+    setBoardPeriodDirty(Boolean(inspected.periodLabel));
+    setBoardFooter(inspected.footerNote);
+    setBoardTemplate(inspected.template);
+    setBoardPageFormat(inspected.pageFormat);
+    setBoardOrientation(inspected.orientation);
+    setBoardColumns(inspected.columns);
+    setCustomBoardItems(inspected.assignments);
+    setStatusMessage(
+      `✅ Quadro "${fileName}" carregado para edição sem perda (${BOARD_TEMPLATES[inspected.template].name} · ${inspected.pageFormat.toUpperCase()} · ${inspected.assignments.length} itens)!`
+    );
+  };
+
+  const handleImportExistingBoard = async () => {
+    if (Platform.OS === 'web') {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'application/pdf,.pdf,.yaml,.yml,.sdoc.yaml';
+      input.onchange = async (e: any) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          setLoading(true);
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          await applyImportedBoardBytesOrYaml(file.name, bytes);
+        } catch (err: any) {
+          setStatusMessage(`❌ Erro ao importar quadro: ${err?.message ?? err}`);
+        } finally {
+          setLoading(false);
+        }
+      };
+      input.click();
+    } else {
+      try {
+        const DocumentPicker = await import('expo-document-picker');
+        const res = await DocumentPicker.getDocumentAsync({
+          type: ['application/pdf', 'text/yaml', 'text/plain'],
+          copyToCacheDirectory: true,
+        });
+        if (res.canceled || !res.assets?.[0]) return;
+        const asset = res.assets[0];
+        setLoading(true);
+        const { File: ExpoFile } = await import('expo-file-system');
+        const rawBytes = await new ExpoFile(asset.uri).bytes();
+        const bytes = new Uint8Array(rawBytes.buffer, rawBytes.byteOffset, rawBytes.byteLength);
+        await applyImportedBoardBytesOrYaml(asset.name, bytes);
+      } catch (err: any) {
+        setStatusMessage(`❌ Erro ao importar quadro: ${err?.message ?? err}`);
+      } finally {
+        setLoading(false);
+      }
+    }
+  };
 
   const handleUpdateBoardItem = (itemId: string, patch: Partial<AssignmentBoardItem>) => {
     setCustomBoardItems((prev) => {
@@ -285,20 +373,22 @@ export default function PDFFormsConsole() {
   const handleGenerateAssignmentBoard = async (editableAcroForm: boolean) => {
     try {
       setLoading(true);
+      const fmtUpper = boardPageFormat.toUpperCase();
+      const tplName = BOARD_TEMPLATES[boardTemplate].name;
       setStatusMessage(
         editableAcroForm
-          ? 'Gerando Quadro de Designações em Folha Única A4 (PDF Editável AcroForm)...'
-          : 'Gerando Quadro de Designações em Folha Única A4 (Pronto para o Quadro)...'
+          ? `Gerando Smart PDF Editável (${tplName} · ${fmtUpper} AcroForm + .sdoc.yaml embutido)...`
+          : `Gerando Smart PDF Quadro (${tplName} · ${fmtUpper} + .sdoc.yaml embutido)...`
       );
       const res = await generateAssignmentBoardPdf(activeBoardItems, {
         ...currentBoardConfig,
         editableAcroForm,
       });
-      const suffix = editableAcroForm ? 'Editavel_AcroForm' : 'Folha_Unica_A4';
-      const filename = `Quadro_Designacoes_${suffix}_${new Date().toISOString().slice(0, 10)}.pdf`;
+      const suffix = editableAcroForm ? 'Editavel_AcroForm' : 'SmartPDF';
+      const filename = `Quadro_${boardTemplate}_${fmtUpper}_${suffix}_${new Date().toISOString().slice(0, 10)}.pdf`;
       await deliverFile(res.pdfBytes, filename, 'application/pdf');
       setStatusMessage(
-        `✅ Quadro gerado em ${res.pageCount} única folha A4 (${res.columnCount} col.) com ${res.renderedItemCount}/${res.itemCount} designações${editableAcroForm ? ` e ${res.editableFieldCount} campos editáveis!` : '!'}`
+        `✅ Smart PDF gerado (${tplName} · ${fmtUpper} · ${res.columnCount} col.) com ${res.renderedItemCount}/${res.itemCount} itens${editableAcroForm ? ` e ${res.editableFieldCount} campos AcroForm` : ''}${res.smartEmbedded ? ' + fonte YAML embutida!' : '!'}`
       );
     } catch (err: any) {
       setStatusMessage(`❌ Erro ao gerar Quadro de Designações: ${err?.message ?? err}`);
@@ -611,6 +701,8 @@ export default function PDFFormsConsole() {
             boardSubtitle={boardSubtitle}
             boardPeriod={boardPeriod}
             boardFooter={boardFooter}
+            template={boardTemplate}
+            pageFormat={boardPageFormat}
             orientation={boardOrientation}
             columns={boardColumns}
             selectedSessionKey={selectedSessionKey}
@@ -626,6 +718,8 @@ export default function PDFFormsConsole() {
               }
               if (patch.footer !== undefined) setBoardFooter(patch.footer);
             }}
+            onChangeTemplate={setBoardTemplate}
+            onChangePageFormat={setBoardPageFormat}
             onChangeOrientation={setBoardOrientation}
             onChangeColumns={setBoardColumns}
             onSelectSessionKey={handleSelectSessionScope}
@@ -637,6 +731,7 @@ export default function PDFFormsConsole() {
               setBoardPeriodDirty(false);
               setStatusMessage('↻ Quadro recarregado a partir da escala ativa.');
             }}
+            onImportExistingBoard={handleImportExistingBoard}
             onGenerateBoardPdf={handleGenerateAssignmentBoard}
             onOpenInStudio={handleOpenBoardInStudio}
             onDownloadBoardYaml={handleDownloadBoardYaml}

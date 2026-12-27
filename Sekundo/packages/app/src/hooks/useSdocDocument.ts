@@ -6,7 +6,8 @@ import {
   createSetFieldValueOp, reconcileDocFieldOps, createHLC, tickHLC,
   computeTemplateFingerprintSha256, sdocProvenanceBus, SdocTransactionOrigin,
   S89_4UP_SDOC_YAML, S13S_MULTICYCLE_SDOC_YAML, autoGenerateSdocFromRegistry, writeUnifiedOutput,
-  buildAssignmentBoardSdocYaml, renderSdocWithEditableAcroForm,
+  buildAssignmentBoardSdocYaml, renderSdocWithEditableAcroForm, extractSdocBundleFromPdf,
+  BOARD_TEMPLATES, type BoardTemplateId, type PageFormatId,
 } from '@sekundo/core';
 import {
   saveSdocTemplate, loadSdocTemplate, loadBlob, saveFormYaml, loadFormYaml,
@@ -340,7 +341,22 @@ export function useSdocDocument({
       prevFieldDefaultsRef.current = {};
       setFormValues({});
       saveFormYaml(templateStorageId, '').catch(() => {});
-      if (preset === 'quadro-designacoes' || preset === 'assignment_board') {
+      if (preset.startsWith('board:')) {
+        const [, tplRaw, fmtRaw] = preset.split(':');
+        const template = (tplRaw in BOARD_TEMPLATES ? tplRaw : 'editorial_slate') as BoardTemplateId;
+        const pageFormat = (fmtRaw || 'a4') as PageFormatId;
+        const next = buildAssignmentBoardSdocYaml(registry, {
+          title: 'QUADRO DE DESIGNACOES',
+          subtitle: `${eventName} — Folha Unica ${pageFormat.toUpperCase()} para Quadro de Avisos`,
+          template,
+          pageFormat,
+          includeEditableFields: true,
+        });
+        commitYamlChange(next, 'editor');
+        setStatusMessage(
+          `Quadro "${BOARD_TEMPLATES[template].name}" (${pageFormat.toUpperCase()}) carregado.`
+        );
+      } else if (preset === 'quadro-designacoes' || preset === 'assignment_board') {
         const next = buildAssignmentBoardSdocYaml(registry, {
           title: 'QUADRO DE DESIGNACOES',
           subtitle: `${eventName} — Folha Unica para Quadro de Avisos`,
@@ -365,6 +381,25 @@ export function useSdocDocument({
   const ingestPdfBytes = useCallback(
     async (pdfBytes: Uint8Array, mode: 'overlay' | 'rebuild', fileName = 'documento.pdf') => {
       try {
+        setIngestionStage('Verificando Smart Hybrid PDF (/EmbeddedFiles)...');
+        const embedded = await extractSdocBundleFromPdf(pdfBytes);
+        if (embedded.found && embedded.sdocYaml) {
+          setUnderlayBytes(undefined);
+          setUnderlayDataUrl(null);
+          setCurrentPageIndex(0);
+          setSelectedId(null);
+          setHlcOps([]);
+          commitYamlChange(embedded.sdocYaml, 'ingest');
+          const parsed = parseSdocYaml(embedded.sdocYaml).doc;
+          if (parsed) {
+            setFormValues(extractInitialFormRecord(parsed).records[0]?.values || {});
+          }
+          setIngestionStage(null);
+          setStatusMessage(
+            `✨ Smart PDF "${fileName}" restaurado 100% sem perda a partir de /EmbeddedFiles (${embedded.attachments.join(', ')})!`
+          );
+          return;
+        }
         setIngestionStage('Iniciando ingestão PDF...');
         setUnderlayBytes(pdfBytes);
         setCurrentPageIndex(0);
@@ -456,9 +491,10 @@ export function useSdocDocument({
           const pdfBytes = await renderDisplayListToPdf(displayList, {
             blobs,
             provenance: { templateHash: sdoc?.underlay?.source, dataHash },
+            embedSource: { sdocYaml: yamlText },
           });
           await deliverFile(pdfBytes, `${slug}.pdf`, 'application/pdf');
-          return setStatusMessage(`Exportado com sucesso (Final Achatado): ${slug}.pdf`);
+          return setStatusMessage(`Exportado com sucesso (Smart PDF com .sdoc.yaml embutido): ${slug}.pdf`);
         }
         const output = await writeUnifiedOutput(kind, {
           registry,

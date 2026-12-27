@@ -17,14 +17,82 @@
  */
 
 import type { FlatSkeletonEntry } from '../skeleton/types';
-import { normalizePersonKey, type ParticipantProfile, findParticipantProfile } from '../roster/participantDirectory';
+import {
+  normalizePersonKey,
+  normalizeWhatsAppPhone,
+  formatWhatsAppPhoneDisplay,
+  type ParticipantProfile,
+  findParticipantProfile,
+} from '../roster/participantDirectory';
 
 export type WhatsAppExportMode =
   | 'full_week'
   | 'group_filter'
   | 'individual_card'
   | 'live_pocket'
-  | 'territory_assignment';
+  | 'territory_assignment'
+  | 'sherlock_dispatch';
+
+export interface WhatsAppAssistantConfig {
+  /** When true, prefixes individual and batch dispatches with the AI assistant greeting */
+  enabled: boolean;
+  /** Name of the user's WhatsApp AI assistant (e.g. "Sherlock") */
+  assistantName: string;
+  /** Name of the organizer/owner (e.g. "Augusto") */
+  ownerName: string;
+  /** Customizable intro template supporting {{recipient}}, {{assistantName}}, {{ownerName}}, {{date}} */
+  introTemplate?: string;
+  /** Optional closing note supporting {{ownerName}}, {{assistantName}} */
+  closingNote?: string;
+  /** Default country calling code for local numbers without DDI (default "55") */
+  defaultCountryCode?: string;
+}
+
+export const DEFAULT_WHATSAPP_ASSISTANT_CONFIG: WhatsAppAssistantConfig = {
+  enabled: true,
+  assistantName: 'Sherlock',
+  ownerName: 'Augusto',
+  introTemplate:
+    'Olá, *{{recipient}}*! 👋 Eu sou o *{{assistantName}}*, assistente de IA do *{{ownerName}}*. Você tem designação essa semana!! Segue as informações:',
+  closingNote:
+    'Qualquer dúvida ou imprevisto, pode responder por aqui mesmo que eu aviso o {{ownerName}}! ✨',
+  defaultCountryCode: '55',
+};
+
+export interface WeeklyDispatchAssignmentDetail {
+  slotKey: string;
+  role: 'chair' | 'opening' | 'closing' | 'primary' | 'assistant';
+  roleLabel: string;
+  partTitle: string;
+  sectionLabel?: string;
+  durationMinutes?: number;
+  partnerName?: string;
+  room?: string;
+  dateLabel: string;
+}
+
+export interface WeeklyWhatsAppDispatchItem {
+  id: string;
+  participantId?: string;
+  recipientName: string;
+  groupTag?: string;
+  phoneRaw: string;
+  phoneE164: string;
+  phoneDisplay: string;
+  hasValidPhone: boolean;
+  assignments: WeeklyDispatchAssignmentDetail[];
+  message: string;
+  whatsappUrl: string;
+  sherlockPayload: {
+    to: string;
+    recipient: string;
+    assistantName: string;
+    ownerName: string;
+    sessionDate: string;
+    assignmentCount: number;
+    message: string;
+  };
+}
 
 export interface StructuredSessionSection {
   key: string;
@@ -274,14 +342,23 @@ export function formatGroupFilterWhatsApp(
   return lines.join('\n');
 }
 
+function renderAssistantTemplate(
+  tpl: string,
+  vars: Record<string, string>
+): string {
+  return String(tpl || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_m, k) => vars[k] ?? '');
+}
+
 /**
  * Mode 3: Formats a personalized 1-tap commitment card
- * for an individual participant.
+ * for an individual participant. When `assistantConfig?.enabled` is true,
+ * greets the recipient as the configured AI assistant (e.g., Sherlock, assistente de IA do Augusto).
  */
 export function formatIndividualCommitmentWhatsApp(
   slot: FlatSkeletonEntry,
   session?: StructuredProgramSession,
-  targetRole: 'primary' | 'assistant' = 'primary'
+  targetRole: 'primary' | 'assistant' = 'primary',
+  assistantConfig?: Partial<WhatsAppAssistantConfig>
 ): string {
   const meta = (slot.meta || {}) as Record<string, any>;
   const primary = meta.assignedTo || slot.value || 'Participante';
@@ -294,6 +371,44 @@ export function formatIndividualCommitmentWhatsApp(
     'Próxima Sessão';
   const dur = meta.durationMinutes ? `${meta.durationMinutes} mins.` : 'Conforme programação';
   const room = meta.room || 'Auditório Principal';
+
+  if (assistantConfig?.enabled) {
+    const assistantName = (assistantConfig.assistantName || DEFAULT_WHATSAPP_ASSISTANT_CONFIG.assistantName).trim();
+    const ownerName = (assistantConfig.ownerName || DEFAULT_WHATSAPP_ASSISTANT_CONFIG.ownerName).trim();
+    const introTpl =
+      assistantConfig.introTemplate || DEFAULT_WHATSAPP_ASSISTANT_CONFIG.introTemplate!;
+    const closingTpl =
+      assistantConfig.closingNote ?? DEFAULT_WHATSAPP_ASSISTANT_CONFIG.closingNote!;
+    const vars = {
+      recipient,
+      assistantName,
+      ownerName,
+      date: dateStr,
+    };
+    const introLine = renderAssistantTemplate(introTpl, vars);
+    const closingLine = closingTpl ? renderAssistantTemplate(closingTpl, vars) : '';
+    const roleTag = targetRole === 'assistant' ? 'Par / Ajudante' : 'Titular';
+
+    const lines = [
+      introLine,
+      '',
+      `📅 *Semana / Data:* ${dateStr}`,
+      `📌 *Designação:* ${slot.label}`,
+      `🎯 *Papel:* ${roleTag}`,
+      `⏱️ *Tempo:* ${dur}`,
+    ];
+    if (partner) {
+      lines.push(`🤝 *Parceiro(a):* ${partner}`);
+    }
+    lines.push(`🏛️ *Local:* ${room}`);
+    if (session?.unitName) {
+      lines.push(`📍 *Unidade:* ${session.unitName}`);
+    }
+    if (closingLine) {
+      lines.push('', closingLine);
+    }
+    return lines.join('\n');
+  }
 
   const lines = [
     '🎯 *LEMBRETE DE COMPROMISSO — SEKUNDO*',
@@ -318,6 +433,270 @@ export function formatIndividualCommitmentWhatsApp(
   }
 
   return lines.join('\n');
+}
+
+/**
+ * Formats a consolidated Sherlock-persona WhatsApp message for a recipient
+ * containing one or multiple assignments in the same week.
+ */
+export function formatSherlockAssignmentWhatsApp(params: {
+  recipientName: string;
+  dateLabel: string;
+  unitName?: string;
+  assignments: WeeklyDispatchAssignmentDetail[];
+  assistantConfig?: Partial<WhatsAppAssistantConfig>;
+}): string {
+  const cfg: WhatsAppAssistantConfig = {
+    ...DEFAULT_WHATSAPP_ASSISTANT_CONFIG,
+    ...(params.assistantConfig || {}),
+  };
+  const vars = {
+    recipient: params.recipientName,
+    assistantName: cfg.assistantName.trim() || 'Sherlock',
+    ownerName: cfg.ownerName.trim() || 'Augusto',
+    date: params.dateLabel,
+  };
+  const introLine = cfg.enabled
+    ? renderAssistantTemplate(
+        cfg.introTemplate || DEFAULT_WHATSAPP_ASSISTANT_CONFIG.introTemplate!,
+        vars
+      )
+    : `Olá, *${params.recipientName}*! 👋 Segue sua designação para a semana de *${params.dateLabel}*:`;
+
+  const lines: string[] = [introLine, '', `📅 *Semana:* ${params.dateLabel}`];
+  if (params.unitName) {
+    lines.push(`🏛️ *Unidade:* ${params.unitName}`);
+  }
+  lines.push('━━━━━━━━━━━━━━━━━━━━━━━━');
+
+  params.assignments.forEach((a, idx) => {
+    const prefix = params.assignments.length > 1 ? `${idx + 1}. ` : '';
+    const dur = a.durationMinutes ? ` (${a.durationMinutes} min)` : '';
+    lines.push(`📌 ${prefix}*${a.partTitle}*${dur}`);
+    lines.push(`   🎯 *Função:* ${a.roleLabel}`);
+    if (a.partnerName) {
+      lines.push(`   🤝 *Parceiro(a):* ${a.partnerName}`);
+    }
+    if (a.room) {
+      lines.push(`   📍 *Local:* ${a.room}`);
+    }
+    if (idx < params.assignments.length - 1) {
+      lines.push('');
+    }
+  });
+
+  lines.push('━━━━━━━━━━━━━━━━━━━━━━━━');
+  const closing = cfg.closingNote
+    ? renderAssistantTemplate(cfg.closingNote, vars)
+    : '';
+  if (closing) {
+    lines.push(closing);
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Builds the complete weekly WhatsApp dispatch queue for a session, automatically
+ * matching every scheduled participant against `directory` to resolve their saved
+ * WhatsApp number (`phone`), consolidating multiple roles per person, and generating
+ * direct 1-click `https://wa.me/<phone>?text=...` URLs + structured Sherlock payloads.
+ */
+export function buildWeeklyWhatsAppDispatchQueue(
+  session: StructuredProgramSession,
+  directory: ParticipantProfile[] = [],
+  assistantConfig?: Partial<WhatsAppAssistantConfig>
+): WeeklyWhatsAppDispatchItem[] {
+  const cfg: WhatsAppAssistantConfig = {
+    ...DEFAULT_WHATSAPP_ASSISTANT_CONFIG,
+    ...(assistantConfig || {}),
+  };
+  const cc = cfg.defaultCountryCode || '55';
+  const dateLabel = session.label.split('|')[0]?.trim() || session.sessionDate || session.label;
+
+  const grouped = new Map<
+    string,
+    {
+      recipientName: string;
+      profile?: ParticipantProfile;
+      assignments: WeeklyDispatchAssignmentDetail[];
+    }
+  >();
+
+  const pushRole = (rawName: string | undefined, detail: WeeklyDispatchAssignmentDetail) => {
+    const cleanName = String(rawName || '').trim();
+    if (!cleanName || /^a\s*(designar|definir)$/i.test(cleanName) || cleanName === '—' || cleanName === '-') {
+      return;
+    }
+    const norm = normalizePersonKey(cleanName);
+    if (!norm) return;
+    const profile = findParticipantProfile(cleanName, directory);
+    const key = profile?.id || norm;
+    let bucket = grouped.get(key);
+    if (!bucket) {
+      bucket = {
+        recipientName: profile?.name || cleanName,
+        profile,
+        assignments: [],
+      };
+      grouped.set(key, bucket);
+    }
+    bucket.assignments.push(detail);
+  };
+
+  if (session.chairPerson) {
+    pushRole(session.chairPerson, {
+      slotKey: `${session.key}-chair`,
+      role: 'chair',
+      roleLabel: 'Presidente / Coordenação da Sessão',
+      partTitle: 'Presidência da Sessão',
+      room: 'Auditório Principal',
+      dateLabel,
+    });
+  }
+  if (session.openingPrayer) {
+    pushRole(session.openingPrayer, {
+      slotKey: `${session.key}-open`,
+      role: 'opening',
+      roleLabel: 'Abertura',
+      partTitle: 'Abertura da Sessão',
+      room: 'Auditório Principal',
+      dateLabel,
+    });
+  }
+
+  for (const sec of session.sections) {
+    for (const slot of sec.slots) {
+      const meta = (slot.meta || {}) as Record<string, any>;
+      const primary = String(meta.assignedTo || slot.value || '').trim();
+      const assistant = String(meta.assistantTo || '').trim();
+      const dur = typeof meta.durationMinutes === 'number' ? meta.durationMinutes : undefined;
+      const room = String(meta.room || 'Auditório Principal').trim();
+
+      if (primary) {
+        pushRole(primary, {
+          slotKey: slot.key,
+          role: 'primary',
+          roleLabel: 'Titular',
+          partTitle: slot.label,
+          sectionLabel: sec.label,
+          durationMinutes: dur,
+          partnerName: assistant || undefined,
+          room,
+          dateLabel,
+        });
+      }
+      if (assistant) {
+        pushRole(assistant, {
+          slotKey: `${slot.key}-assistant`,
+          role: 'assistant',
+          roleLabel: 'Par / Ajudante',
+          partTitle: slot.label,
+          sectionLabel: sec.label,
+          durationMinutes: dur,
+          partnerName: primary || undefined,
+          room,
+          dateLabel,
+        });
+      }
+    }
+  }
+
+  if (session.closingPrayer) {
+    pushRole(session.closingPrayer, {
+      slotKey: `${session.key}-close`,
+      role: 'closing',
+      roleLabel: 'Encerramento',
+      partTitle: 'Encerramento / Síntese Final',
+      room: 'Auditório Principal',
+      dateLabel,
+    });
+  }
+
+  const queue: WeeklyWhatsAppDispatchItem[] = [];
+  let idx = 0;
+  for (const bucket of grouped.values()) {
+    idx++;
+    const phoneRaw = bucket.profile?.phone || '';
+    const phoneE164 = normalizeWhatsAppPhone(phoneRaw, cc);
+    const phoneDisplay = formatWhatsAppPhoneDisplay(phoneRaw, cc);
+    const message = formatSherlockAssignmentWhatsApp({
+      recipientName: bucket.recipientName,
+      dateLabel,
+      unitName: session.unitName,
+      assignments: bucket.assignments,
+      assistantConfig: cfg,
+    });
+    const whatsappUrl = buildWhatsAppUrl(message, phoneE164 || undefined);
+
+    queue.push({
+      id: `dispatch_${idx}_${bucket.profile?.id || idx}`,
+      participantId: bucket.profile?.id,
+      recipientName: bucket.recipientName,
+      groupTag: bucket.profile?.groupTag,
+      phoneRaw,
+      phoneE164,
+      phoneDisplay,
+      hasValidPhone: phoneE164.length >= 10,
+      assignments: bucket.assignments,
+      message,
+      whatsappUrl,
+      sherlockPayload: {
+        to: phoneE164 ? `+${phoneE164}` : '',
+        recipient: bucket.recipientName,
+        assistantName: cfg.assistantName,
+        ownerName: cfg.ownerName,
+        sessionDate: session.sessionDate || dateLabel,
+        assignmentCount: bucket.assignments.length,
+        message,
+      },
+    });
+  }
+
+  return queue;
+}
+
+/**
+ * Serializes a weekly dispatch queue into a deterministic JSON batch payload
+ * ready to be ingested by external WhatsApp AI assistants such as Sherlock.
+ */
+export function formatSherlockBatchJson(
+  queue: WeeklyWhatsAppDispatchItem[],
+  session: StructuredProgramSession,
+  assistantConfig?: Partial<WhatsAppAssistantConfig>
+): string {
+  const cfg = { ...DEFAULT_WHATSAPP_ASSISTANT_CONFIG, ...(assistantConfig || {}) };
+  return JSON.stringify(
+    {
+      schema: 'sekundo-whatsapp-dispatch-v1',
+      assistantName: cfg.assistantName,
+      ownerName: cfg.ownerName,
+      sessionLabel: session.label,
+      sessionDate: session.sessionDate || '',
+      generatedAt: new Date().toISOString(),
+      totalRecipients: queue.length,
+      readyWithPhoneCount: queue.filter((q) => q.hasValidPhone).length,
+      missingPhoneRecipients: queue.filter((q) => !q.hasValidPhone).map((q) => q.recipientName),
+      dispatches: queue.map((q) => ({
+        recipient: q.recipientName,
+        participantId: q.participantId || null,
+        groupTag: q.groupTag || null,
+        phoneE164: q.phoneE164 || null,
+        phoneInternational: q.phoneE164 ? `+${q.phoneE164}` : null,
+        hasValidPhone: q.hasValidPhone,
+        whatsappUrl: q.whatsappUrl,
+        assignments: q.assignments.map((a) => ({
+          partTitle: a.partTitle,
+          role: a.roleLabel,
+          partner: a.partnerName || null,
+          durationMinutes: a.durationMinutes || null,
+          room: a.room || null,
+        })),
+        message: q.message,
+      })),
+    },
+    null,
+    2
+  );
 }
 
 /**
@@ -428,9 +807,14 @@ export function formatTerritoryAssignmentWhatsApp(territoryEntry: FlatSkeletonEn
 
 /**
  * Builds a safe `https://wa.me/` URL for instant WhatsApp sharing.
+ * Automatically normalizes Brazilian/international numbers to E.164 digits.
  */
-export function buildWhatsAppUrl(message: string, phone?: string): string {
-  const cleanPhone = (phone || '').replace(/\D/g, '');
+export function buildWhatsAppUrl(
+  message: string,
+  phone?: string,
+  defaultCountryCode: string = '55'
+): string {
+  const cleanPhone = normalizeWhatsAppPhone(phone, defaultCountryCode);
   const encoded = encodeURIComponent(message);
   return cleanPhone
     ? `https://wa.me/${cleanPhone}?text=${encoded}`

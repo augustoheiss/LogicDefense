@@ -21,6 +21,7 @@ import type { FlatSkeletonEntry, NodeType } from '../skeleton/types';
 import {
   type ParticipantProfile,
   normalizePersonKey,
+  normalizeWhatsAppPhone,
 } from '../roster/participantDirectory';
 import {
   DEFAULT_PRIVILEGE_MATRIX_PARTICIPANTS,
@@ -1587,8 +1588,13 @@ export function parseParticipantPrivilegesFromCsvRow(
   }
 
   // Support extra privilege columns added directly in the spreadsheet
+  // Exclude contact/identity metadata columns so WhatsApp/phone/email are never mistaken for boolean privileges
+  const NON_PRIVILEGE_EXTRA_HEADER_RE =
+    /^(whatsapp|whats|wpp|telefone|tel|celular|cel|fone|phone|contato|contact|email|e-mail|pin|access_?pin|ativo|active|observacao|notes?)$/i;
   for (const h of headers) {
     if (!h || STANDARD_OMNI_HEADER_SET.has(h)) continue;
+    const normExtra = normalizePersonKey(h).replace(/\s+/g, '_');
+    if (NON_PRIVILEGE_EXTRA_HEADER_RE.test(normExtra)) continue;
     const rawVal = (row[h] ?? '').trim();
     if (!rawVal) continue;
     const cleanHeader = h.replace(/^(priv|privilegio|cap|capability)\s*[:_-]\s*/i, '').trim();
@@ -1694,8 +1700,44 @@ function stepOmniRowIntoBundle(
     const capMap = parseParticipantPrivilegesFromCsvRow(row, headers, meta);
 
     const rawContact = (row.contact_or_location || '').trim();
-    const pinMatch = rawContact.match(/(?:pin\s*[:=]\s*|^)(\d{3,8})$/i);
-    const extractedPin = pinMatch ? pinMatch[1] : meta.accessPin;
+    const explicitPhoneHeader = headers.find((h) =>
+      /^(whatsapp|whats|wpp|telefone|tel|celular|cel|fone|phone)$/i.test(
+        normalizePersonKey(h).replace(/\s+/g, '_')
+      )
+    );
+    const explicitEmailHeader = headers.find((h) =>
+      /^(email|e_?mail)$/i.test(normalizePersonKey(h).replace(/\s+/g, '_'))
+    );
+    const explicitPhoneCell = explicitPhoneHeader ? (row[explicitPhoneHeader] || '').trim() : '';
+    const explicitEmailCell = explicitEmailHeader ? (row[explicitEmailHeader] || '').trim() : '';
+
+    // Distinguish short access PINs (3-7 digits or `pin:...`) from real phone numbers (>=8 digits)
+    const explicitPinMatch = rawContact.match(/^pin\s*[:=]\s*(\d{3,8})$/i);
+    const shortPinOnlyMatch =
+      !rawContact.startsWith('+') &&
+      !rawContact.includes('(') &&
+      !rawContact.includes('-') &&
+      rawContact.match(/^(\d{3,7})$/);
+    const extractedPin = explicitPinMatch
+      ? explicitPinMatch[1]
+      : shortPinOnlyMatch
+      ? shortPinOnlyMatch[1]
+      : meta.accessPin;
+
+    const rawPhoneCandidate =
+      explicitPhoneCell ||
+      (!explicitPinMatch && !shortPinOnlyMatch && !rawContact.includes('@') ? rawContact : '') ||
+      (typeof meta.phone === 'string' ? meta.phone : '');
+    const normalizedPhone = normalizeWhatsAppPhone(rawPhoneCandidate);
+    const extractedPhone =
+      normalizedPhone ||
+      (rawPhoneCandidate && rawPhoneCandidate.replace(/\D/g, '').length >= 8
+        ? rawPhoneCandidate
+        : undefined);
+    const extractedEmail =
+      explicitEmailCell ||
+      (rawContact.includes('@') ? rawContact : '') ||
+      (typeof meta.email === 'string' ? meta.email : undefined);
 
     const explicitAdminSeal = hasSealInGroupCol
       ? true
@@ -1737,6 +1779,8 @@ function stepOmniRowIntoBundle(
         lastAssignedIsoDate: row.date_or_cycle || meta.lastAssignedIsoDate || '',
         assignmentCount: parseInt(row.time_or_duration || '0', 10) || meta.assignmentCount || 0,
         lastPartnerId: secondary || meta.lastPartnerId || undefined,
+        ...(extractedPhone ? { phone: extractedPhone } : {}),
+        ...(extractedEmail ? { email: extractedEmail } : {}),
         hasAdminSeal: explicitAdminSeal,
         accessPin: extractedPin,
         preserveExplicitCapabilities: true,

@@ -10,7 +10,7 @@ import {
 export interface StudioTopToolbarProps {
   onBack: () => void;
   onSelectPreset: (
-    preset: 'quadro-designacoes' | 'fichas-4up' | 'territorios-multiciclo' | 'auto'
+    preset: 'quadro-designacoes' | 'fichas-4up' | 'territorios-multiciclo' | 'auto' | string
   ) => void;
   onPickPdf: (mode: 'overlay' | 'rebuild') => void;
   onWebFileSelected: (bytes: Uint8Array, fileName: string, mode: 'overlay' | 'rebuild') => void;
@@ -112,10 +112,45 @@ export function StudioTopToolbar({
             actions={[
               {
                 id: 'preset-quadro',
-                label: 'Quadro de Designações (1 Folha A4)',
+                label: 'Quadro Editorial Executivo (A4)',
                 icon: 'calendar',
-                section: 'Modelos Nativos',
-                onPress: () => onSelectPreset('quadro-designacoes'),
+                section: 'Quadros de Anúncios (Folha Única)',
+                onPress: () => onSelectPreset('board:editorial_slate:a4'),
+              },
+              {
+                id: 'preset-swiss-a3',
+                label: 'Quadro Suíço Internacional (A3 Mural)',
+                icon: 'calendar',
+                section: 'Quadros de Anúncios (Folha Única)',
+                onPress: () => onSelectPreset('board:swiss_grid:a3'),
+              },
+              {
+                id: 'preset-imperial-a4',
+                label: 'Quadro Cerimonial Marinho & Ouro (A4)',
+                icon: 'calendar',
+                section: 'Quadros de Anúncios (Folha Única)',
+                onPress: () => onSelectPreset('board:imperial_gold:a4'),
+              },
+              {
+                id: 'preset-botanical-a4',
+                label: 'Quadro Botânico Sálvia & Linho (A4)',
+                icon: 'calendar',
+                section: 'Quadros de Anúncios (Folha Única)',
+                onPress: () => onSelectPreset('board:botanical_sage:a4'),
+              },
+              {
+                id: 'preset-blueprint-a3',
+                label: 'Quadro Blueprint Técnico CAD (A3)',
+                icon: 'calendar',
+                section: 'Quadros de Anúncios (Folha Única)',
+                onPress: () => onSelectPreset('board:blueprint_cad:a3'),
+              },
+              {
+                id: 'preset-mural-a5',
+                label: 'Quadro Alto Contraste (A5 Bolso / Mural)',
+                icon: 'calendar',
+                section: 'Quadros de Anúncios (Folha Única)',
+                onPress: () => onSelectPreset('board:high_contrast_mural:a5'),
               },
               {
                 id: 'preset-4up',

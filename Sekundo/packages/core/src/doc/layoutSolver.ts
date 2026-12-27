@@ -527,8 +527,12 @@ export function solveLayout(
           textVal = truncated;
         }
 
-        const fSize = field.size ?? 10;
+        let fSize = field.size ?? 10;
         const fWeight = field.weight ?? 'normal';
+        const minShrinkSize = Number(Math.max(4.8, fSize * 0.78).toFixed(1));
+        while (fSize > minShrinkSize && measureTextWidthMm(textVal, fSize, fWeight) > fw) {
+          fSize = Number(Math.max(minShrinkSize, fSize - 0.3).toFixed(1));
+        }
         const allLines = breakTextIntoLines(textVal, fw, fSize, fWeight);
         const lines = allLines.slice(0, 1);
         if (allLines.length > 1) {
@@ -550,7 +554,7 @@ export function solveLayout(
           lineHeightMm: Number(((fSize * 1.2) / PT_PER_MM).toFixed(3)),
           weight: fWeight,
           align: field.align ?? 'left',
-          color: '#0F172A',
+          color: field.color || '#0F172A',
         });
       }
     }

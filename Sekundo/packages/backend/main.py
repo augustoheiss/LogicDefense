@@ -24,7 +24,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from routers import signaling_router, health_router
+from routers import signaling_router, health_router, board_pdf_router
 
 MAX_HTTP_BODY_BYTES = 384 * 1024  # 384 KB hard ceiling to block multi-MB OOM payloads before Pydantic parsing
 
@@ -91,6 +91,7 @@ async def security_and_size_guard_middleware(request: Request, call_next):
 
 app.include_router(health_router.router, tags=["Health"])
 app.include_router(signaling_router.router, prefix="/signal", tags=["WebRTC Signaling"])
+app.include_router(board_pdf_router.router)
 
 
 # ---------------------------------------------------------------------------

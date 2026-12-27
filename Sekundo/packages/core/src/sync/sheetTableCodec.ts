@@ -14,7 +14,10 @@
  */
 
 import type { FlatSkeletonEntry } from '../skeleton/types';
-import type { ParticipantProfile } from '../roster/participantDirectory';
+import {
+  normalizeWhatsAppPhone,
+  type ParticipantProfile,
+} from '../roster/participantDirectory';
 import {
   ALL_CAPABILITY_KEYS,
   ensureParticipantPrivilegeMatrix,
@@ -268,12 +271,13 @@ export function encodeWorkspaceSpaceToSheets(
   // 4. Privilege Matrix tab (`Matriz_Privilegios` — ONLY allowed in `admin_governance`)
   if (modules.includes('privilege_matrix')) {
     const capKeys = [...ALL_CAPABILITY_KEYS];
-    const headerRow = ['ID', 'Nome', 'Grupo', 'Perfil', 'Escalao', 'Ativo', ...capKeys];
+    const headerRow = ['ID', 'Nome', 'Grupo', 'Perfil', 'Escalao', 'Ativo', 'WhatsApp', ...capKeys];
     const rows: string[][] = [headerRow];
     for (const rawP of input.participants || []) {
       const p = ensureParticipantPrivilegeMatrix(rawP, undefined, {
         preserveExplicitCapabilities: true,
       });
+      const cleanPhone = normalizeWhatsAppPhone(p.phone) || strCell(p.phone);
       rows.push([
         strCell(p.id),
         strCell(p.name),
@@ -281,6 +285,7 @@ export function encodeWorkspaceSpaceToSheets(
         strCell(p.profileCategory || 'perfil_a'),
         strCell(p.roleTier || 'operador_base'),
         p.active === false ? '0' : '1',
+        cleanPhone,
         ...capKeys.map((k) => (p.capabilities?.[k] ? '1' : '0')),
       ]);
     }
@@ -511,6 +516,8 @@ export function decodeSheetsToWorkspaceState(
       const roleTier = (cellByAliases(row, hMap, ['escalao', 'roletier']) || 'operador_base') as any;
       const activeCell = cellByAliases(row, hMap, ['ativo', 'active']);
       const active = activeCell === '' ? true : parseBoolCell(activeCell);
+      const rawPhone = cellByAliases(row, hMap, ['whatsapp', 'telefone', 'celular', 'phone', 'contato']);
+      const normalizedPhone = normalizeWhatsAppPhone(rawPhone) || rawPhone || undefined;
 
       const capabilities: Record<string, boolean> = {};
       for (const c of capColEntries) {
@@ -522,6 +529,7 @@ export function decodeSheetsToWorkspaceState(
             id,
             name,
             groupTag,
+            ...(normalizedPhone ? { phone: normalizedPhone } : {}),
             capabilityTags: [],
             profileCategory,
             roleTier,

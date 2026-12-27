@@ -19,8 +19,8 @@ async function run() {
 
   // 2. Tools, Resources, Prompts inventory
   const tools = await handleJsonRpcRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-  assert.equal(tools.result.tools.length, 23);
-  assert.equal(MCP_TOOLS.length, 23);
+  assert.equal(tools.result.tools.length, 25);
+  assert.equal(MCP_TOOLS.length, 25);
 
   const resources = await handleJsonRpcRequest({ jsonrpc: '2.0', id: 3, method: 'resources/list' });
   assert.equal(resources.result.resources.length, 5);
@@ -417,13 +417,124 @@ async function run() {
       },
     });
     assert.ok(badPathResp.error?.message?.includes('Path Guard'));
+
+    // 9. MCP v3.3 — 6 Notice Board Templates, A3/A5 Smart PDF Direct Inspect/Patch & Sherlock WhatsApp Dispatch
+    const listTplResp = await handleJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 24,
+      method: 'tools/call',
+      params: { name: 'sekundo_board_list_templates', arguments: {} },
+    });
+    const listTpl = JSON.parse(listTplResp.result.content[0].text);
+    assert.equal(listTpl.ok, true);
+    assert.equal(listTpl.templates.length, 6);
+    assert.equal(listTpl.pageFormats.length, 7);
+
+    // Render A3 Imperial Gold Smart PDF, then inspect & patch the PDF DIRECTLY without touching YAML!
+    const a3RenderResp = await handleJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 25,
+      method: 'tools/call',
+      params: {
+        name: 'sekundo_board_render_pdf',
+        arguments: {
+          title: 'MURAL IMPERIAL A3',
+          template: 'imperial_gold',
+          pageFormat: 'a3',
+          orientation: 'portrait',
+          editable: false,
+          embedSource: true,
+          outputPath: 'mural_a3.pdf',
+          assignments: [
+            { partTitle: '1. Abertura', assignee: 'Participante 01', date: '09/10/2026', room: 'Auditório' },
+            { partTitle: '2. Simulação', assignee: 'Participante 02', assistant: 'Participante 03', date: '09/10/2026', room: 'Auditório' },
+          ],
+        },
+      },
+    });
+    const a3Rendered = JSON.parse(a3RenderResp.result.content[0].text);
+    assert.equal(a3Rendered.ok, true);
+    assert.equal(a3Rendered.template, 'imperial_gold');
+    assert.equal(a3Rendered.pageFormat, 'a3');
+    assert.equal(a3Rendered.smartEmbedded, true);
+
+    const inspectPdfResp = await handleJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 26,
+      method: 'tools/call',
+      params: { name: 'sekundo_board_inspect', arguments: { filePath: 'mural_a3.pdf' } },
+    });
+    const inspectedPdf = JSON.parse(inspectPdfResp.result.content[0].text);
+    assert.equal(inspectedPdf.ok, true);
+    assert.equal(inspectedPdf.sourceKind, 'smart_pdf_embedded');
+    assert.equal(inspectedPdf.template, 'imperial_gold');
+    assert.equal(inspectedPdf.pageFormat, 'a3');
+    assert.equal(inspectedPdf.assignments.length, 2);
+
+    const patchPdfResp = await handleJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 27,
+      method: 'tools/call',
+      params: {
+        name: 'sekundo_board_patch',
+        arguments: {
+          filePath: 'mural_a3.pdf',
+          template: 'blueprint_cad',
+          pageFormat: 'a5',
+          title: 'CARTAO A5 PATCHED DO PDF',
+          updates: [{ index: 1, assignee: 'Participante 09' }],
+          outputPdfPath: 'cartao_a5.pdf',
+        },
+      },
+    });
+    const patchedPdf = JSON.parse(patchPdfResp.result.content[0].text);
+    assert.equal(patchedPdf.ok, true);
+    assert.equal(patchedPdf.template, 'blueprint_cad');
+    assert.equal(patchedPdf.pageFormat, 'a5');
+    assert.equal(patchedPdf.state.assignments[0].assignee, 'Participante 09');
+    assert.ok(fs.existsSync(path.join(tmpDir, 'cartao_a5.pdf')));
+
+    // Tool #25: Sherlock WhatsApp Dispatch with WhatsApp numbers imported from CSV
+    const csvWithPhones = [
+      'Nome,Grupo,WhatsApp,Presidente,Leitura',
+      'Participante 01,Grupo 1,(41) 99111-2233,1,1',
+      'Participante 02,Grupo 1,41994445566,0,1',
+      'Participante 03,Grupo 2,,0,1',
+    ].join('\n');
+    fs.writeFileSync(path.join(tmpDir, 'priv_phones.csv'), csvWithPhones, 'utf8');
+
+    const dispatchResp = await handleJsonRpcRequest({
+      jsonrpc: '2.0',
+      id: 28,
+      method: 'tools/call',
+      params: {
+        name: 'sekundo_whatsapp_prepare_dispatch',
+        arguments: {
+          boardFilePath: 'mural_a3.pdf',
+          participantsPath: 'priv_phones.csv',
+          assistantName: 'Sherlock',
+          ownerName: 'Augusto',
+          outputJsonPath: 'sherlock_queue.json',
+        },
+      },
+    });
+    const dispatchData = JSON.parse(dispatchResp.result.content[0].text);
+    assert.equal(dispatchData.ok, true);
+    assert.equal(dispatchData.totalRecipients, 3);
+    assert.equal(dispatchData.readyWithPhoneCount, 2);
+    const p1 = dispatchData.dispatches.find((d) => d.recipient === 'Participante 01');
+    assert.equal(p1.phoneE164, '5541991112233');
+    assert.ok(p1.whatsappUrl.startsWith('https://wa.me/5541991112233?text='));
+    assert.ok(p1.message.includes('Sherlock'));
+    assert.ok(p1.message.includes('Augusto'));
+    assert.ok(fs.existsSync(path.join(tmpDir, 'sherlock_queue.json')));
   } finally {
     if (prevWorkdir === undefined) delete process.env.SEKUNDO_MCP_WORKDIR;
     else process.env.SEKUNDO_MCP_WORKDIR = prevWorkdir;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 
-  console.log('ALL @heisslab/sekundo-mcp TESTS PASSED (23 tools, 5 resources, 4 prompts + Board/Territory/Rotation Offline + Security Guards)');
+  console.log('ALL @heisslab/sekundo-mcp TESTS PASSED (25 tools, 5 resources, 4 prompts + Smart PDF A3/A5 + Sherlock WhatsApp + Security Guards)');
 }
 
 run().catch((err) => {

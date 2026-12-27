@@ -8,6 +8,7 @@ import {
   ScrollView,
   StyleSheet,
   Platform,
+  Linking,
 } from 'react-native';
 import {
   type ParticipantProfile,
@@ -23,6 +24,9 @@ import {
   filterParticipantsByMatrixCriteria,
   buildPresetCapabilities,
   getEffectiveCapabilityColumns,
+  normalizeWhatsAppPhone,
+  formatWhatsAppPhoneDisplay,
+  buildWhatsAppUrl,
 } from '@sekundo/core';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { useSekundoTheme } from '../theme/ThemeContext';
@@ -65,6 +69,7 @@ export function PrivilegeMatrixModal({
   const [showFilterBar, setShowFilterBar] = useState(false);
 
   const [newUserName, setNewUserName] = useState('');
+  const [newUserPhone, setNewUserPhone] = useState('');
   const [newUserGroup, setNewUserGroup] = useState('Grupo 1');
   const [newUserCategory, setNewUserCategory] = useState<ParticipantCategory>('perfil_a');
   const [newUserTier, setNewUserTier] = useState<ParticipantRoleTier>('operador_base');
@@ -80,6 +85,11 @@ export function PrivilegeMatrixModal({
 
   const adminSealCount = useMemo(
     () => normalizedParticipants.filter((p) => Boolean(p.hasAdminSeal)).length,
+    [normalizedParticipants]
+  );
+
+  const whatsappCount = useMemo(
+    () => normalizedParticipants.filter((p) => normalizeWhatsAppPhone(p.phone).length >= 10).length,
     [normalizedParticipants]
   );
 
@@ -187,6 +197,45 @@ export function PrivilegeMatrixModal({
     onChangeParticipants(updated);
   };
 
+  const handleChangePhone = (participantId: string, rawText: string) => {
+    if (readOnly) return;
+    const cleaned = rawText.replace(/[^0-9+\-() ]/g, '').slice(0, 22);
+    const updated = normalizedParticipants.map((p) => {
+      if (p.id !== participantId) return p;
+      return {
+        ...p,
+        phone: cleaned || undefined,
+        preserveExplicitCapabilities: true,
+      };
+    });
+    onChangeParticipants(updated);
+  };
+
+  const handleBlurNormalizePhone = (participantId: string) => {
+    if (readOnly) return;
+    const updated = normalizedParticipants.map((p) => {
+      if (p.id !== participantId) return p;
+      const norm = normalizeWhatsAppPhone(p.phone);
+      return {
+        ...p,
+        phone: norm || (p.phone?.trim() ? p.phone.trim() : undefined),
+        preserveExplicitCapabilities: true,
+      };
+    });
+    onChangeParticipants(updated);
+  };
+
+  const handleOpenQuickWhatsApp = (p: ParticipantProfile) => {
+    const e164 = normalizeWhatsAppPhone(p.phone);
+    if (!e164) return;
+    const url = buildWhatsAppUrl(`Olá, ${p.name}! 👋`, e164);
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } else {
+      Linking.openURL(url);
+    }
+  };
+
   const handleToggleRoleTier = (participantId: string) => {
     if (readOnly) return;
     const order: ParticipantRoleTier[] = [
@@ -228,10 +277,14 @@ export function PrivilegeMatrixModal({
     }
     const defaultPin =
       newUserPin.trim() || String(1001 + (normalizedParticipants.length % 8999));
+    const normalizedNewPhone = normalizeWhatsAppPhone(newUserPhone);
     const created: ParticipantProfile = {
       id: newId,
       name: cleanName,
       groupTag: newUserGroup,
+      ...(normalizedNewPhone || newUserPhone.trim()
+        ? { phone: normalizedNewPhone || newUserPhone.trim() }
+        : {}),
       profileCategory: newUserCategory,
       roleTier: newUserTier,
       statusFlags: ['integral_regular', 'recem_designado'],
@@ -246,6 +299,7 @@ export function PrivilegeMatrixModal({
     };
     onChangeParticipants([...normalizedParticipants, created]);
     setNewUserName('');
+    setNewUserPhone('');
     setNewUserPin('');
     setNewUserAdminSeal(false);
     setShowAddUserBar(false);
@@ -292,8 +346,8 @@ export function PrivilegeMatrixModal({
               <Text style={styles.modalTitle}>🛡️ PRIVILÉGIOS</Text>
               <View style={styles.countPill}>
                 <Text style={styles.countPillText}>
-                  {filteredParticipants.length}/{normalizedParticipants.length} 👤 • 👑{' '}
-                  {adminSealCount} Admin • {allEffectiveColumns.length} col
+                  {filteredParticipants.length}/{normalizedParticipants.length} 👤 • 📱{' '}
+                  {whatsappCount} WPP • 👑 {adminSealCount} Admin • {allEffectiveColumns.length} col
                 </Text>
               </View>
               {readOnly && (
@@ -419,6 +473,15 @@ export function PrivilegeMatrixModal({
                 placeholderTextColor="#64748B"
                 value={newUserName}
                 onChangeText={setNewUserName}
+              />
+              <TextInput
+                testID="priv-new-user-phone"
+                style={[styles.addUserInput, { minWidth: 145, maxWidth: 185 }]}
+                placeholder="📱 WhatsApp (ex: 41999998888)"
+                placeholderTextColor="#64748B"
+                value={newUserPhone}
+                onChangeText={setNewUserPhone}
+                keyboardType="phone-pad"
               />
               <TextInput
                 style={[styles.addUserInput, { minWidth: 80, maxWidth: 100 }]}
@@ -594,6 +657,11 @@ export function PrivilegeMatrixModal({
                 <View style={styles.participantNameCol}>
                   <Text style={styles.matrixHeaderCellText}>USUÁRIO / GRUPO</Text>
                 </View>
+                <View style={styles.whatsappCol}>
+                  <Text style={[styles.matrixHeaderCellText, { color: '#34D399' }]}>
+                    📱 WHATSAPP
+                  </Text>
+                </View>
                 <View style={styles.adminSealCol}>
                   <Text style={[styles.matrixHeaderCellText, { color: '#FDE68A' }]}>
                     👑 SELO ADMIN
@@ -637,6 +705,36 @@ export function PrivilegeMatrixModal({
                       <Text style={styles.participantMetaText}>
                         {p.groupTag} • {p.profileCategory === 'perfil_b' ? 'Grade B' : 'Grade A'}
                       </Text>
+                    </View>
+
+                    <View style={styles.whatsappCol}>
+                      {readOnly ? (
+                        <Text style={styles.whatsappReadText} numberOfLines={1}>
+                          {formatWhatsAppPhoneDisplay(p.phone) || '—'}
+                        </Text>
+                      ) : (
+                        <View style={styles.whatsappInputRow}>
+                          <TextInput
+                            testID={`priv-phone-${p.id}`}
+                            style={styles.whatsappInput}
+                            value={p.phone || ''}
+                            onChangeText={(txt) => handleChangePhone(p.id, txt)}
+                            onBlur={() => handleBlurNormalizePhone(p.id)}
+                            placeholder="55 41 99999-8888"
+                            placeholderTextColor="#475569"
+                            keyboardType="phone-pad"
+                          />
+                          {normalizeWhatsAppPhone(p.phone).length >= 10 && (
+                            <Pressable
+                              accessibilityLabel={`Abrir WhatsApp de ${p.name}`}
+                              onPress={() => handleOpenQuickWhatsApp(p)}
+                              style={styles.whatsappPingBtn}
+                            >
+                              <Text style={{ fontSize: 11 }}>📲</Text>
+                            </Pressable>
+                          )}
+                        </View>
+                      )}
                     </View>
 
                     <Pressable
@@ -949,6 +1047,44 @@ const rawStyles = StyleSheet.create({
     paddingVertical: 6,
     borderRightWidth: 1,
     borderRightColor: '#1E293B',
+  },
+  whatsappCol: {
+    width: 158,
+    paddingHorizontal: 5,
+    paddingVertical: 4,
+    justifyContent: 'center',
+    borderRightWidth: 1,
+    borderRightColor: '#1E293B',
+  },
+  whatsappInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  whatsappInput: {
+    flex: 1,
+    backgroundColor: '#0B1120',
+    borderWidth: 1,
+    borderColor: '#1E3A2F',
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    color: '#6EE7B7',
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  whatsappPingBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 5,
+    backgroundColor: '#065F46',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  whatsappReadText: {
+    color: '#6EE7B7',
+    fontSize: 10,
+    fontWeight: '700',
   },
   adminSealCol: {
     width: 102,

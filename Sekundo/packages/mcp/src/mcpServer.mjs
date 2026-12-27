@@ -23,14 +23,18 @@ import readline from 'node:readline';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  BOARD_TEMPLATES,
+  BOARD_PAGE_FORMATS,
   buildBoardSdocYaml,
   inspectBoardSdocYaml,
+  extractBoardFromPdfBuffer,
   patchBoardState,
   renderBoardToPdfBuffer,
 } from './boardPdfEngine.mjs';
 import {
   importPrivilegeMatrixCsv,
   autoAssignScheduleOffline,
+  prepareWhatsAppDispatchOffline,
 } from './privilegeRotationMcp.mjs';
 import {
   importTerritoriesOffline,
@@ -40,7 +44,7 @@ import {
 
 export const SERVER_INFO = {
   name: '@heisslab/sekundo-mcp',
-  version: '3.2.0',
+  version: '3.3.0',
 };
 
 export const PROTOCOL_VERSION = '2024-11-05';
@@ -225,7 +229,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'sekundo_board_create',
-    description: 'Creates a single-sheet A4 Notice Board ("Quadro de Designações") `.sdoc.yaml` containing ALL assignments on 1 page, fully editable via App or MCP (100% offline, 0 tokens).',
+    description: 'Creates a single-sheet Notice Board ("Quadro de Anúncios / Designações") `.sdoc.yaml` across 6 editorial templates and any sheet size (A3, A4, A5, Letter, Legal, Tabloid, Custom), 100% offline, 0 tokens.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -233,11 +237,27 @@ export const MCP_TOOLS = [
         subtitle: { type: 'string', description: 'Unit or subtitle line' },
         periodLabel: { type: 'string', description: 'Period or date range badge' },
         footerNote: { type: 'string', description: 'Footer notice line' },
+        template: {
+          type: 'string',
+          enum: ['editorial_slate', 'swiss_grid', 'imperial_gold', 'botanical_sage', 'blueprint_cad', 'high_contrast_mural'],
+          default: 'editorial_slate',
+          description: 'Visual editorial template for the Notice Board',
+        },
+        pageFormat: {
+          type: 'string',
+          enum: ['a4', 'a3', 'a5', 'letter', 'legal', 'tabloid', 'executive', 'custom'],
+          default: 'a4',
+          description: 'Physical paper sheet size (A3 mural, A4 standard, A5 pocket, Letter, Legal, Tabloid, Custom)',
+        },
+        widthMm: { type: 'number', description: 'Custom width in mm (when pageFormat="custom")' },
+        heightMm: { type: 'number', description: 'Custom height in mm (when pageFormat="custom")' },
         orientation: { type: 'string', enum: ['portrait', 'landscape'], default: 'portrait' },
-        columns: { description: 'Column layout: "auto", 1, or 2', default: 'auto' },
+        columns: { description: 'Column layout: "auto", 1, 2, or 3 (3 supported on A3/Tabloid)', default: 'auto' },
+        accentColor: { type: 'string', description: 'Optional #RRGGBB accent color override' },
+        fontScale: { type: 'number', description: 'Optional typography scale multiplier (0.75..1.35)' },
         assignments: {
           type: 'array',
-          description: 'List of assignments to lay out on the single A4 sheet',
+          description: 'List of assignments to lay out on the single sheet',
           items: {
             type: 'object',
             properties: {
@@ -258,30 +278,40 @@ export const MCP_TOOLS = [
   },
   {
     name: 'sekundo_board_inspect',
-    description: 'Reads a single-sheet Notice Board `.sdoc.yaml` (inline or from safe workspace file) and lists all editable header fields and assignment slots.',
+    description: 'Reads a Notice Board `.sdoc.yaml` OR a Smart Hybrid `.pdf` (via embedded lossless `/EmbeddedFiles` source!) and lists all editable headers, template, sheet format, and assignment slots without ever recreating from scratch.',
     inputSchema: {
       type: 'object',
       properties: {
         sdocYaml: { type: 'string', description: 'Inline `.sdoc.yaml` content' },
-        filePath: { type: 'string', description: 'Relative `.sdoc.yaml` path inside the safe MCP workdir' },
+        pdfBase64: { type: 'string', description: 'Base64-encoded Sekundo Smart PDF to inspect losslessly' },
+        filePath: { type: 'string', description: 'Relative `.sdoc.yaml` or `.pdf` path inside the safe MCP workdir' },
       },
     },
   },
   {
     name: 'sekundo_board_patch',
-    description: 'Deterministically edits an existing single-sheet Notice Board `.sdoc.yaml` (update headers, reassign/edit slots by 1-based index or ID, add or remove slots) while preserving 1-page A4 layout.',
+    description: 'Deterministically edits an existing Notice Board `.sdoc.yaml` OR Smart `.pdf` (switch template, change sheet size A4->A3/A5, update headers, reassign/edit/add/remove slots) while keeping 1-sheet layout.',
     inputSchema: {
       type: 'object',
       properties: {
         sdocYaml: { type: 'string', description: 'Inline `.sdoc.yaml` content' },
-        filePath: { type: 'string', description: 'Relative `.sdoc.yaml` path inside the safe MCP workdir' },
-        outputPath: { type: 'string', description: 'Optional output `.sdoc.yaml` path (defaults to overwriting filePath when provided)' },
+        pdfBase64: { type: 'string', description: 'Base64-encoded Sekundo Smart PDF to extract & patch directly' },
+        filePath: { type: 'string', description: 'Relative `.sdoc.yaml` or `.pdf` path inside the safe MCP workdir' },
+        outputPath: { type: 'string', description: 'Optional output `.sdoc.yaml` path' },
+        outputPdfPath: { type: 'string', description: 'Optional `.pdf` path to also re-render immediately after patching' },
+        editable: { type: 'boolean', default: true, description: 'When outputPdfPath is set, whether to include interactive AcroForm fields' },
         title: { type: 'string' },
         subtitle: { type: 'string' },
         periodLabel: { type: 'string' },
         footerNote: { type: 'string' },
+        template: { type: 'string', enum: ['editorial_slate', 'swiss_grid', 'imperial_gold', 'botanical_sage', 'blueprint_cad', 'high_contrast_mural'] },
+        pageFormat: { type: 'string', enum: ['a4', 'a3', 'a5', 'letter', 'legal', 'tabloid', 'executive', 'custom'] },
+        widthMm: { type: 'number' },
+        heightMm: { type: 'number' },
         orientation: { type: 'string', enum: ['portrait', 'landscape'] },
-        columns: { description: '"auto", 1, or 2' },
+        columns: { description: '"auto", 1, 2, or 3' },
+        accentColor: { type: 'string' },
+        fontScale: { type: 'number' },
         updates: { type: 'array', items: { type: 'object' }, description: 'Slot patches by `index` (1-based) or `id`' },
         add: { type: 'array', items: { type: 'object' }, description: 'New assignment rows to append' },
         removeIndices: { type: 'array', items: { type: 'number' }, description: '1-based indices to remove' },
@@ -291,20 +321,28 @@ export const MCP_TOOLS = [
   },
   {
     name: 'sekundo_board_render_pdf',
-    description: 'Compiles a single-sheet A4 Notice Board (`.sdoc.yaml` or assignments array) directly offline into a 1-page A4 PDF — either print-ready flattened (`editable: false`) or interactive AcroForm PDF (`editable: true`).',
+    description: 'Compiles a single-sheet Notice Board (`.sdoc.yaml`, existing Smart `.pdf`, or assignments array) directly offline into a 1-page Smart Hybrid PDF (A3/A4/A5/Letter/Legal/Tabloid/Custom, 6 editorial templates, embedded lossless YAML + optional interactive AcroForm).',
     inputSchema: {
       type: 'object',
       properties: {
         sdocYaml: { type: 'string', description: 'Inline `.sdoc.yaml` content' },
-        filePath: { type: 'string', description: 'Relative `.sdoc.yaml` path inside the safe MCP workdir' },
+        pdfBase64: { type: 'string', description: 'Base64-encoded Sekundo Smart PDF to re-render with updated template/sheet' },
+        filePath: { type: 'string', description: 'Relative `.sdoc.yaml` or `.pdf` path inside the safe MCP workdir' },
         title: { type: 'string' },
         subtitle: { type: 'string' },
         periodLabel: { type: 'string' },
         footerNote: { type: 'string' },
-        orientation: { type: 'string', enum: ['portrait', 'landscape'], default: 'portrait' },
-        columns: { description: '"auto", 1, or 2', default: 'auto' },
+        template: { type: 'string', enum: ['editorial_slate', 'swiss_grid', 'imperial_gold', 'botanical_sage', 'blueprint_cad', 'high_contrast_mural'] },
+        pageFormat: { type: 'string', enum: ['a4', 'a3', 'a5', 'letter', 'legal', 'tabloid', 'executive', 'custom'] },
+        widthMm: { type: 'number' },
+        heightMm: { type: 'number' },
+        orientation: { type: 'string', enum: ['portrait', 'landscape'] },
+        columns: { description: '"auto", 1, 2, or 3' },
+        accentColor: { type: 'string' },
+        fontScale: { type: 'number' },
         assignments: { type: 'array', items: { type: 'object' } },
         editable: { type: 'boolean', default: true, description: 'When true, emits native interactive AcroForm fields in the PDF' },
+        embedSource: { type: 'boolean', default: true, description: 'When true, embeds lossless sekundo-source.sdoc.yaml + sekundo-board.json in /EmbeddedFiles' },
         outputPath: { type: 'string', description: 'Optional relative `.pdf` path inside the safe MCP workdir to save the file' },
       },
     },
@@ -396,6 +434,41 @@ export const MCP_TOOLS = [
         subtitle: { type: 'string' },
         editable: { type: 'boolean', default: false },
         outputPath: { type: 'string', description: 'Optional workspace-relative `.pdf` path to save the rendered PDF' },
+      },
+    },
+  },
+  // -------------------------------------------------------------------------
+  // MCP v3.3 — Notice Board Templates Catalog & Sherlock WhatsApp Dispatch (#24..#25)
+  // -------------------------------------------------------------------------
+  {
+    name: 'sekundo_board_list_templates',
+    description:
+      'Lists all 6 editorial Notice Board templates (editorial_slate, swiss_grid, imperial_gold, botanical_sage, blueprint_cad, high_contrast_mural) and all supported physical paper formats (A3, A4, A5, Letter, Legal, Tabloid, Executive, Custom).',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+    },
+  },
+  {
+    name: 'sekundo_whatsapp_prepare_dispatch',
+    description:
+      'Matches weekly schedule assignments against saved participant WhatsApp numbers (from CSV/JSON or inline) and generates consolidated Sherlock-persona WhatsApp messages + direct `wa.me/55...` URLs ready for automated dispatch (100% offline, 0 tokens).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        assignments: { type: 'array', items: { type: 'object' }, description: 'Assignments array (or load from boardFilePath / sdocYaml)' },
+        boardFilePath: { type: 'string', description: 'Optional workspace-relative `.sdoc.yaml` or Smart `.pdf` to extract assignments from' },
+        sdocYaml: { type: 'string', description: 'Optional inline `.sdoc.yaml` to extract assignments from' },
+        participants: { type: 'array', items: { type: 'object' }, description: 'Participants with `name` and `phone`' },
+        participantsPath: { type: 'string', description: 'Optional workspace-relative `.json` or `.csv` privilege matrix with WhatsApp numbers' },
+        assistantName: { type: 'string', default: 'Sherlock' },
+        ownerName: { type: 'string', default: 'Augusto' },
+        introTemplate: { type: 'string', description: 'Optional custom intro template using {{recipient}}, {{assistantName}}, {{ownerName}}, {{date}}' },
+        closingNote: { type: 'string' },
+        unitName: { type: 'string' },
+        sessionLabel: { type: 'string' },
+        defaultCountryCode: { type: 'string', default: '55' },
+        outputJsonPath: { type: 'string', description: 'Optional workspace-relative `.json` path to save the Sherlock dispatch batch' },
       },
     },
   },
@@ -655,7 +728,23 @@ async function fetchJsonSafe(url, options = {}) {
 
 function loadBoardSource(args) {
   if (args.sdocYaml && typeof args.sdocYaml === 'string') {
-    return { yamlText: args.sdocYaml, resolvedPath: null };
+    return { yamlText: args.sdocYaml, inspectedState: null, resolvedPath: null, isPdf: false };
+  }
+  if (args.pdfBase64 && typeof args.pdfBase64 === 'string') {
+    const pdfBuf = Buffer.from(args.pdfBase64, 'base64');
+    if (pdfBuf.length > MAX_RESPONSE_BYTES) {
+      throw new Error('Smart PDF payload exceeds 2 MB safety limit.');
+    }
+    const extracted = extractBoardFromPdfBuffer(pdfBuf);
+    if (!extracted) {
+      throw new Error('Could not find embedded Sekundo Smart PDF source in provided pdfBase64.');
+    }
+    return {
+      yamlText: extracted.sdocYaml || null,
+      inspectedState: extracted,
+      resolvedPath: null,
+      isPdf: true,
+    };
   }
   if (args.filePath && typeof args.filePath === 'string') {
     const safePath = resolveSafeWorkspacePath(args.filePath);
@@ -676,12 +765,25 @@ function loadBoardSource(args) {
       if (stat.size > MAX_RESPONSE_BYTES) {
         throw new Error('Board file exceeds 2 MB safety limit.');
       }
-      return { yamlText: fs.readFileSync(fd, 'utf8'), resolvedPath: safePath };
+      if (path.extname(safePath).toLowerCase() === '.pdf') {
+        const pdfBuf = fs.readFileSync(fd);
+        const extracted = extractBoardFromPdfBuffer(pdfBuf);
+        if (!extracted) {
+          throw new Error(`PDF "${args.filePath}" does not contain an embedded Sekundo Smart PDF source.`);
+        }
+        return {
+          yamlText: extracted.sdocYaml || null,
+          inspectedState: extracted,
+          resolvedPath: safePath,
+          isPdf: true,
+        };
+      }
+      return { yamlText: fs.readFileSync(fd, 'utf8'), inspectedState: null, resolvedPath: safePath, isPdf: false };
     } finally {
       fs.closeSync(fd);
     }
   }
-  return { yamlText: null, resolvedPath: null };
+  return { yamlText: null, inspectedState: null, resolvedPath: null, isPdf: false };
 }
 
 export async function executeTool(name, args = {}) {
@@ -861,8 +963,27 @@ export async function executeTool(name, args = {}) {
     }
 
     // -----------------------------------------------------------------------
-    // Single-Sheet A4 Editable Notice Board Tools (100% Offline, 0 Tokens)
+    // Single-Sheet Multi-Template Smart Notice Board Tools (100% Offline, 0 Tokens)
     // -----------------------------------------------------------------------
+    case 'sekundo_board_list_templates': {
+      return {
+        ok: true,
+        templates: Object.values(BOARD_TEMPLATES).map((t) => ({
+          id: t.id,
+          name: t.name,
+          tagline: t.tagline,
+          idealFormats: t.idealFormats,
+          accent: t.accent,
+          headerBg: t.headerBg,
+          pageBg: t.pageBg,
+        })),
+        pageFormats: Object.values(BOARD_PAGE_FORMATS),
+        supportsCustomDimensionsMm: true,
+        supportsSmartHybridPdf: true,
+        embeddedAttachments: ['sekundo-source.sdoc.yaml', 'sekundo-board.json'],
+      };
+    }
+
     case 'sekundo_board_create': {
       const { sdocYaml, state, geom } = buildBoardSdocYaml(args);
       let savedPath = null;
@@ -874,6 +995,10 @@ export async function executeTool(name, args = {}) {
       return {
         ok: true,
         pageCount: 1,
+        template: state.template,
+        pageFormat: geom.pageFormat,
+        pageWidthMm: geom.pageW,
+        pageHeightMm: geom.pageH,
         orientation: state.orientation,
         columnCount: geom.colCount,
         itemCount: state.assignments.length,
@@ -886,11 +1011,11 @@ export async function executeTool(name, args = {}) {
     }
 
     case 'sekundo_board_inspect': {
-      const { yamlText, resolvedPath } = loadBoardSource(args);
-      if (!yamlText) {
-        return { ok: false, error: 'Provide either sdocYaml or a safe workspace filePath.' };
+      const { yamlText, inspectedState, resolvedPath } = loadBoardSource(args);
+      if (!inspectedState && !yamlText) {
+        return { ok: false, error: 'Provide sdocYaml, pdfBase64, or a safe workspace filePath (.sdoc.yaml or .pdf).' };
       }
-      const inspected = inspectBoardSdocYaml(yamlText);
+      const inspected = inspectedState || inspectBoardSdocYaml(yamlText);
       return {
         ok: true,
         filePath: resolvedPath,
@@ -899,28 +1024,50 @@ export async function executeTool(name, args = {}) {
     }
 
     case 'sekundo_board_patch': {
-      const { yamlText, resolvedPath } = loadBoardSource(args);
-      if (!yamlText) {
-        return { ok: false, error: 'Provide either sdocYaml or a safe workspace filePath to patch.' };
+      const { yamlText, inspectedState, resolvedPath, isPdf } = loadBoardSource(args);
+      if (!inspectedState && !yamlText) {
+        return { ok: false, error: 'Provide sdocYaml, pdfBase64, or a safe workspace filePath (.sdoc.yaml or .pdf) to patch.' };
       }
-      const current = inspectBoardSdocYaml(yamlText);
+      const current = inspectedState || inspectBoardSdocYaml(yamlText);
       const { sdocYaml, state, geom } = patchBoardState(current, args);
       let savedPath = null;
-      const targetOut = args.outputPath || (resolvedPath ? args.filePath : null);
+      const targetOut = args.outputPath || (!isPdf && resolvedPath ? args.filePath : null);
       if (targetOut) {
         savedPath = resolveSafeWorkspacePath(targetOut);
         fs.mkdirSync(path.dirname(savedPath), { recursive: true });
         fs.writeFileSync(savedPath, sdocYaml, 'utf8');
       }
+      let savedPdfPath = null;
+      let pdfBase64 = undefined;
+      if (args.outputPdfPath || (isPdf && !args.outputPath && resolvedPath)) {
+        const pdfTarget = args.outputPdfPath || args.filePath;
+        savedPdfPath = resolveSafeWorkspacePath(pdfTarget);
+        if (path.extname(savedPdfPath).toLowerCase() !== '.pdf') {
+          throw new Error('Path Guard: outputPdfPath must end with .pdf.');
+        }
+        const rendered = renderBoardToPdfBuffer(state, {
+          editable: args.editable !== false,
+          embedSource: true,
+        });
+        fs.mkdirSync(path.dirname(savedPdfPath), { recursive: true });
+        fs.writeFileSync(savedPdfPath, rendered.pdfBuffer);
+        pdfBase64 = rendered.pdfBuffer.toString('base64');
+      }
       return {
         ok: true,
         pageCount: 1,
+        template: state.template,
+        pageFormat: geom.pageFormat,
+        pageWidthMm: geom.pageW,
+        pageHeightMm: geom.pageH,
         orientation: state.orientation,
         columnCount: geom.colCount,
         itemCount: state.assignments.length,
         renderedItems: geom.renderedItems,
         editableFieldCount: geom.fields.length,
         savedPath,
+        savedPdfPath,
+        ...(pdfBase64 ? { pdfBase64 } : {}),
         state,
         sdocYaml,
       };
@@ -928,14 +1075,16 @@ export async function executeTool(name, args = {}) {
 
     case 'sekundo_board_render_pdf': {
       let boardInput = args;
-      if (args.sdocYaml || args.filePath) {
-        const { yamlText } = loadBoardSource(args);
-        if (yamlText) {
-          boardInput = { ...inspectBoardSdocYaml(yamlText), ...args };
+      if (args.sdocYaml || args.filePath || args.pdfBase64) {
+        const { yamlText, inspectedState } = loadBoardSource(args);
+        const extracted = inspectedState || (yamlText ? inspectBoardSdocYaml(yamlText) : null);
+        if (extracted) {
+          boardInput = { ...extracted, ...args };
         }
       }
       const editable = args.editable !== false;
-      const rendered = renderBoardToPdfBuffer(boardInput, { editable });
+      const embedSource = args.embedSource !== false;
+      const rendered = renderBoardToPdfBuffer(boardInput, { editable, embedSource });
       let savedPath = null;
       if (args.outputPath) {
         savedPath = resolveSafeWorkspacePath(args.outputPath);
@@ -949,7 +1098,12 @@ export async function executeTool(name, args = {}) {
         ok: true,
         mimeType: 'application/pdf',
         pageCount: rendered.pageCount,
+        template: rendered.template,
+        pageFormat: rendered.pageFormat,
+        pageWidthMm: rendered.pageWidthMm,
+        pageHeightMm: rendered.pageHeightMm,
         editable: rendered.editable,
+        smartEmbedded: rendered.smartEmbedded,
         editableFieldCount: rendered.fieldCount,
         columnCount: rendered.columnCount,
         renderedItems: rendered.renderedItems,
@@ -957,6 +1111,59 @@ export async function executeTool(name, args = {}) {
         savedPath,
         pdfBase64: rendered.pdfBuffer.toString('base64'),
       };
+    }
+
+    case 'sekundo_whatsapp_prepare_dispatch': {
+      let assignments = Array.isArray(args.assignments) ? args.assignments : [];
+      let periodLabel = args.sessionLabel || '';
+      if (assignments.length === 0 && (args.boardFilePath || args.sdocYaml)) {
+        const { yamlText, inspectedState } = loadBoardSource({
+          filePath: args.boardFilePath,
+          sdocYaml: args.sdocYaml,
+        });
+        const extracted = inspectedState || (yamlText ? inspectBoardSdocYaml(yamlText) : null);
+        if (extracted) {
+          assignments = extracted.assignments || [];
+          if (!periodLabel && extracted.periodLabel) periodLabel = extracted.periodLabel;
+        }
+      }
+      let participants = Array.isArray(args.participants) ? args.participants : [];
+      if (participants.length === 0 && args.participantsPath) {
+        const pPath = resolveSafeWorkspacePath(args.participantsPath);
+        const ext = path.extname(pPath).toLowerCase();
+        const rawText = fs.readFileSync(pPath, 'utf8');
+        if (ext === '.csv') {
+          participants = importPrivilegeMatrixCsv(rawText).participants;
+        } else {
+          const parsed = JSON.parse(rawText);
+          participants = Array.isArray(parsed)
+            ? parsed
+            : Array.isArray(parsed?.participants)
+            ? parsed.participants
+            : [];
+        }
+      }
+      const dispatch = prepareWhatsAppDispatchOffline({
+        assignments,
+        participants,
+        assistantName: args.assistantName,
+        ownerName: args.ownerName,
+        introTemplate: args.introTemplate,
+        closingNote: args.closingNote,
+        unitName: args.unitName,
+        sessionLabel: periodLabel || undefined,
+        defaultCountryCode: args.defaultCountryCode,
+      });
+      let savedJsonPath = null;
+      if (args.outputJsonPath) {
+        savedJsonPath = resolveSafeWorkspacePath(args.outputJsonPath);
+        if (path.extname(savedJsonPath).toLowerCase() !== '.json') {
+          throw new Error('Path Guard: outputJsonPath must end with .json.');
+        }
+        fs.mkdirSync(path.dirname(savedJsonPath), { recursive: true });
+        fs.writeFileSync(savedJsonPath, JSON.stringify(dispatch, null, 2), 'utf8');
+      }
+      return { ok: true, savedJsonPath, ...dispatch };
     }
 
     // -----------------------------------------------------------------------
