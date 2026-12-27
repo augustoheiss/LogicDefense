@@ -16,6 +16,7 @@ import {
   assertFolderCompartmentShareAllowed,
   auditFolderPermissionsForInheritanceLeak,
   assertConfinedDriveQuery,
+  computeDriveHostDigest,
   resolveCompartmentIdFromFolderMeta,
   autoShiftSpreadsheetTabsHeaders,
   diagnoseDriveFolderFile,
@@ -871,6 +872,7 @@ export async function pullSpaceFromDrive(
     autoShiftHeaders?: boolean;
     compartmentId?: SekundoFolderCompartmentId | null;
     trustedHostEmails?: readonly string[];
+    trustedHostDigests?: readonly string[];
   }
 ): Promise<DrivePullResult> {
   const meta = await getDriveFileRemoteMeta(accessToken, fileId);
@@ -939,6 +941,7 @@ export async function pullSpaceFromDrive(
     sizeBytes: meta.sizeBytes,
     totalVisibleTabCount,
     trustedHostEmails: options?.trustedHostEmails,
+    trustedHostDigests: options?.trustedHostDigests,
     tabsByName,
     decoded,
     forcedEngineId: options?.forcedEngineId,
@@ -976,13 +979,22 @@ export async function discoverSekundoFolderSandbox(
   options: {
     pinnedRootFolderId?: string;
     trustedHostEmails?: readonly string[];
+    trustedHostDigests?: readonly string[];
     manualEngineOverrides?: Record<string, EngineId>;
     maxFilesPerCompartment?: number;
   } = {}
 ): Promise<DriveFolderSandboxDiscoveryResult> {
-  const trustedSet = new Set(
-    (options.trustedHostEmails || []).map((e) => String(e || '').trim().toLowerCase()).filter(Boolean)
+  const approvedDigestSet = new Set<string>(
+    (options.trustedHostDigests || []).map((d) => String(d || '').trim()).filter(Boolean)
   );
+  for (const e of options.trustedHostEmails || []) {
+    const d = computeDriveHostDigest(e);
+    if (d) approvedDigestSet.add(d);
+  }
+  const isOwnerApproved = (email?: string): boolean => {
+    const d = computeDriveHostDigest(email);
+    return Boolean(d && approvedDigestSet.has(d));
+  };
   const overrides = options.manualEngineOverrides || {};
   const maxFiles = Math.min(Math.max(1, options.maxFilesPerCompartment || 20), 40);
 
@@ -1078,7 +1090,7 @@ export async function discoverSekundoFolderSandbox(
       if (!mapped || mapped.compartmentId === 'root_private') continue;
       if (compartmentMap.has(mapped.folderId)) continue;
 
-      if (!mapped.ownedByMe && mapped.ownerEmail && !trustedSet.has(mapped.ownerEmail)) {
+      if (!mapped.ownedByMe && mapped.ownerEmail && !isOwnerApproved(mapped.ownerEmail)) {
         quarantinedCompartments.push(mapped);
       } else {
         compartmentMap.set(mapped.folderId, mapped);
@@ -1132,7 +1144,7 @@ export async function discoverSekundoFolderSandbox(
       const parsedSize = child.size !== undefined ? Number(child.size) : undefined;
 
       // Trust-On-First-Host quarantine check at file level too
-      if (!ownedByMe && ownerEmail && !trustedSet.has(ownerEmail)) {
+      if (!ownedByMe && ownerEmail && !isOwnerApproved(ownerEmail)) {
         const diag = diagnoseDriveFolderFile({
           fileId: fid,
           name,
@@ -1142,6 +1154,7 @@ export async function discoverSekundoFolderSandbox(
           ownedByMe: false,
           canEdit,
           trustedHostEmails: options.trustedHostEmails,
+          trustedHostDigests: options.trustedHostDigests,
         });
         files.push({
           fileId: fid,
@@ -1172,6 +1185,7 @@ export async function discoverSekundoFolderSandbox(
           canEdit,
           sizeBytes: Number.isFinite(parsedSize) ? parsedSize : undefined,
           trustedHostEmails: options.trustedHostEmails,
+          trustedHostDigests: options.trustedHostDigests,
         });
         files.push({
           fileId: fid,
@@ -1197,6 +1211,7 @@ export async function discoverSekundoFolderSandbox(
           forcedEngineId: overrides[fid],
           compartmentId: folder.compartmentId,
           trustedHostEmails: options.trustedHostEmails,
+          trustedHostDigests: options.trustedHostDigests,
         });
         files.push({
           fileId: fid,
@@ -1225,6 +1240,7 @@ export async function discoverSekundoFolderSandbox(
           ownedByMe,
           canEdit,
           trustedHostEmails: options.trustedHostEmails,
+          trustedHostDigests: options.trustedHostDigests,
           accessDeniedUnderDriveFileScope: status === 403 || status === 404,
         });
         files.push({

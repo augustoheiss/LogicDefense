@@ -90,6 +90,8 @@ export interface DiagnoseDriveFolderFileInput {
   totalVisibleTabCount?: number;
   /** Allowlist of owner emails already confirmed by the signed-in user (Trust-On-First-Host) */
   trustedHostEmails?: readonly string[];
+  /** Allowlist of anonymous one-way host digests (`computeDriveHostDigest`) — preferred zero-PII storage format */
+  trustedHostDigests?: readonly string[];
   /** Set when Google Drive API returned 404/403 under `drive.file` for a manually-created file */
   accessDeniedUnderDriveFileScope?: boolean;
   /** Raw spreadsheet tabs (`tabTitle -> string[][]`) when readable */
@@ -125,6 +127,25 @@ function normCell(val: unknown): string {
 
 function normalizeEmail(email?: string): string {
   return String(email || '').trim().toLowerCase();
+}
+
+/**
+ * Deterministic one-way 64-bit host digest (`hd_<16-hex>`) so the app can persist
+ * Trust-On-First-Host approvals without storing third-party emails in cleartext localStorage.
+ */
+export function computeDriveHostDigest(ownerEmail?: string): string {
+  const clean = normalizeEmail(ownerEmail);
+  if (!clean) return '';
+  let h1 = 0x811c9dc5;
+  let h2 = 0xcbf29ce4;
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch;
+    h2 = Math.imul(h2, 0x01000193 ^ 0x5bd1e995);
+  }
+  return `hd_${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
 function isRowNonEmpty(row: unknown): boolean {
@@ -355,10 +376,17 @@ export function diagnoseDriveFolderFile(
   const rawHeadersByTab: Record<string, string[]> = {};
   const shiftedHeaders: ShiftedHeaderDetection[] = [];
 
-  // 1. Trust-On-First-Host Gate (Anti-Drive-Phishing)
+  // 1. Trust-On-First-Host Gate (Anti-Drive-Phishing — supports both digests and emails)
   if (input.ownedByMe === false && ownerEmail) {
-    const trustedSet = new Set((input.trustedHostEmails || []).map(normalizeEmail).filter(Boolean));
-    if (!trustedSet.has(ownerEmail)) {
+    const ownerDigest = computeDriveHostDigest(ownerEmail);
+    const allowedDigests = new Set<string>(
+      (input.trustedHostDigests || []).map((d) => String(d || '').trim()).filter(Boolean)
+    );
+    for (const email of input.trustedHostEmails || []) {
+      const d = computeDriveHostDigest(email);
+      if (d) allowedDigests.add(d);
+    }
+    if (!allowedDigests.has(ownerDigest)) {
       issues.push({
         code: 'QUARANTINE_UNTRUSTED_HOST',
         severity: 'quarantined',

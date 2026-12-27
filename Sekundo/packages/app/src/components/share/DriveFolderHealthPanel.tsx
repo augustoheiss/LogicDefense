@@ -50,9 +50,9 @@ import {
   hashDriveAccountScope,
   loadPinnedSekundoRootFolder,
   savePinnedSekundoRootFolder,
-  loadTrustedDriveHosts,
-  trustDriveHostEmail,
-  revokeTrustedDriveHost,
+  loadApprovedHostDigests,
+  approveHostByEmail,
+  revokeApprovedHostDigest,
   loadManualEngineOverrides,
   saveManualEngineOverride,
   saveCachedFolderDiagnosticsSummary,
@@ -128,7 +128,7 @@ export function DriveFolderHealthPanel({
     getConfiguredDriveDiscoveryMode()
   );
   const [pinnedRoot, setPinnedRoot] = useState(() => loadPinnedSekundoRootFolder(session.email));
-  const [trustedHosts, setTrustedHosts] = useState(() => loadTrustedDriveHosts(session.email));
+  const [approvedHosts, setApprovedHosts] = useState(() => loadApprovedHostDigests(session.email));
   const [engineOverrides, setEngineOverrides] = useState(() =>
     loadManualEngineOverrides(session.email)
   );
@@ -175,18 +175,18 @@ export function DriveFolderHealthPanel({
   );
 
   const runSandboxScan = useCallback(
-    async (overridePinnedId?: string, overrideTrustedEmails?: string[], overrideEngines?: Record<string, EngineId>) => {
+    async (overridePinnedId?: string, overrideApprovedDigests?: string[], overrideEngines?: Record<string, EngineId>) => {
       try {
         setScanning(true);
         setPanelError(null);
         const currentPinned = overridePinnedId ?? loadPinnedSekundoRootFolder(session.email)?.folderId;
-        const currentTrusted =
-          overrideTrustedEmails ?? loadTrustedDriveHosts(session.email).map((h) => h.ownerEmail);
+        const currentDigests =
+          overrideApprovedDigests ?? loadApprovedHostDigests(session.email).map((h) => h.hostDigest);
         const currentEngines = overrideEngines ?? loadManualEngineOverrides(session.email);
 
         const res = await discoverSekundoFolderSandbox(session.accessToken, {
           pinnedRootFolderId: currentPinned,
-          trustedHostEmails: currentTrusted,
+          trustedHostDigests: currentDigests,
           manualEngineOverrides: currentEngines,
         });
         setSandbox(res);
@@ -293,18 +293,18 @@ export function DriveFolderHealthPanel({
     }
   };
 
-  const handleTrustHost = async (ownerEmail: string, folderId?: string) => {
-    const updated = trustDriveHostEmail(session.email, ownerEmail, folderId);
-    setTrustedHosts(updated);
+  const handleTrustHost = async (ownerEmail: string) => {
+    const updated = approveHostByEmail(session.email, ownerEmail);
+    setApprovedHosts(updated);
     onStatusMessage?.(`🛡️ Anfitrião "${ownerEmail}" aprovado. Carregando compartimentos autorizados...`);
-    await runSandboxScan(undefined, updated.map((h) => h.ownerEmail));
+    await runSandboxScan(undefined, updated.map((h) => h.hostDigest));
   };
 
-  const handleRevokeHost = async (ownerEmail: string) => {
-    const updated = revokeTrustedDriveHost(session.email, ownerEmail);
-    setTrustedHosts(updated);
-    onStatusMessage?.(`Anfitrião "${ownerEmail}" removido da lista confiável.`);
-    await runSandboxScan(undefined, updated.map((h) => h.ownerEmail));
+  const handleRevokeHost = async (hostDigest: string, shortTag: string) => {
+    const updated = revokeApprovedHostDigest(session.email, hostDigest);
+    setApprovedHosts(updated);
+    onStatusMessage?.(`${shortTag} removido da lista confiável.`);
+    await runSandboxScan(undefined, updated.map((h) => h.hostDigest));
   };
 
   const handleRevokeLeakPermissions = async (folderId: string, permissionIds: string[]) => {
@@ -366,7 +366,7 @@ export function DriveFolderHealthPanel({
               forcedEngineId: effectiveEngine,
               autoShiftHeaders: opts?.autoShiftHeaders,
               compartmentId: file.compartmentId,
-              trustedHostEmails: trustedHosts.map((h) => h.ownerEmail),
+              trustedHostDigests: approvedHosts.map((h) => h.hostDigest),
             });
 
       const compDef = SEKUNDO_FOLDER_COMPARTMENTS[file.compartmentId];
@@ -658,7 +658,7 @@ export function DriveFolderHealthPanel({
                     variant="primary"
                     icon="check"
                     label="Confiar neste Anfitrião"
-                    onPress={() => handleTrustHost(qComp.ownerEmail!, qComp.folderId)}
+                    onPress={() => handleTrustHost(qComp.ownerEmail!)}
                     disabled={scanning}
                   />
                 )}
@@ -876,7 +876,7 @@ export function DriveFolderHealthPanel({
                           variant="primary"
                           icon="check"
                           label="Confiar no Anfitrião"
-                          onPress={() => handleTrustHost(file.ownerEmail!, file.folderId)}
+                          onPress={() => handleTrustHost(file.ownerEmail!)}
                           disabled={scanning}
                         />
                       )}
@@ -956,21 +956,21 @@ export function DriveFolderHealthPanel({
           </View>
         )}
 
-        {/* Trusted Hosts Allowlist Footer */}
-        {trustedHosts.length > 0 && (
+        {/* Approved Hosts Allowlist Footer (Zero-PII digests) */}
+        {approvedHosts.length > 0 && (
           <View style={[styles.trustedFooter, { borderTopColor: c.border }]}>
             <Text style={[styles.rowSub, { color: c.inkSecondary, fontWeight: '700' }]}>
-              Anfitriões confiáveis desta conta:
+              Anfitriões confiáveis desta conta (digests anônimos):
             </Text>
             <View style={styles.rowWrap}>
-              {trustedHosts.map((host) => (
+              {approvedHosts.map((host) => (
                 <Pressable
-                  key={host.ownerEmail}
-                  onPress={() => handleRevokeHost(host.ownerEmail)}
+                  key={host.hostDigest}
+                  onPress={() => handleRevokeHost(host.hostDigest, host.shortTag)}
                   style={[styles.trustedPill, { backgroundColor: c.surfaceMuted, borderColor: c.border }]}
                 >
                   <Text style={{ fontSize: 11.5, color: c.inkPrimary }}>
-                    ✅ {host.ownerEmail} ✕
+                    ✅ {host.shortTag} ✕
                   </Text>
                 </Pressable>
               ))}

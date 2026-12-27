@@ -15,6 +15,7 @@ import {
   DEFAULT_PRIVILEGE_MATRIX_PARTICIPANTS,
   SEKUNDO_WORKSPACE_SPACES,
   assertSpaceShareAllowed,
+  computeDriveHostDigest,
   buildCombinedMultiEngineSkeleton,
   selectEnginePartitionNodes,
   ensureParticipantPrivilegeMatrix,
@@ -46,7 +47,7 @@ import {
 } from './googleDriveSheetsAdapter';
 
 const DRIVE_EVENT_PARTICIPANTS_PREFIX = 'sekundo:drive_event_participants_v1:';
-const TRUSTED_DRIVE_HOSTS_PREFIX = 'sekundo:trusted_drive_hosts_v1:';
+const APPROVED_HOST_DIGESTS_PREFIX = 'sekundo:drive_host_digests_v2:';
 const PINNED_ROOT_FOLDER_PREFIX = 'sekundo:drive_pinned_root_v1:';
 const MANUAL_ENGINE_OVERRIDES_PREFIX = 'sekundo:drive_manual_engines_v1:';
 const FOLDER_DIAGNOSTICS_SUMMARY_KEY = 'sekundo:drive_folder_diag_summary_v1';
@@ -65,10 +66,12 @@ export function hashDriveAccountScope(accountEmail?: string | null): string {
   return `acct_${(h >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-export interface TrustedDriveHostRecord {
-  ownerEmail: string;
-  trustedAtIso: string;
-  trustedFolderIds: string[];
+export interface ApprovedHostDigestRecord {
+  /** One-way anonymous 64-bit digest (`hd_<16-hex>`) — zero cleartext email stored in localStorage */
+  hostDigest: string;
+  /** Non-PII short tag derived strictly from the digest (e.g. "Anfitrião #a1b2c3d4") */
+  shortTag: string;
+  approvedAtIso: string;
 }
 
 export interface PinnedSekundoRootFolder {
@@ -92,60 +95,60 @@ export interface CachedFolderDiagnosticsSummary {
   scannedAtIso: string;
 }
 
-export function loadTrustedDriveHosts(accountEmail?: string | null): TrustedDriveHostRecord[] {
-  const raw = readWebLs(`${TRUSTED_DRIVE_HOSTS_PREFIX}${hashDriveAccountScope(accountEmail)}`);
+/**
+ * Loads approved host digests for the active Google account (strictly anonymous digests, zero cleartext PII).
+ */
+export function loadApprovedHostDigests(accountEmail?: string | null): ApprovedHostDigestRecord[] {
+  const raw = readWebLs(`${APPROVED_HOST_DIGESTS_PREFIX}${hashDriveAccountScope(accountEmail)}`);
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as TrustedDriveHostRecord[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is ApprovedHostDigestRecord =>
+        Boolean(item && typeof item.hostDigest === 'string' && item.hostDigest.startsWith('hd_'))
+    );
   } catch {
     return [];
   }
 }
 
-export function trustDriveHostEmail(
+export function approveHostByEmail(
   accountEmail: string | null | undefined,
-  ownerEmail: string,
-  folderId?: string
-): TrustedDriveHostRecord[] {
-  const cleanOwner = String(ownerEmail || '').trim().toLowerCase();
-  if (!cleanOwner) return loadTrustedDriveHosts(accountEmail);
-  const existing = loadTrustedDriveHosts(accountEmail);
-  const found = existing.find((r) => r.ownerEmail === cleanOwner);
-  let next: TrustedDriveHostRecord[];
-  if (found) {
-    const folderIds =
-      folderId && !found.trustedFolderIds.includes(folderId)
-        ? [...found.trustedFolderIds, folderId]
-        : found.trustedFolderIds;
-    next = existing.map((r) =>
-      r.ownerEmail === cleanOwner ? { ...r, trustedFolderIds: folderIds } : r
-    );
-  } else {
-    next = [
-      ...existing,
-      {
-        ownerEmail: cleanOwner,
-        trustedAtIso: new Date().toISOString(),
-        trustedFolderIds: folderId ? [folderId] : [],
-      },
-    ];
+  ownerEmail: string
+): ApprovedHostDigestRecord[] {
+  const digest = computeDriveHostDigest(ownerEmail);
+  if (!digest) return loadApprovedHostDigests(accountEmail);
+  const existing = loadApprovedHostDigests(accountEmail);
+  if (existing.some((r) => r.hostDigest === digest)) {
+    return existing;
   }
+  const shortTag = `Anfitrião #${digest.slice(3, 11)}`;
+  const next: ApprovedHostDigestRecord[] = [
+    ...existing,
+    {
+      hostDigest: digest,
+      shortTag,
+      approvedAtIso: new Date().toISOString(),
+    },
+  ];
   writeWebLs(
-    `${TRUSTED_DRIVE_HOSTS_PREFIX}${hashDriveAccountScope(accountEmail)}`,
+    `${APPROVED_HOST_DIGESTS_PREFIX}${hashDriveAccountScope(accountEmail)}`,
     JSON.stringify(next)
   );
   return next;
 }
 
-export function revokeTrustedDriveHost(
+export function revokeApprovedHostDigest(
   accountEmail: string | null | undefined,
-  ownerEmail: string
-): TrustedDriveHostRecord[] {
-  const cleanOwner = String(ownerEmail || '').trim().toLowerCase();
-  const next = loadTrustedDriveHosts(accountEmail).filter((r) => r.ownerEmail !== cleanOwner);
+  digestOrEmail: string
+): ApprovedHostDigestRecord[] {
+  const targetDigest = digestOrEmail.startsWith('hd_')
+    ? digestOrEmail
+    : computeDriveHostDigest(digestOrEmail);
+  const next = loadApprovedHostDigests(accountEmail).filter((r) => r.hostDigest !== targetDigest);
   writeWebLs(
-    `${TRUSTED_DRIVE_HOSTS_PREFIX}${hashDriveAccountScope(accountEmail)}`,
+    `${APPROVED_HOST_DIGESTS_PREFIX}${hashDriveAccountScope(accountEmail)}`,
     JSON.stringify(next)
   );
   return next;

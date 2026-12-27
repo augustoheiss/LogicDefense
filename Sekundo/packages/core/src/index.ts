@@ -1008,6 +1008,7 @@ export {
   DRIVE_DIAG_MAX_ROWS_PER_TAB,
   DRIVE_DIAG_MAX_ESTIMATED_BYTES,
   SUPPORTED_DRIVE_MIME_TYPES,
+  computeDriveHostDigest,
   detectShiftedHeaderRow,
   autoShiftSpreadsheetTabsHeaders,
   diagnoseDriveFolderFile,

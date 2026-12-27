@@ -396,13 +396,17 @@ def inspect_board_sdoc_yaml(sdoc_yaml: str) -> Dict[str, Any]:
     }
 
 
-class _NoAliasSafeLoader(yaml.SafeLoader):
-    """Hardened PyYAML SafeLoader blocking YAML anchor/alias bombs (Billion Laughs)."""
+_YAML_ANCHOR_RE = re.compile(r"(?:^|[\s,\[\{:])&[A-Za-z0-9_-]+", re.M)
+_YAML_ALIAS_RE = re.compile(r"(?:^|[\s,\[\{:])\*[A-Za-z0-9_-]+", re.M)
+_YAML_MERGE_ALIAS_RE = re.compile(r"<<\s*:\s*\*")
 
-    def compose_node(self, parent, index):
-        if self.check_event(yaml.AliasEvent):
-            raise ValueError("YAML aliases/anchors não são permitidos em especificações de quadro.")
-        return super().compose_node(parent, index)
+
+def _reject_yaml_alias_bombs(yaml_str: str) -> None:
+    """Block YAML anchor/alias bombs (Billion Laughs) prior to `yaml.safe_load`."""
+    if _YAML_MERGE_ALIAS_RE.search(yaml_str) or (
+        _YAML_ANCHOR_RE.search(yaml_str) and _YAML_ALIAS_RE.search(yaml_str)
+    ):
+        raise ValueError("YAML aliases/anchors não são permitidos em especificações de quadro.")
 
 
 def parse_board_yaml_input(yaml_str: str) -> Dict[str, Any]:
@@ -419,9 +423,10 @@ def parse_board_yaml_input(yaml_str: str) -> Dict[str, Any]:
         raise ValueError("Conteúdo YAML vazio ou inválido.")
     if len(yaml_str) > 256_000:
         raise ValueError("Conteúdo YAML excede o limite de 256 KB.")
+    _reject_yaml_alias_bombs(yaml_str)
     if re.search(r"^\s*sdoc:\s*1\b", yaml_str, re.M):
         return inspect_board_sdoc_yaml(yaml_str)
-    parsed = yaml.load(yaml_str, Loader=_NoAliasSafeLoader)
+    parsed = yaml.safe_load(yaml_str)
     if not isinstance(parsed, dict):
         raise ValueError("O YAML do quadro de anúncios deve ser um mapeamento chave-valor na raiz.")
     return parsed

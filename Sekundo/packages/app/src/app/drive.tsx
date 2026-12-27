@@ -37,7 +37,7 @@ import {
 } from '../sync/googleDriveSheetsAdapter';
 import {
   buildDriveEventId,
-  loadTrustedDriveHosts,
+  loadApprovedHostDigests,
   upsertDriveLinkedEventFromDecoded,
 } from '../sync/driveWorkspaceStore';
 import { DriveFolderHealthPanel } from '../components/share/DriveFolderHealthPanel';
@@ -78,10 +78,10 @@ export default function PrivateDriveViewerScreen() {
       try {
         setLoading(true);
         setErrorMsg(null);
-        const trusted = loadTrustedDriveHosts(session?.email).map((h) => h.ownerEmail);
+        const approvedDigests = loadApprovedHostDigests(session?.email).map((h) => h.hostDigest);
         const res = await pullSpaceFromDrive(tok, targetFileId, {
           autoShiftHeaders: opts?.autoShiftHeaders,
-          trustedHostEmails: trusted,
+          trustedHostDigests: approvedDigests,
         });
         setPullResult(res);
         if (res.decoded.scheduleRegistry.length > 0) {

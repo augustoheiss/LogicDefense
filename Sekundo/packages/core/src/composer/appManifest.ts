@@ -215,16 +215,26 @@ function cleanAssigneeAndAssistant(
   let assistant: string | undefined = metaAssistant || undefined;
 
   if (assistant && assignee) {
-    const escaped = assistant.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const stripped = assignee
-      .replace(new RegExp(`\\s*(?:/|\\+|\\||\\be\\b)\\s*${escaped}$`, 'i'), '')
-      .trim();
-    if (stripped) assignee = stripped;
-  } else if (!assistant && /\s+\/\s+/.test(assignee)) {
-    const parts = assignee.split(/\s+\/\s+/).map((p) => p.trim()).filter(Boolean);
-    if (parts.length >= 2) {
-      assignee = parts[0];
-      assistant = parts.slice(1).join(' / ');
+    // Linear O(n) suffix strip (zero ReDoS risk on arbitrary whitespace)
+    const lowerAssignee = assignee.toLowerCase();
+    const lowerAssistant = assistant.toLowerCase();
+    if (lowerAssignee.endsWith(lowerAssistant)) {
+      let head = assignee.slice(0, assignee.length - assistant.length).trimEnd();
+      const lastChar = head.slice(-1);
+      if (lastChar === '/' || lastChar === '+' || lastChar === '|') {
+        head = head.slice(0, -1).trim();
+      } else if (head.toLowerCase().endsWith(' e')) {
+        head = head.slice(0, -2).trim();
+      }
+      if (head) assignee = head;
+    }
+  } else if (!assistant && assignee.includes('/')) {
+    const slashIdx = assignee.indexOf('/');
+    const left = assignee.slice(0, slashIdx).trim();
+    const right = assignee.slice(slashIdx + 1).trim();
+    if (left && right) {
+      assignee = left;
+      assistant = right;
     }
   }
   return { assignee, assistant };
