@@ -153,3 +153,41 @@ def test_h03_xff_spoofing_cannot_bypass_rate_limit_and_m01_room_entropy():
         )
         statuses.append(r.status_code)
     assert 429 in statuses
+
+
+def test_med01_host_offer_ice_candidates_require_valid_host_token():
+    _reset_relay()
+    room_res = client.post("/signal/room")
+    assert room_res.status_code == 200
+    room_id = room_res.json()["room_id"]
+    host_token = room_res.json()["host_token"]
+
+    cand_payload = {
+        "candidate": "candidate:1 1 UDP 2122260223 192.0.2.1 50000 typ host",
+        "sdpMid": "0",
+        "sdpMLineIndex": 0,
+    }
+
+    # Missing or wrong host token -> 403
+    assert client.post(f"/signal/room/{room_id}/candidate/offer", json=cand_payload).status_code == 403
+    assert (
+        client.post(
+            f"/signal/room/{room_id}/candidates/offer",
+            headers={"X-Room-Host-Token": "wrong_host_token"},
+            json=cand_payload,
+        ).status_code
+        == 403
+    )
+
+    # Valid host token -> 200
+    assert (
+        client.post(
+            f"/signal/room/{room_id}/candidate/offer",
+            headers={"X-Room-Host-Token": host_token},
+            json=cand_payload,
+        ).status_code
+        == 200
+    )
+
+    # Guest answer candidate still works without host token -> 200
+    assert client.post(f"/signal/room/{room_id}/candidate/answer", json=cand_payload).status_code == 200

@@ -286,7 +286,13 @@ async def get_answer(room_id: str, request: Request):
 
 @router.post("/room/{room_id}/candidate/{role}")
 @router.post("/room/{room_id}/candidates/{role}")
-async def post_candidate(room_id: str, role: str, candidate: ICECandidate, request: Request):
+async def post_candidate(
+    room_id: str,
+    role: str,
+    candidate: ICECandidate,
+    request: Request,
+    x_room_host_token: Optional[str] = Header(None, alias="X-Room-Host-Token"),
+):
     _cleanup_expired()
     _check_write_rate_limit(request)
     clean_room_id = _validate_safe_id(room_id, "room_id")
@@ -297,12 +303,28 @@ async def post_candidate(room_id: str, role: str, candidate: ICECandidate, reque
     if len(candidate.candidate or "") > MAX_ICE_CANDIDATE_CHARS:
         raise HTTPException(status_code=413, detail="ICE candidate exceeds 1 KB limit.")
 
-    bucket = _rooms[clean_room_id][f"candidates_{role}"]
+    room = _rooms[clean_room_id]
+    # MED-01 Fix: Host ICE candidates (role='offer') require a valid X-Room-Host-Token
+    # to prevent unauthenticated ICE slot exhaustion (DoS) or candidate injection.
+    if role == "offer":
+        expected_hash = room.get("host_token_hash")
+        provided_hash = (
+            hashlib.sha256(x_room_host_token.strip().encode("utf-8")).hexdigest()
+            if x_room_host_token and x_room_host_token.strip()
+            else ""
+        )
+        if not expected_hash or not provided_hash or not hmac.compare_digest(provided_hash, expected_hash):
+            raise HTTPException(
+                status_code=403,
+                detail="Host token required to register offer ICE candidates.",
+            )
+
+    bucket = room[f"candidates_{role}"]
     if len(bucket) >= MAX_ICE_CANDIDATES_PER_ROLE:
         raise HTTPException(status_code=429, detail="Maximum ICE candidates reached for this room.")
 
     bucket.append(candidate.model_dump())
-    _rooms[clean_room_id]["last_active_at"] = time.time()
+    room["last_active_at"] = time.time()
     return {"status": "candidate_stored"}
 
 
