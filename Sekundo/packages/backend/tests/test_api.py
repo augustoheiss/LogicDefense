@@ -65,13 +65,19 @@ def test_signaling_room_lifecycle():
     assert response.status_code == 200
     assert response.json() == answer_payload
 
-    # 8. Post ICE Candidates
+    # 8. Post ICE Candidates (Host 'offer' candidates require X-Room-Host-Token -> 403 without token)
     cand_payload = {
         "candidate": "candidate:842163049 1 udp 16777215 127.0.0.1 58739 typ host",
         "sdpMLineIndex": 0,
         "sdpMid": "0"
     }
-    response = client.post(f"/signal/room/{room_id}/candidate/offer", json=cand_payload)
+    unauth_cand = client.post(f"/signal/room/{room_id}/candidate/offer", json=cand_payload)
+    assert unauth_cand.status_code == 403
+    response = client.post(
+        f"/signal/room/{room_id}/candidate/offer",
+        headers={"X-Room-Host-Token": room_data["host_token"]},
+        json=cand_payload,
+    )
     assert response.status_code == 200
     assert response.json()["status"] == "candidate_stored"
 

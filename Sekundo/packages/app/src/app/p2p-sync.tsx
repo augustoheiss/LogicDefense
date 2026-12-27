@@ -58,19 +58,46 @@ export default function P2PSyncPage() {
   };
 
   const handleHistorySync = async (historyData: any[]) => {
-    if (!event) return;
+    if (!event || !Array.isArray(historyData)) return;
 
-    // Auto-Merge incoming archive history
+    // MED-02 Fix: Validate incoming P2P archive shape and block prototype pollution keys
+    const forbiddenKeys = new Set(['__proto__', 'constructor', 'prototype']);
+    const sanitizeValues = (raw: unknown): Record<string, any> => {
+      const clean: Record<string, any> = {};
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return clean;
+      for (const [k, v] of Object.entries(raw as Record<string, any>)) {
+        if (forbiddenKeys.has(k)) continue;
+        clean[k] = v;
+      }
+      return clean;
+    };
+
+    // Auto-Merge incoming archive history (bounded to 500 snapshots)
     const mergedArchive = [...event.archive];
-    for (const incomingSnapshot of historyData) {
+    for (const incomingSnapshot of historyData.slice(0, 500)) {
+      if (
+        !incomingSnapshot ||
+        typeof incomingSnapshot !== 'object' ||
+        typeof incomingSnapshot.date !== 'string' ||
+        !incomingSnapshot.date.trim()
+      ) {
+        continue;
+      }
+      const safeValues = sanitizeValues(incomingSnapshot.values);
       const existingIdx = mergedArchive.findIndex((item) => item.date === incomingSnapshot.date);
       if (existingIdx !== -1) {
-        mergedArchive[existingIdx].values = {
-          ...mergedArchive[existingIdx].values,
-          ...incomingSnapshot.values,
+        mergedArchive[existingIdx] = {
+          ...mergedArchive[existingIdx],
+          values: {
+            ...sanitizeValues(mergedArchive[existingIdx].values),
+            ...safeValues,
+          },
         };
       } else {
-        mergedArchive.push(incomingSnapshot);
+        mergedArchive.push({
+          date: incomingSnapshot.date.slice(0, 32),
+          values: safeValues,
+        });
       }
     }
 

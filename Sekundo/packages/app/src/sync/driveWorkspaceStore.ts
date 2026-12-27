@@ -35,6 +35,8 @@ import {
 import {
   getConfiguredGoogleClientId,
   ensureFreshGoogleDriveSession,
+  registerGoogleDriveAccountResetListener,
+  clearAllDriveWebLocalCachesSync,
 } from './googleDriveAuth';
 import {
   loadAllDriveSpaceBindings,
@@ -212,15 +214,47 @@ export function saveManualEngineOverride(
   return current;
 }
 
-export function loadCachedFolderDiagnosticsSummary(): CachedFolderDiagnosticsSummary | null {
+export function loadCachedFolderDiagnosticsSummary(
+  accountEmail?: string | null
+): CachedFolderDiagnosticsSummary | null {
   const raw = readWebLs(FOLDER_DIAGNOSTICS_SUMMARY_KEY);
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as CachedFolderDiagnosticsSummary;
+    const parsed = JSON.parse(raw) as CachedFolderDiagnosticsSummary;
+    if (!parsed?.accountScope) return null;
+    // HIGH-01 Fix: Never show another Google account's diagnostics summary (or any summary when signed out)
+    if (accountEmail !== undefined) {
+      if (!accountEmail) return null;
+      if (parsed.accountScope !== hashDriveAccountScope(accountEmail)) return null;
+    }
+    return parsed;
   } catch {
     return null;
   }
 }
+
+/**
+ * Purges ALL cached Google Drive events, skeletons, bindings, snapshots, participants,
+ * and folder diagnostics from both localStorage and IndexedDB on sign-out or account switch (HIGH-01).
+ * Strictly preserves Local-Only PC bases (`!isDriveEventId(id)`).
+ */
+export async function purgeAllCachedDriveWorkspaces(): Promise<void> {
+  clearAllDriveWebLocalCachesSync();
+  try {
+    const allIds = await localStore.getEventIds();
+    const driveIds = allIds.filter((id) => isDriveEventId(id));
+    for (const id of driveIds) {
+      await localStore.deleteEvent(id).catch(() => undefined);
+      await localStore.storage
+        .removeItem(`${DRIVE_EVENT_PARTICIPANTS_PREFIX}${id}`)
+        .catch(() => undefined);
+    }
+  } catch {
+    // non-fatal during storage teardown
+  }
+}
+
+registerGoogleDriveAccountResetListener(() => purgeAllCachedDriveWorkspaces());
 
 export function saveCachedFolderDiagnosticsSummary(
   summary: CachedFolderDiagnosticsSummary | null
@@ -300,9 +334,15 @@ export async function saveEventScopedParticipants(
   participants: ParticipantProfile[]
 ): Promise<void> {
   if (!eventId) return;
-  const normalized = participants.map((p, idx) =>
-    ensureParticipantPrivilegeMatrix(p, idx, { preserveExplicitCapabilities: true })
-  );
+  // HIGH-01 Fix: Never store cleartext accessPin inside Drive-scoped participant caches
+  const normalized = participants.map((p, idx) => {
+    const ensured = ensureParticipantPrivilegeMatrix(p, idx, { preserveExplicitCapabilities: true });
+    if (isDriveEventId(eventId)) {
+      const { accessPin: _strippedPin, ...safeProfile } = ensured;
+      return safeProfile;
+    }
+    return ensured;
+  });
   const key = `${DRIVE_EVENT_PARTICIPANTS_PREFIX}${eventId}`;
   const serialized = JSON.stringify(normalized);
   writeWebLs(key, serialized);

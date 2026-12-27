@@ -168,7 +168,10 @@ export default function HojeCockpitScreen() {
   const [demoPreviewActive, setDemoPreviewActive] = useState<boolean>(false);
   const [isHydratingData, setIsHydratingData] = useState<boolean>(true);
   const [folderDiagSummary, setFolderDiagSummary] = useState<CachedFolderDiagnosticsSummary | null>(
-    () => loadCachedFolderDiagnosticsSummary()
+    () =>
+      loadCachedFolderDiagnosticsSummary(
+        getActiveGoogleDriveSession()?.email || getRememberedGoogleAccount()?.email || null
+      )
   );
   const [googleEmailBadge, setGoogleEmailBadge] = useState<string | null>(
     () => getActiveGoogleDriveSession()?.email || getRememberedGoogleAccount()?.email || null
@@ -271,7 +274,10 @@ export default function HojeCockpitScreen() {
       if (savedYaml && savedYaml.trim().length > 0) {
         setManifestYaml(savedYaml);
       }
-      setFolderDiagSummary(loadCachedFolderDiagnosticsSummary());
+      const currentEmail =
+        getActiveGoogleDriveSession()?.email || getRememberedGoogleAccount()?.email || null;
+      setGoogleEmailBadge(currentEmail);
+      setFolderDiagSummary(loadCachedFolderDiagnosticsSummary(currentEmail));
 
       // 1. Load participants strictly scoped to Drive vs Local
       const resolvedPrivs = await resolveParticipantsForEvent(
@@ -405,10 +411,12 @@ export default function HojeCockpitScreen() {
     window.addEventListener('focus', onExternalUpdate);
     window.addEventListener('storage', onExternalUpdate);
     window.addEventListener('coin_db_external_updated', onExternalUpdate);
+    window.addEventListener('sekundo:google_session_changed', onExternalUpdate);
     return () => {
       window.removeEventListener('focus', onExternalUpdate);
       window.removeEventListener('storage', onExternalUpdate);
       window.removeEventListener('coin_db_external_updated', onExternalUpdate);
+      window.removeEventListener('sekundo:google_session_changed', onExternalUpdate);
     };
   }, [reloadSkeleton, loadAllCrossTabData]);
 

@@ -235,6 +235,63 @@ let restoreVaultPromise: Promise<{
   remembered: RememberedGoogleAccount | null;
 }> | null = null;
 
+type DriveAccountResetListener = () => void | Promise<void>;
+const accountResetListeners = new Set<DriveAccountResetListener>();
+
+/**
+ * Registers an async cleanup callback invoked whenever the user signs out of Google Drive
+ * or switches to a different Google account (HIGH-01: prevents cross-account cache leakage).
+ */
+export function registerGoogleDriveAccountResetListener(
+  listener: DriveAccountResetListener
+): () => void {
+  accountResetListeners.add(listener);
+  return () => {
+    accountResetListeners.delete(listener);
+  };
+}
+
+/**
+ * Synchronously purges all unscoped Google Drive spreadsheet caches from Web localStorage
+ * without touching Local-Only PC bases (HIGH-01).
+ */
+export function clearAllDriveWebLocalCachesSync(): void {
+  if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (!k) continue;
+      if (
+        k === 'sekundo:drive_space_bindings_v1' ||
+        k === 'sekundo:drive_folder_diag_summary_v1' ||
+        k.startsWith('sekundo:drive_base_snapshot_v1:') ||
+        k.startsWith('sekundo:drive_event_participants_v1:') ||
+        k.startsWith('sekundo_event_drive_') ||
+        k.startsWith('sekundo_skeleton_drive_')
+      ) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      window.localStorage.removeItem(k);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function triggerDriveAccountResetCleanup(): void {
+  clearAllDriveWebLocalCachesSync();
+  for (const listener of accountResetListeners) {
+    try {
+      void listener();
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
+
 export function getRememberedGoogleAccount(): RememberedGoogleAccount | null {
   return rememberedAccount;
 }
@@ -336,6 +393,8 @@ export function signOutGoogleDriveSession(): void {
   rememberedAccount = null;
   restoreVaultPromise = null;
   void clearEncryptedGoogleSession();
+  // HIGH-01 Fix: Wipe all cached Drive bindings, snapshots, participants & drive_* events on logout
+  triggerDriveAccountResetCleanup();
   emitGoogleSessionChanged();
   if (Platform.OS === 'web' && typeof window !== 'undefined' && token) {
     const g = (window as any).google;
@@ -598,6 +657,7 @@ export async function signInWithGoogleDrive(options: {
     }
   );
 
+  const previousEmail = (activeRamSession?.email || rememberedAccount?.email || '').trim().toLowerCase();
   const profile = await fetchGoogleUserProfile(tokenResp.access_token);
   const session: GoogleDriveSession = {
     accessToken: tokenResp.access_token,
@@ -610,6 +670,10 @@ export async function signInWithGoogleDrive(options: {
       : 'folder_sandbox_casa_free',
     grantedReadonlyDiscovery: tokenResp.grantedReadonlyDiscovery,
   };
+  // HIGH-01 Fix: Switching Google accounts on a shared browser wipes previous account's Drive caches
+  if (previousEmail && session.email && previousEmail !== session.email) {
+    triggerDriveAccountResetCleanup();
+  }
   activeRamSession = session;
   rememberedAccount = {
     email: session.email,

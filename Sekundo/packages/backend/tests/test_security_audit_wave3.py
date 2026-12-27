@@ -125,3 +125,36 @@ def test_med08_patch_rejects_invalid_remove_indices_cleanly():
     )
     assert res.status_code == 422
     assert "removeIndices" in res.json()["detail"]
+
+
+def test_med01_host_ice_candidates_require_valid_host_token():
+    room_res = client.post("/signal/room")
+    assert room_res.status_code == 200
+    room_id = room_res.json()["room_id"]
+    host_token = room_res.json()["host_token"]
+
+    cand_body = {"candidate": "candidate:1 1 UDP 2122252543 192.0.2.1 54400 typ host", "sdpMid": "0", "sdpMLineIndex": 0}
+
+    # Missing X-Room-Host-Token -> 403
+    unauth = client.post(f"/signal/room/{room_id}/candidates/offer", json=cand_body)
+    assert unauth.status_code == 403
+
+    # Wrong X-Room-Host-Token -> 403
+    wrong = client.post(
+        f"/signal/room/{room_id}/candidates/offer",
+        headers={"X-Room-Host-Token": "forged_token_invalid"},
+        json=cand_body,
+    )
+    assert wrong.status_code == 403
+
+    # Valid X-Room-Host-Token -> 200
+    valid = client.post(
+        f"/signal/room/{room_id}/candidates/offer",
+        headers={"X-Room-Host-Token": host_token},
+        json=cand_body,
+    )
+    assert valid.status_code == 200
+
+    # Guest 'answer' candidate continues working without host token -> 200
+    guest = client.post(f"/signal/room/{room_id}/candidates/answer", json=cand_body)
+    assert guest.status_code == 200

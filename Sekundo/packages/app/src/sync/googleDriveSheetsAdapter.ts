@@ -15,6 +15,7 @@ import {
   assertPrivateDrivePermissionOnly,
   assertFolderCompartmentShareAllowed,
   auditFolderPermissionsForInheritanceLeak,
+  auditCompartmentFilePermissions,
   assertConfinedDriveQuery,
   computeDriveHostDigest,
   resolveCompartmentIdFromFolderMeta,
@@ -156,7 +157,15 @@ export interface StoredDriveBaseSnapshot {
 }
 
 function saveBaseSnapshot(fileId: string, snap: StoredDriveBaseSnapshot): void {
-  writeStorageJson(`${DRIVE_BASE_SNAPSHOT_PREFIX}${fileId}`, snap);
+  // HIGH-01 Fix: Never persist cleartext accessPin inside local Drive snapshots
+  const sanitizedParticipants = (snap.participants || []).map((p) => {
+    const { accessPin: _strippedPin, ...rest } = p;
+    return rest;
+  });
+  writeStorageJson(`${DRIVE_BASE_SNAPSHOT_PREFIX}${fileId}`, {
+    ...snap,
+    participants: sanitizedParticipants,
+  });
 }
 
 export function loadStoredDriveBaseSnapshot(fileId: string): StoredDriveBaseSnapshot | null {
@@ -873,9 +882,49 @@ export async function pullSpaceFromDrive(
     compartmentId?: SekundoFolderCompartmentId | null;
     trustedHostEmails?: readonly string[];
     trustedHostDigests?: readonly string[];
+    /** HIGH-02 Fix: When true, enforce Trust-On-First-Host quarantine BEFORE downloading spreadsheet cells */
+    enforceHostQuarantine?: boolean;
   }
 ): Promise<DrivePullResult> {
   const meta = await getDriveFileRemoteMeta(accessToken, fileId);
+  const resolvedCompartment =
+    options?.compartmentId ?? resolveCompartmentIdFromFolderMeta({ properties: meta.properties });
+
+  // HIGH-02 Fix: Fail-closed pre-fetch quarantine check for third-party shared files
+  if (options?.enforceHostQuarantine && !meta.ownedByMe) {
+    const preDiag = diagnoseDriveFolderFile({
+      fileId: meta.fileId,
+      name: meta.name,
+      mimeType: meta.mimeType,
+      compartmentId: resolvedCompartment,
+      ownerEmail: meta.ownerEmail,
+      ownedByMe: false,
+      canEdit: meta.canEdit,
+      sizeBytes: meta.sizeBytes,
+      trustedHostEmails: options?.trustedHostEmails,
+      trustedHostDigests: options?.trustedHostDigests,
+    });
+    if (preDiag.status === 'quarantined') {
+      return {
+        meta,
+        effectiveRole: 'reader',
+        decoded: {
+          schemaVersion: 'sekundo-sheets-v1',
+          spaceId: 'unit_operations',
+          modules: [],
+          contentHash: '',
+          scheduleRegistry: [],
+          territoryRegistry: [],
+          participants: [],
+          detectedEngines: [],
+        },
+        tabsByName: {},
+        totalVisibleTabCount: 0,
+        diagnosis: preDiag,
+      };
+    }
+  }
+
   const sheetInfo = await googleApiJson<{
     sheets?: Array<{ properties?: { title?: string; hidden?: boolean } }>;
   }>(
@@ -1030,7 +1079,8 @@ export async function discoverSekundoFolderSandbox(
         `mimeType='application/vnd.google-apps.folder' and trashed=false and properties has { key='sekundo_root' and value='true' }`,
         10
       );
-      const ownRoot = roots.find((r) => Boolean(r.ownedByMe)) || roots[0];
+      // HIGH-02 Fix: NEVER fall back to a third-party shared folder as the user's own root (blocks quarantine bypass)
+      const ownRoot = roots.find((r) => Boolean(r.ownedByMe));
       if (ownRoot) {
         rootFolder = mapRawDriveFolderInfo(ownRoot, 'root_private');
       }
@@ -1090,7 +1140,7 @@ export async function discoverSekundoFolderSandbox(
       if (!mapped || mapped.compartmentId === 'root_private') continue;
       if (compartmentMap.has(mapped.folderId)) continue;
 
-      if (!mapped.ownedByMe && mapped.ownerEmail && !isOwnerApproved(mapped.ownerEmail)) {
+      if (!mapped.ownedByMe && (!mapped.ownerEmail || !isOwnerApproved(mapped.ownerEmail))) {
         quarantinedCompartments.push(mapped);
       } else {
         compartmentMap.set(mapped.folderId, mapped);
@@ -1143,8 +1193,8 @@ export async function discoverSekundoFolderSandbox(
       );
       const parsedSize = child.size !== undefined ? Number(child.size) : undefined;
 
-      // Trust-On-First-Host quarantine check at file level too
-      if (!ownedByMe && ownerEmail && !isOwnerApproved(ownerEmail)) {
+      // Trust-On-First-Host quarantine check at file level too (HIGH-02: fail-closed when ownerEmail is missing)
+      if (!ownedByMe && (!ownerEmail || !isOwnerApproved(ownerEmail))) {
         const diag = diagnoseDriveFolderFile({
           fileId: fid,
           name,
@@ -1172,6 +1222,30 @@ export async function discoverSekundoFolderSandbox(
           diagnosis: diag,
         });
         continue;
+      }
+
+      // MED-03 Fix: Audit per-file permissions on spreadsheets inside restricted compartments
+      if (
+        canShare &&
+        (folder.compartmentId === 'private_host' ||
+          folder.compartmentId === 'admin_governance' ||
+          folder.compartmentId === 'unit_finance' ||
+          folder.compartmentId === 'public_readonly')
+      ) {
+        try {
+          const filePerms = await listPrivateDrivePermissions(accessToken, fid);
+          const fileAudit = auditCompartmentFilePermissions(
+            folder.compartmentId,
+            name,
+            fid,
+            filePerms.permissions
+          );
+          if (!fileAudit.safe) {
+            inheritanceAudits.push(fileAudit);
+          }
+        } catch {
+          // ignore if file permissions cannot be read
+        }
       }
 
       if (mimeType !== 'application/vnd.google-apps.spreadsheet') {

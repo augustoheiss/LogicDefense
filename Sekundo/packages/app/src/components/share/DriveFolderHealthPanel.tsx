@@ -589,15 +589,16 @@ export function DriveFolderHealthPanel({
         </SekundoCard>
       )}
 
-      {/* CRITICAL Inheritance Leak Alerts */}
-      {leakAlerts.map((audit) => {
+      {/* CRITICAL Inheritance & Per-File Leak Alerts */}
+      {leakAlerts.map((audit, idx) => {
         const targetFolder =
           audit.compartmentId === 'root_private'
             ? sandbox?.rootFolder
             : sandbox?.compartments.find((comp) => comp.compartmentId === audit.compartmentId);
+        const revokeTargetId = audit.targetResourceId || targetFolder?.folderId;
         return (
           <View
-            key={`leak-${audit.compartmentId}`}
+            key={`leak-${audit.compartmentId}-${audit.targetResourceId || idx}`}
             testID={`drive-inheritance-leak-${audit.compartmentId}`}
           >
             <SekundoCard
@@ -605,14 +606,22 @@ export function DriveFolderHealthPanel({
             >
               <View style={styles.rowBetween}>
                 <Text style={{ color: c.danger, fontSize: 14, fontWeight: '800', flex: 1 }}>
-                  🚨 ALERTA DE SEGURANÇA — {audit.folderName}/
+                  🚨 ALERTA DE SEGURANÇA — {audit.folderName}
+                  {audit.resourceKind === 'file' ? '' : '/'}
                 </Text>
-                <SekundoBadge label="Vazamento de Isolamento" tone="danger" />
+                <SekundoBadge
+                  label={
+                    audit.resourceKind === 'file'
+                      ? 'Vazamento em Planilha'
+                      : 'Vazamento de Isolamento'
+                  }
+                  tone="danger"
+                />
               </View>
               <Text style={{ color: c.inkPrimary, fontSize: 13, lineHeight: 19 }}>
                 {audit.messagePtBr}
               </Text>
-              {targetFolder && audit.offendingPermissionIds.length > 0 && (
+              {revokeTargetId && audit.offendingPermissionIds.length > 0 && (
                 <View style={styles.rowWrap}>
                   <SekundoButton
                     size="sm"
@@ -620,7 +629,7 @@ export function DriveFolderHealthPanel({
                     icon="shield"
                     label={`Revogar ${audit.offendingPermissionIds.length} Acesso(s) Inseguro(s)`}
                     onPress={() =>
-                      handleRevokeLeakPermissions(targetFolder.folderId, audit.offendingPermissionIds)
+                      handleRevokeLeakPermissions(revokeTargetId, audit.offendingPermissionIds)
                     }
                     disabled={scanning}
                   />

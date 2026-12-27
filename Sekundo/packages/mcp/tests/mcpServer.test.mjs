@@ -546,6 +546,66 @@ async function run() {
     const customData = JSON.parse(customResp.result.content[0].text);
     const p1Custom = customData.dispatches.find((d) => d.recipient === 'Participante 01');
     assert.ok(p1Custom.message.includes('Eu sou o *Sherlock*, assistente de IA de *Coordenação*'));
+
+    // HIGH-03 Regression: ALL write-capable MCP tools must enforce resolveSafeWritePath ({ forWrite: true })
+    const forbiddenWriteAttempts = [
+      {
+        id: 30,
+        name: 'sekundo_board_create',
+        arguments: { title: 'Evil', outputPath: '.github/workflows/pwn.yml' },
+      },
+      {
+        id: 31,
+        name: 'sekundo_board_create',
+        arguments: { title: 'Evil', outputPath: 'docker-compose.yml' },
+      },
+      {
+        id: 32,
+        name: 'sekundo_whatsapp_prepare_dispatch',
+        arguments: {
+          boardFilePath: 'mural_a3.pdf',
+          participantsPath: 'priv_phones.csv',
+          outputJsonPath: 'package.json',
+        },
+      },
+      {
+        id: 33,
+        name: 'sekundo_privilege_import_csv',
+        arguments: {
+          csvText: 'Nome,Grupo\nOp1,Grupo 1\n',
+          outputJsonPath: 'tsconfig.json',
+        },
+      },
+      {
+        id: 34,
+        name: 'sekundo_territory_import',
+        arguments: {
+          text: 'Territorio,Logradouro\n01,Rua Teste\n',
+          format: 'csv',
+          outputJsonPath: 'package-lock.json',
+        },
+      },
+      {
+        id: 35,
+        name: 'sekundo_board_patch',
+        arguments: {
+          filePath: 'mural_a3.pdf',
+          outputPath: '.github/workflows/patched.yaml',
+        },
+      },
+    ];
+    for (const attempt of forbiddenWriteAttempts) {
+      const resp = await handleJsonRpcRequest({
+        jsonrpc: '2.0',
+        id: attempt.id,
+        method: 'tools/call',
+        params: { name: attempt.name, arguments: attempt.arguments },
+      });
+      assert.ok(
+        resp.error && /Path Guard: (writing inside protected|overwriting protected)/i.test(resp.error.message),
+        `Expected Path Guard write protection on ${attempt.name} -> ${JSON.stringify(attempt.arguments)}, got: ${JSON.stringify(resp)}`
+      );
+    }
   } finally {
     if (prevWorkdir === undefined) delete process.env.SEKUNDO_MCP_WORKDIR;
     else process.env.SEKUNDO_MCP_WORKDIR = prevWorkdir;
