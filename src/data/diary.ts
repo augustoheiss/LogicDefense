@@ -91,7 +91,7 @@ Por isso, evoluímos o compartilhamento para a **Pasta Sandbox \`Sekundo/\` no G
 
 ![Fluxo de governança e segurança do Sekundo v3 — Compartimentos isolados, papéis definidos pelo Host, Merge 3-Vias e aprovação HITL](/images/sekundo-a2a/fluxo-drive-hitl-seguranca.png)
 
-Veja no vídeo atualizado abaixo o tutorial passo a passo completo da Pasta Sandbox \`Sekundo/\` (Google Cloud Dual-Mode, 5 compartimentos, anti-herança, quarentena anti-phishing e diagnóstico inteligente):
+Veja no vídeo atualizado abaixo o tutorial passo a passo da Pasta Sandbox \`Sekundo/\` (**novidade:** no site oficial \`sekundo.heisslab.com.br\`, o Login Google e o Google Picker já vêm prontos em produção — você não precisa configurar Google Cloud e pode pular direto para a criação dos 5 compartimentos):
 
 [Vídeo: Sekundo v3.3 — Pasta Sandbox no Google Drive: 5 Compartimentos Isolados, Zero-Link e Diagnóstico](https://youtu.be/67gnzpLOmzM)
 
