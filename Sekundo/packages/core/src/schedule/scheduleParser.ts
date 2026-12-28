@@ -106,21 +106,29 @@ export function parseProgramScheduleText(
   rawText: string,
   options: ScheduleParseOptions = {}
 ): FlatSkeletonEntry[] {
+  const normalizedLines = (rawText || '')
+    .split(/\r?\n/)
+    .map((l) => l.replace(/[\u00A0\t ]+/g, ' ').trim())
+    .filter((l) => l.length > 0);
+
   // Auto-detect Weekend (Plenary) schedule exports (e.g. "Reunião do fim de semana" / "Leitor de A Sentinela")
-  const hasTimedMidweekParts = /^\s*\d+\.\s+.+\(\d+\s*mins?\.?\)/im.test(rawText || '');
-  const hasWeekendMarkers =
-    /reuni[aã]o\s+do\s+fim\s+de\s+semana|reuni[oó]n\s+de\s+fin\s+de\s+semana|leitor\s+de\s+a\s+sentinela|lector\s+de\s+la\s+atalaya|weekend\s+meeting/i.test(
-      rawText || ''
-    );
+  const hasTimedMidweekParts = normalizedLines.some((line) => {
+    if (!/^\d+\. /.test(line)) return false;
+    const openIdx = line.indexOf('(');
+    if (openIdx < 0) return false;
+    return /^\(\d{1,3} ?mins?\.?\)/i.test(line.slice(openIdx));
+  });
+  const hasWeekendMarkers = normalizedLines.some((line) =>
+    /reuni[aã]o do fim de semana|reuni[oó]n de fin de semana|leitor de a sentinela|lector de la atalaya|weekend meeting/i.test(
+      line
+    )
+  );
   if (hasWeekendMarkers && !hasTimedMidweekParts) {
     return parseWeekendScheduleText(rawText, options);
   }
 
   const palette = options.sectionColorPalette || DEFAULT_SECTION_PALETTE;
-  const lines = (rawText || '')
-    .split(/\r?\n/)
-    .map((l) => l.replace(/\u00A0/g, ' ').trim())
-    .filter((l) => l.length > 0);
+  const lines = normalizedLines;
 
   const entries: FlatSkeletonEntry[] = [];
   let detectedUnitName = options.unitName || '';
@@ -365,7 +373,7 @@ export function parseWeekendScheduleText(
 ): FlatSkeletonEntry[] {
   const lines = (rawText || '')
     .split(/\r?\n/)
-    .map((l) => l.replace(/\u00A0/g, ' ').trim())
+    .map((l) => l.replace(/[\u00A0\t ]+/g, ' ').trim())
     .filter((l) => l.length > 0);
 
   const entries: FlatSkeletonEntry[] = [];
@@ -373,7 +381,16 @@ export function parseWeekendScheduleText(
   let sessionIndex = Math.max(0, (options.startIndex ?? 1) - 1);
   const pad2 = (n: number) => String(n).padStart(2, '0');
 
-  const dateLineRegex = /^(\d{1,2}\s+de\s+[a-zA-Zçãõáéíóú]+\s+de\s+\d{4})(?:\s*\|\s*(\d{1,2}:\d{2}))?(?:\s*\|\s*(.*))?$/i;
+  const datePartRegex = /^(\d{1,2} de [a-zA-Zçãõáéíóú]{3,15} de \d{4})$/i;
+  const weekendHeaderRegex =
+    /(?:reuni[aã]o do fim de semana|reuni[oó]n de fin de semana|weekend meeting)/i;
+  const stripRoleSeparator = (raw: string): string => {
+    let s = raw.trim();
+    while (s.length > 0 && (s[0] === ':' || s[0] === '|' || s[0] === '-' || s[0] === ' ')) {
+      s = s.slice(1);
+    }
+    return s.trim();
+  };
 
   interface WeekendDraft {
     rawDateLabel: string;
@@ -402,31 +419,35 @@ export function parseWeekendScheduleText(
     const line = lines[i];
 
     // Skip export timestamps like "26/12/2026, 14:16:23"
-    if (/^\d{2}\/\d{2}\/\d{4},\s*\d{2}:\d{2}/.test(line)) continue;
+    if (/^\d{2}\/\d{2}\/\d{4}, ?\d{2}:\d{2}/.test(line)) continue;
 
-    // Header line with unit name
-    if (/reuni[aã]o\s+do\s+fim\s+de\s+semana|reuni[oó]n\s+de\s+fin\s+de\s+semana|weekend\s+meeting/i.test(line)) {
+    // Header line with unit name (linear slice — avoids unanchored `.*$` backtracking)
+    const headerMatch = weekendHeaderRegex.exec(line);
+    if (headerMatch) {
       if (!detectedUnitName) {
-        const cleaned = line
-          .replace(/reuni[aã]o\s+do\s+fim\s+de\s+semana.*$/i, '')
-          .replace(/reuni[oó]n\s+de\s+fin\s+de\s+semana.*$/i, '')
-          .replace(/weekend\s+meeting.*$/i, '')
-          .trim();
+        const before = line.slice(0, headerMatch.index).trim();
+        const after = line.slice(headerMatch.index + headerMatch[0].length).trim();
+        const cleaned = stripRoleSeparator(after || before);
         if (cleaned) detectedUnitName = cleaned;
       }
       continue;
     }
 
-    const dm = line.match(dateLineRegex);
+    // Parse date header via pipe split (strictly O(N), zero backtracking)
+    const pipeParts = line.split('|').map((p) => p.trim());
+    const dm = datePartRegex.exec(pipeParts[0] || '');
     if (dm) {
       if (current && pendingTalkTitle) flushPendingTalk('');
-      const rawDateLabel = dm[1].trim();
+      const rawDateLabel = dm[1];
       const isoDate = parseLocalizedDateToISO(rawDateLabel) || rawDateLabel;
+      const hasTime = Boolean(pipeParts[1] && /^\d{1,2}:\d{2}$/.test(pipeParts[1]));
+      const timeLabel = hasTime ? pipeParts[1] : '';
+      const extraTitle = (hasTime ? pipeParts.slice(2) : pipeParts.slice(1)).join(' | ').trim();
       current = {
         rawDateLabel,
         isoDate,
-        timeLabel: (dm[2] || '').trim(),
-        extraTitle: (dm[3] || '').trim(),
+        timeLabel,
+        extraTitle,
         chairPerson: '',
         watchtowerReader: '',
         watchtowerConductor: '',
@@ -440,66 +461,61 @@ export function parseWeekendScheduleText(
 
     if (!current) continue;
 
-    // Quoted talk title followed inline by "Presidente <Name>"
-    const quoteAndPres = line.match(/^[""“](.+?)[""”]\s+Presidente\s*(.*)$/i);
+    // Quoted talk title followed inline by "Presidente <Name>" (negated class — strictly O(N))
+    const quoteAndPres = line.match(/^[""“]([^""“”]+)[""”] Presidente(?: (.*))?$/i);
     if (quoteAndPres) {
       if (pendingTalkTitle) flushPendingTalk('');
       pendingTalkTitle = quoteAndPres[1].trim();
-      const presName = quoteAndPres[2].trim();
+      const presName = stripRoleSeparator(quoteAndPres[2] || '');
       if (presName) current.chairPerson = presName;
       continue;
     }
 
     // Standalone "Presidente <Name>"
-    if (/^Presidente\b/i.test(line)) {
+    const presPrefix = /^Presidente(?: da Reuni[aã]o)?\b/i.exec(line);
+    if (presPrefix) {
       if (pendingTalkTitle) flushPendingTalk('');
-      const presName = line.replace(/^Presidente(?:\s+da\s+Reuni[aã]o)?\s*[:|-]?\s*/i, '').trim();
+      const presName = stripRoleSeparator(line.slice(presPrefix[0].length));
       if (presName) current.chairPerson = presName;
       continue;
     }
 
     // Watchtower Reader (`Leitor de A Sentinela` / `Lector de La Atalaya`)
-    if (/^(?:Leitor\s+de\s+A\s+Sentinela|Lector\s+de\s+La\s+Atalaya|Watchtower\s+Reader|Leitor\s+Plen[aá]ria)\b/i.test(line)) {
+    const readerPrefix =
+      /^(?:Leitor de A Sentinela|Lector de La Atalaya|Watchtower Reader|Leitor Plen[aá]ria)\b/i.exec(
+        line
+      );
+    if (readerPrefix) {
       if (pendingTalkTitle) flushPendingTalk('');
-      const reader = line
-        .replace(
-          /^(?:Leitor\s+de\s+A\s+Sentinela|Lector\s+de\s+La\s+Atalaya|Watchtower\s+Reader|Leitor\s+Plen[aá]ria)\s*[:|-]?\s*/i,
-          ''
-        )
-        .trim();
-      current.watchtowerReader = reader;
+      current.watchtowerReader = stripRoleSeparator(line.slice(readerPrefix[0].length));
       continue;
     }
 
     // Watchtower Conductor
-    if (/^(?:Condutor\s+de\s+A\s+Sentinela|Conductor\s+de\s+La\s+Atalaya|Estudo\s+de\s+A\s+Sentinela)\b/i.test(line)) {
+    const condPrefix =
+      /^(?:Condutor de A Sentinela|Conductor de La Atalaya|Estudo de A Sentinela)\b/i.exec(line);
+    if (condPrefix) {
       if (pendingTalkTitle) flushPendingTalk('');
-      const cond = line
-        .replace(
-          /^(?:Condutor\s+de\s+A\s+Sentinela|Conductor\s+de\s+La\s+Atalaya|Estudo\s+de\s+A\s+Sentinela)\s*[:|-]?\s*/i,
-          ''
-        )
-        .trim();
-      current.watchtowerConductor = cond;
+      current.watchtowerConductor = stripRoleSeparator(line.slice(condPrefix[0].length));
       continue;
     }
 
     // Song cue
-    if (/^(?:C[aâ]ntico|Canci[oó]n|Song|Vinheta)\s+\d+/i.test(line)) {
+    if (/^(?:C[aâ]ntico|Canci[oó]n|Song|Vinheta) \d+/i.test(line)) {
       if (pendingTalkTitle) flushPendingTalk('');
-      current.songCue = line.trim();
+      current.songCue = line;
       continue;
     }
 
     // Assembly / Convention special event
-    if (/^(?:Assembleia|Asamblea|Congresso|Congreso|Evento\s+Especial)/i.test(line)) {
+    if (/^(?:Assembleia|Asamblea|Congresso|Congreso|Evento Especial)/i.test(line)) {
       if (pendingTalkTitle) flushPendingTalk('');
-      current.specialEvent = line.trim();
+      current.specialEvent = line;
       continue;
     }
 
     // Quoted talk title on its own line
-    const quoteOnly = line.match(/^[""“](.+?)[""”]$/);
+    const quoteOnly = line.match(/^[""“]([^""“”]+)[""”]$/);
     if (quoteOnly) {
       if (pendingTalkTitle) flushPendingTalk('');
       pendingTalkTitle = quoteOnly[1].trim();
