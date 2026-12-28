@@ -474,11 +474,18 @@ export {
   parseLocalizedDateToISO,
   splitPairedAssignees,
   parseProgramScheduleText,
+  parseWeekendScheduleText,
+  generateWeeklySessionsTemplate,
 } from './schedule/scheduleParser';
-export type { ScheduleParseOptions } from './schedule/scheduleParser';
+export type {
+  ScheduleParseOptions,
+  GenerateWeeklySessionsOptions,
+} from './schedule/scheduleParser';
 
 export {
   DEFAULT_WHATSAPP_ASSISTANT_CONFIG,
+  inferSessionTrack,
+  filterScheduleRegistryByTrack,
   extractStructuredSessions,
   formatWeeklyScheduleWhatsApp,
   formatGroupFilterWhatsApp,
@@ -493,6 +500,7 @@ export {
   generateCommitmentICS,
 } from './schedule/whatsappFormatter';
 export type {
+  SessionTrack,
   WhatsAppExportMode,
   WhatsAppAssistantConfig,
   WeeklyDispatchAssignmentDetail,

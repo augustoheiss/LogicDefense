@@ -5,7 +5,7 @@
  * Provides controls for adding sibling/child nodes, editing values, and exporting to CSV.
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -21,7 +21,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSkeleton } from '../hooks/useSkeleton';
 import { useLocalEvent } from '../hooks/useLocalEvent';
-import { TreeView } from '../components/ui/TreeView';
+import { TreeView, type TreeExpandCommand } from '../components/ui/TreeView';
 import { GranularExportModal } from '../components/csv/GranularExportModal';
 import { TransformerStudioModal } from '../components/transformer/TransformerStudioModal';
 import { AddressEditModal } from '../components/territory/AddressEditModal';
@@ -33,7 +33,6 @@ import {
   engineRegistry,
   pathKey,
   skeletonTree,
-  buildProgramacaoReuniaoRegistry,
   buildCombinedMultiEngineSkeleton,
   selectEnginePartitionNodes,
 } from '@sekundo/core';
@@ -42,6 +41,8 @@ import { SekundoDriveTopBarActions } from '../components/share/SekundoDriveTopBa
 import {
   isDriveLinkedEvent,
   getSpaceBadgeLabel,
+  resolvePreferredWorkspaceEvent,
+  rememberLastActiveEventId,
 } from '../sync/driveWorkspaceStore';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import {
@@ -52,17 +53,72 @@ import {
   SekundoOverflowMenu,
 } from '../components/ui/kit';
 
+function filterSkeletonTreeRecursive(nodes: SkeletonNode[], query: string): SkeletonNode[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return nodes;
+  const out: SkeletonNode[] = [];
+  for (const node of nodes) {
+    const meta = (node.meta || {}) as Record<string, unknown>;
+    const haystack = [
+      node.key,
+      node.label,
+      node.value,
+      node.email,
+      node.type,
+      String(meta.date || ''),
+      String(meta.sessionTrack || ''),
+      String(meta.bairro || ''),
+      String(meta.logradouro || ''),
+      String(meta.address || ''),
+      String(meta.territory_number || ''),
+    ]
+      .join(' ')
+      .toLowerCase();
+    const selfMatch = haystack.includes(q);
+    const filteredChildren = filterSkeletonTreeRecursive(node.children || [], q);
+    if (selfMatch || filteredChildren.length > 0) {
+      out.push({
+        ...node,
+        children: selfMatch && filteredChildren.length === 0 ? node.children : filteredChildren,
+      });
+    }
+  }
+  return out;
+}
+
+function countTreeNodes(nodes: SkeletonNode[]): number {
+  let total = 0;
+  for (const n of nodes) {
+    total += 1 + countTreeNodes(n.children || []);
+  }
+  return total;
+}
+
 export default function SkeletonEditor() {
   const router = useRouter();
   const styles = useThemedStyles(rawStyles);
   const { id } = useLocalSearchParams();
   const rawEventId = typeof id === 'string' ? id : '';
 
-  const { events, updateEventState, refreshEvents } = useLocalEvent();
+  const { events, loading: eventsLoading, updateEventState, refreshEvents } = useLocalEvent();
+  const [selectedEventId, setSelectedEventId] = useState<string>('');
+  const [partitionFilter, setPartitionFilter] = useState<
+    'all' | 'roster_assignments' | 'territory_logistics'
+  >('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [expandCommand, setExpandCommand] = useState<TreeExpandCommand | null>(null);
+
+  const selectableEvents = useMemo(() => {
+    const ops = events.filter((e) => e.config.driveSync?.spaceId !== 'admin_governance');
+    return ops.length > 0 ? ops : events;
+  }, [events]);
+
   const fallbackEvent = useMemo<EventState>(() => {
-    const matched = rawEventId
-      ? events.find((e) => e.config.id === rawEventId) || events[0]
-      : events[0];
+    const matched = resolvePreferredWorkspaceEvent(
+      selectedEventId || rawEventId,
+      selectableEvents,
+      { excludeAdminGovernance: true }
+    );
     if (matched) return matched;
     return {
       config: {
@@ -80,16 +136,22 @@ export default function SkeletonEditor() {
       lifecycle: 'active',
       archive: [],
     };
-  }, [events, rawEventId]);
+  }, [selectableEvents, selectedEventId, rawEventId]);
 
   const event = fallbackEvent;
   const eventId = event.config.id;
+
+  useEffect(() => {
+    if (eventId && eventId !== 'seed-programacao-reuniao') {
+      rememberLastActiveEventId(eventId);
+    }
+  }, [eventId]);
+
   const isReadOnlyDriveBase =
     isDriveLinkedEvent(event) && event.config.driveSync?.role === 'reader';
 
   const {
     flatRegistry: rawFlatRegistry,
-    tree: rawTree,
     loading,
     addNode,
     updateNode,
@@ -97,19 +159,48 @@ export default function SkeletonEditor() {
     saveSkeleton,
   } = useSkeleton(eventId);
 
-  const flatRegistry = useMemo(() => {
-    if (rawFlatRegistry && rawFlatRegistry.length > 0) return rawFlatRegistry;
-    return buildProgramacaoReuniaoRegistry();
-  }, [rawFlatRegistry]);
+  const flatRegistry = useMemo(() => rawFlatRegistry || [], [rawFlatRegistry]);
 
-  const tree = useMemo(() => {
-    if (rawTree && rawTree.length > 0) return rawTree;
-    return skeletonTree.buildTree(flatRegistry);
-  }, [rawTree, flatRegistry]);
+  const rosterPartition = useMemo(
+    () => selectEnginePartitionNodes(flatRegistry, 'roster_assignments'),
+    [flatRegistry]
+  );
+  const territoryPartition = useMemo(
+    () => selectEnginePartitionNodes(flatRegistry, 'territory_logistics'),
+    [flatRegistry]
+  );
 
-  // Engine & Metrics
-  const engine = engineRegistry.get(event?.config?.engineId);
-  const metrics = engine.calculateMetrics(tree, event?.config);
+  const activePartitionEntries = useMemo(() => {
+    if (partitionFilter === 'roster_assignments') return rosterPartition;
+    if (partitionFilter === 'territory_logistics') return territoryPartition;
+    return flatRegistry;
+  }, [partitionFilter, rosterPartition, territoryPartition, flatRegistry]);
+
+  const fullTree = useMemo(
+    () => skeletonTree.buildTree(activePartitionEntries),
+    [activePartitionEntries]
+  );
+
+  const tree = useMemo(
+    () => filterSkeletonTreeRecursive(fullTree, searchQuery),
+    [fullTree, searchQuery]
+  );
+
+  const visibleNodeCount = useMemo(() => countTreeNodes(tree), [tree]);
+
+  // Engine & Metrics (calculated over the full active base tree)
+  const effectiveEngineId =
+    partitionFilter === 'territory_logistics'
+      ? 'territory_logistics'
+      : partitionFilter === 'roster_assignments'
+      ? 'roster_assignments'
+      : event?.config?.engineId;
+  const engine = engineRegistry.get(effectiveEngineId);
+  const metrics = engine.calculateMetrics(fullTree, event?.config);
+
+  const triggerExpandCommand = (mode: 'expand' | 'collapse') => {
+    setExpandCommand((prev) => ({ mode, seq: (prev?.seq ?? 0) + 1 }));
+  };
 
   // Modal States
   const [modalVisible, setModalVisible] = useState(false);
@@ -128,7 +219,7 @@ export default function SkeletonEditor() {
   const [nodeEmail, setNodeEmail] = useState('');
   const [exportToast, setExportToast] = useState<string | null>(null);
 
-  if (loading && flatRegistry.length === 0) {
+  if ((loading || eventsLoading) && flatRegistry.length === 0) {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color="#FFB800" />
@@ -498,7 +589,9 @@ export default function SkeletonEditor() {
         <View style={styles.engineBarLeft}>
           <SekundoBadge label={engine.name} tone="accent" icon="layers" />
           <Text style={styles.eventTitle} numberOfLines={1}>
-            {flatRegistry.length} registros estruturais
+            {searchQuery.trim()
+              ? `${visibleNodeCount} de ${activePartitionEntries.length} registros`
+              : `${activePartitionEntries.length} registros estruturais`}
           </Text>
         </View>
 
@@ -553,33 +646,160 @@ export default function SkeletonEditor() {
         </View>
       </View>
 
+      {/* Base Selector, Partition Filter & Instant Search Controls */}
+      <View style={styles.treeControlsBar}>
+        {selectableEvents.length > 1 && (
+          <View style={styles.treeChipRow}>
+            <Text style={styles.treeControlsLabel}>BASE:</Text>
+            {selectableEvents.map((ev) => {
+              const active = ev.config.id === eventId;
+              const prefix = isDriveLinkedEvent(ev) ? '☁️ ' : '💾 ';
+              return (
+                <Pressable
+                  key={ev.config.id}
+                  testID={`tree-base-${ev.config.id}`}
+                  style={[styles.treeChip, active && styles.treeChipActive]}
+                  onPress={() => {
+                    setSelectedEventId(ev.config.id);
+                    rememberLastActiveEventId(ev.config.id);
+                  }}
+                >
+                  <Text
+                    style={[styles.treeChipText, active && styles.treeChipTextActive]}
+                    numberOfLines={1}
+                  >
+                    {prefix}
+                    {ev.config.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+
+        <View style={styles.treeFilterRow}>
+          <View style={styles.treeChipRow}>
+            {(
+              [
+                { id: 'all', label: `🌐 Tudo (${flatRegistry.length})` },
+                { id: 'roster_assignments', label: `📅 Programação (${rosterPartition.length})` },
+                { id: 'territory_logistics', label: `🗺️ Territórios (${territoryPartition.length})` },
+              ] as const
+            ).map((tab) => {
+              const active = partitionFilter === tab.id;
+              return (
+                <Pressable
+                  key={tab.id}
+                  testID={`tree-partition-${tab.id}`}
+                  style={[styles.treeChip, active && styles.treeChipActive]}
+                  onPress={() => setPartitionFilter(tab.id)}
+                >
+                  <Text style={[styles.treeChipText, active && styles.treeChipTextActive]}>
+                    {tab.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={styles.treeSearchBox}>
+            <TextInput
+              testID="tree-search-input"
+              style={styles.treeSearchInput}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Buscar nó, nome, data, endereço ou chave..."
+              placeholderTextColor="#64748B"
+            />
+            {searchQuery.trim().length > 0 && (
+              <Pressable onPress={() => setSearchQuery('')} style={styles.treeSearchClearBtn}>
+                <Text style={styles.treeSearchClearText}>✕</Text>
+              </Pressable>
+            )}
+          </View>
+
+          <View style={styles.treeChipRow}>
+            <Pressable
+              testID="tree-expand-all"
+              style={styles.treeChip}
+              onPress={() => triggerExpandCommand('expand')}
+            >
+              <Text style={styles.treeChipText}>⊞ Expandir Tudo</Text>
+            </Pressable>
+            <Pressable
+              testID="tree-collapse-all"
+              style={styles.treeChip}
+              onPress={() => triggerExpandCommand('collapse')}
+            >
+              <Text style={styles.treeChipText}>⊟ Recolher Tudo</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+
       {/* Skeletons recursive tree renderer */}
       <ScrollView style={styles.treeScroll}>
         <View style={styles.treeWrapper}>
           {tree.length === 0 ? (
-            <SekundoEmptyState
-              icon="layers"
-              title="Estrutura vazia"
-              description="Adicione o primeiro nó raiz ou importe uma planilha CSV/GIS estruturada."
-              primaryAction={{
-                label: 'Adicionar nó raiz',
-                icon: 'plus',
-                onPress: () => openAddRootModal(),
-              }}
-              secondaryAction={{
-                label: 'Importar CSV',
-                icon: 'upload',
-                onPress: () => router.push('/csv-import' as any),
-              }}
-            />
+            searchQuery.trim().length > 0 ? (
+              <SekundoEmptyState
+                icon="layers"
+                title="Nenhum registro encontrado"
+                description={`Nenhum nó corresponde à busca "${searchQuery.trim()}".`}
+                primaryAction={{
+                  label: 'Limpar busca',
+                  icon: 'close',
+                  onPress: () => setSearchQuery(''),
+                }}
+              />
+            ) : (
+              <SekundoEmptyState
+                icon="layers"
+                title={
+                  partitionFilter === 'all'
+                    ? 'Estrutura vazia nesta base'
+                    : partitionFilter === 'roster_assignments'
+                    ? 'Sem nós de Programação nesta base'
+                    : 'Sem nós de Territórios nesta base'
+                }
+                description="Adicione o primeiro nó raiz, importe uma planilha CSV/GIS ou sincronize com sua planilha do Google Drive."
+                primaryAction={{
+                  label: 'Adicionar nó raiz',
+                  icon: 'plus',
+                  onPress: () => openAddRootModal(),
+                }}
+                secondaryAction={
+                  partitionFilter !== 'all'
+                    ? {
+                        label: 'Ver todos os nós',
+                        icon: 'layers',
+                        onPress: () => setPartitionFilter('all'),
+                      }
+                    : {
+                        label: 'Importar CSV / GIS',
+                        icon: 'upload',
+                        onPress: () => router.push(`/csv-import?id=${eventId}` as any),
+                      }
+                }
+              />
+            )
           ) : (
             <TreeView
+              key={`${eventId}:${partitionFilter}:${searchQuery.trim() ? 'search' : 'browse'}`}
               nodes={tree}
-              engineId={event.config.engineId}
-              onAddChild={openAddChildModal}
-              onEditNode={openEditModal}
-              onDeleteNode={deleteNode}
-              onToggleWork={handleToggleWork}
+              engineId={effectiveEngineId}
+              expandCommand={expandCommand}
+              defaultCollapsedDepth={
+                searchQuery.trim().length > 0
+                  ? 99
+                  : activePartitionEntries.length > 60
+                  ? 1
+                  : 99
+              }
+              onAddChild={isReadOnlyDriveBase ? undefined : openAddChildModal}
+              onEditNode={isReadOnlyDriveBase ? undefined : openEditModal}
+              onDeleteNode={isReadOnlyDriveBase ? undefined : deleteNode}
+              onToggleWork={isReadOnlyDriveBase ? undefined : handleToggleWork}
             />
           )}
         </View>
@@ -1044,6 +1264,81 @@ const rawStyles = StyleSheet.create({
   },
   modalSaveBtnText: {
     color: '#12151C',
+    fontWeight: '700',
+  },
+  treeControlsBar: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    gap: 8,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  treeControlsLabel: {
+    color: '#8A94A6',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
+  treeFilterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  treeChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  treeChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    maxWidth: 260,
+  },
+  treeChipActive: {
+    backgroundColor: 'rgba(255, 184, 0, 0.14)',
+    borderColor: 'rgba(255, 184, 0, 0.5)',
+  },
+  treeChipText: {
+    color: '#CBD5E1',
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  treeChipTextActive: {
+    color: '#FFB800',
+    fontWeight: '700',
+  },
+  treeSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    minWidth: 220,
+    maxWidth: 380,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+  },
+  treeSearchInput: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    paddingVertical: 6,
+  },
+  treeSearchClearBtn: {
+    padding: 4,
+  },
+  treeSearchClearText: {
+    color: '#94A3B8',
+    fontSize: 12,
     fontWeight: '700',
   },
 });

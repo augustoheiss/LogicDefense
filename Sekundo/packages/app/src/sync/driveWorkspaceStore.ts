@@ -52,6 +52,104 @@ const APPROVED_HOST_DIGESTS_PREFIX = 'sekundo:drive_host_digests_v2:';
 const PINNED_ROOT_FOLDER_PREFIX = 'sekundo:drive_pinned_root_v1:';
 const MANUAL_ENGINE_OVERRIDES_PREFIX = 'sekundo:drive_manual_engines_v1:';
 const FOLDER_DIAGNOSTICS_SUMMARY_KEY = 'sekundo:drive_folder_diag_summary_v1';
+const LAST_ACTIVE_EVENT_ID_KEY = 'sekundo:last_active_event_id_v1';
+
+const SEED_EVENT_IDS = new Set([
+  'seed-programacao',
+  'seed-programacao-reuniao',
+  'seed-territorios-padrao',
+  'global',
+]);
+
+/**
+ * Remembers the user's most recently opened real workspace Event ID so sidebar
+ * navigation (Estúdio PDF, Estrutura Árvore, Escalas, Territórios, Hoje) never
+ * falls back to Demo/seed bases when switching from global screens like /share.
+ */
+export function rememberLastActiveEventId(eventId?: string | null): void {
+  const clean = String(eventId || '').trim();
+  if (!clean || SEED_EVENT_IDS.has(clean)) return;
+  if (clean.startsWith('drive_admin_governance_')) return;
+  writeWebLs(LAST_ACTIVE_EVENT_ID_KEY, clean);
+}
+
+/**
+ * Reads the last remembered active Event ID, falling back to the connected
+ * `unit_operations` Google Drive binding if present.
+ */
+export function loadLastActiveEventId(): string {
+  const remembered = (readWebLs(LAST_ACTIVE_EVENT_ID_KEY) || '').trim();
+  if (
+    remembered &&
+    !SEED_EVENT_IDS.has(remembered) &&
+    !remembered.startsWith('drive_admin_governance_')
+  ) {
+    return remembered;
+  }
+  const bindings = loadAllDriveSpaceBindings();
+  const unitBinding = bindings.unit_operations;
+  if (unitBinding?.fileId) {
+    return buildDriveEventId('unit_operations', unitBinding.fileId);
+  }
+  const firstBinding = Object.values(bindings).find(
+    (b) => b?.fileId && b.spaceId !== 'admin_governance'
+  );
+  if (firstBinding?.fileId) {
+    return buildDriveEventId(firstBinding.spaceId || 'unit_operations', firstBinding.fileId);
+  }
+  return '';
+}
+
+/**
+ * Deterministically picks the best real workspace event when a screen opens
+ * with or without an `?id=` URL parameter:
+ *  1. Exact `paramId` when found in `events` (and not a synthetic seed ID)
+ *  2. Last remembered real event ID when found in `events`
+ *  3. Connected `unit_operations` Google Drive base
+ *  4. Any non-admin Google Drive base
+ *  5. First non-seed local event with real data / last updated
+ */
+export function resolvePreferredWorkspaceEvent(
+  paramId: string | undefined | null,
+  events: EventState[],
+  options?: { excludeAdminGovernance?: boolean }
+): EventState | null {
+  if (!events || events.length === 0) return null;
+  const excludeAdmin = Boolean(options?.excludeAdminGovernance);
+  const isAdminGov = (e: EventState) => e.config.driveSync?.spaceId === 'admin_governance';
+
+  const cleanParam = String(paramId || '').trim();
+  if (cleanParam && !SEED_EVENT_IDS.has(cleanParam)) {
+    const exact = events.find((e) => e.config.id === cleanParam);
+    if (exact && (!excludeAdmin || !isAdminGov(exact))) return exact;
+  }
+
+  const remembered = loadLastActiveEventId();
+  if (remembered) {
+    const fromRemembered = events.find((e) => e.config.id === remembered);
+    if (fromRemembered && (!excludeAdmin || !isAdminGov(fromRemembered))) {
+      return fromRemembered;
+    }
+  }
+
+  const driveUnit = events.find((e) => e.config.driveSync?.spaceId === 'unit_operations');
+  if (driveUnit) return driveUnit;
+
+  const anyDriveOps = events.find((e) => isDriveLinkedEvent(e) && !isAdminGov(e));
+  if (anyDriveOps) return anyDriveOps;
+
+  const nonSeed = events.filter(
+    (e) => !SEED_EVENT_IDS.has(e.config.id) && (!excludeAdmin || !isAdminGov(e))
+  );
+  if (nonSeed.length > 0) {
+    // Prefer the most recently updated real event rather than stale events[0]
+    return [...nonSeed].sort((a, b) =>
+      String(b.config.updatedAt || '').localeCompare(String(a.config.updatedAt || ''))
+    )[0];
+  }
+
+  return events[0] || null;
+}
 
 /**
  * Deterministic short scope hash for partitioning Drive trust/folder state per Google account

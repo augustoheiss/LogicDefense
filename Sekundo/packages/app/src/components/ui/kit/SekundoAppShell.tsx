@@ -23,6 +23,10 @@ import { useRouter } from 'expo-router';
 import { useSekundoTheme } from '../../../theme/ThemeContext';
 import type { SekundoThemeMode } from '../../../theme/tokens';
 import { SekundoIcon, type SekundoIconName } from '../SekundoIcons';
+import {
+  loadLastActiveEventId,
+  rememberLastActiveEventId,
+} from '../../../sync/driveWorkspaceStore';
 
 const appIcon = require('../../../../assets/images/app-icon.png');
 
@@ -103,9 +107,15 @@ export function SekundoAppShell({
   const { colors } = theme;
 
   const [isHydrated, setIsHydrated] = React.useState(false);
+  const [resolvedFallbackEventId, setResolvedFallbackEventId] = React.useState<string>('');
   React.useEffect(() => {
     setIsHydrated(true);
-  }, []);
+    if (eventId) {
+      rememberLastActiveEventId(eventId);
+    } else {
+      setResolvedFallbackEventId(loadLastActiveEventId());
+    }
+  }, [eventId]);
 
   const isDesktop = isHydrated && width >= 960;
   const isWideDesktop = isHydrated && width >= 1220;
@@ -113,7 +123,8 @@ export function SekundoAppShell({
   const showRail = variant !== 'public' && isDesktop;
   const showMobileBottom = variant !== 'public' && isHydrated && !isDesktop && !hideMobileBottomNav;
 
-  const query = eventId ? `?id=${encodeURIComponent(eventId)}` : '';
+  const effectiveEventId = eventId || resolvedFallbackEventId;
+  const query = effectiveEventId ? `?id=${encodeURIComponent(effectiveEventId)}` : '';
 
   const primaryNav: NavSpec[] = [
     {

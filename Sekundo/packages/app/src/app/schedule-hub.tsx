@@ -75,7 +75,11 @@ import {
   importTerritoryMultiFormat,
   parseSekundoScheduleBundle,
   parseProgramScheduleText,
+  parseWeekendScheduleText,
+  generateWeeklySessionsTemplate,
+  filterScheduleRegistryByTrack,
   extractStructuredSessions,
+  type SessionTrack,
   listOperationalGroups,
   normalizePersonKey,
   findParticipantProfile,
@@ -306,10 +310,46 @@ export default function ScheduleHubConsole() {
     return Array.from(sectorMap.values());
   }, [territoryRegistry]);
 
-  const sessions = useMemo(
+  const allSessions = useMemo(
     () => extractStructuredSessions(activeScheduleRegistry),
     [activeScheduleRegistry]
   );
+
+  const [sessionTrackFilter, setSessionTrackFilter] = useState<'all' | SessionTrack>('all');
+  const midweekCount = useMemo(
+    () => allSessions.filter((s) => (s.sessionTrack || 'midweek') === 'midweek').length,
+    [allSessions]
+  );
+  const weekendCount = useMemo(
+    () => allSessions.filter((s) => s.sessionTrack === 'weekend').length,
+    [allSessions]
+  );
+
+  const sessions = useMemo(() => {
+    if (sessionTrackFilter === 'all') return allSessions;
+    return allSessions.filter((s) => (s.sessionTrack || 'midweek') === sessionTrackFilter);
+  }, [allSessions, sessionTrackFilter]);
+
+  const filteredTrackScheduleRegistry = useMemo(
+    () => filterScheduleRegistryByTrack(activeScheduleRegistry, sessionTrackFilter),
+    [activeScheduleRegistry, sessionTrackFilter]
+  );
+
+  // Add Session (Midweek / Weekend) Modal State
+  const [showAddSessionModal, setShowAddSessionModal] = useState(false);
+  const [newSessionTrack, setNewSessionTrack] = useState<SessionTrack>('weekend');
+  const [newSessionDate, setNewSessionDate] = useState<string>(() => {
+    const now = new Date();
+    const daysUntilSunday = (7 - now.getDay()) % 7;
+    now.setDate(now.getDate() + daysUntilSunday);
+    return now.toISOString().slice(0, 10);
+  });
+  const [newSessionWeeksCount, setNewSessionWeeksCount] = useState<number>(4);
+  const [newSessionTime, setNewSessionTime] = useState<string>('10:00');
+  const [newSessionIncludeSpeaker, setNewSessionIncludeSpeaker] = useState<boolean>(false);
+  const [newSessionIncludeConductor, setNewSessionIncludeConductor] = useState<boolean>(false);
+  const [newSessionAutoAssign, setNewSessionAutoAssign] = useState<boolean>(true);
+  const [newSessionRawPaste, setNewSessionRawPaste] = useState<string>('');
 
   const [selectedSessionIdx, setSelectedSessionIdx] = useState(0);
   const currentSession: StructuredProgramSession | undefined =
@@ -517,7 +557,11 @@ export default function ScheduleHubConsole() {
     strictSameCategoryPairing: boolean = true
   ) => {
     const targetKeys =
-      scope === 'current_week' && currentSession ? [currentSession.key] : undefined;
+      scope === 'current_week' && currentSession
+        ? [currentSession.key]
+        : sessionTrackFilter !== 'all'
+        ? sessions.map((s) => s.key)
+        : undefined;
     const { updatedRegistry, updatedParticipants, summary } = autoAssignScheduleRegistry(
       activeScheduleRegistry,
       activeDirectory,
@@ -546,6 +590,103 @@ export default function ScheduleHubConsole() {
     } violações`;
     setLastAutoAssignSummaryText(msg);
     setStatusBanner(msg);
+  };
+
+  // Create or import Midweek / Weekend sessions and append cleanly to active base
+  const handleCreateOrAppendSessions = async () => {
+    try {
+      const maxNumericKey = allSessions.reduce((acc, s) => {
+        const n = parseInt(s.key, 10);
+        return Number.isFinite(n) && n > acc ? n : acc;
+      }, 0);
+      const startIndex = maxNumericKey + 1;
+
+      let addedEntries: FlatSkeletonEntry[] = [];
+      if (newSessionRawPaste.trim().length > 0) {
+        addedEntries =
+          newSessionTrack === 'weekend'
+            ? parseWeekendScheduleText(newSessionRawPaste, {
+                unitName: activeUnitName,
+                directory: activeDirectory,
+                startIndex,
+              })
+            : parseProgramScheduleText(newSessionRawPaste, {
+                unitName: activeUnitName,
+                directory: activeDirectory,
+                startIndex,
+              });
+      } else {
+        const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(newSessionDate.trim())
+          ? newSessionDate.trim()
+          : new Date().toISOString().slice(0, 10);
+        addedEntries = generateWeeklySessionsTemplate({
+          track: newSessionTrack,
+          startIsoDate: cleanDate,
+          weeksCount: newSessionWeeksCount,
+          startTime: newSessionTime.trim() || (newSessionTrack === 'weekend' ? '10:00' : '20:00'),
+          unitName: activeUnitName,
+          startIndex,
+          includePublicTalkSlot: newSessionIncludeSpeaker,
+          includeConductorSlot: newSessionIncludeConductor,
+        });
+      }
+
+      if (addedEntries.length === 0) {
+        setStatusBanner('⚠️ Nenhuma sessão reconhecida. Verifique a data ou o texto colado.');
+        return;
+      }
+
+      const newRootKeys = addedEntries
+        .filter((e) => e.type === 'header' && !e.key.includes('-'))
+        .map((e) => e.key);
+
+      let finalRegistry = [...activeScheduleRegistry, ...addedEntries];
+      let finalParticipants = activeDirectory;
+      let autoNote = '';
+
+      if (newSessionAutoAssign && newSessionRawPaste.trim().length === 0) {
+        const autoRes = autoAssignScheduleRegistry(finalRegistry, activeDirectory, {
+          strictSameCategoryPairing: true,
+          preferredGroupTag: selectedGroup,
+          targetSessionKeys: newRootKeys,
+        });
+        finalRegistry = autoRes.updatedRegistry;
+        finalParticipants = autoRes.updatedParticipants;
+        autoNote = ` · ${autoRes.summary.slotsAssigned} designações auto-escaladas`;
+      }
+
+      setLocalScheduleRegistry(finalRegistry);
+      if (finalParticipants !== activeDirectory) {
+        handleUpdateParticipants(finalParticipants);
+      }
+      if (eventId) {
+        const preservedTerritories = selectEnginePartitionNodes(flatRegistry, 'territory_logistics');
+        const combined = buildCombinedMultiEngineSkeleton({
+          scheduleRegistry: finalRegistry,
+          territoryRegistry: preservedTerritories,
+        });
+        await saveSkeleton(combined);
+      }
+
+      setSessionTrackFilter(newSessionTrack);
+      const nextFilteredSessions = extractStructuredSessions(finalRegistry).filter(
+        (s) => (s.sessionTrack || 'midweek') === newSessionTrack
+      );
+      const createdFirstIdx = nextFilteredSessions.findIndex((s) => s.key === newRootKeys[0]);
+      setSelectedSessionIdx(createdFirstIdx >= 0 ? createdFirstIdx : 0);
+      setSelectedSlotKey('');
+      setNewSessionRawPaste('');
+      setShowAddSessionModal(false);
+      setStatusBanner(
+        `✅ ${newRootKeys.length} sessão(ões) de ${
+          newSessionTrack === 'weekend' ? 'Fim de Semana' : 'Meio de Semana'
+        } adicionadas${autoNote}!${
+          isDriveBase ? ' Clique em Sincronizar para atualizar no Google Drive.' : ''
+        }`
+      );
+    } catch (err: any) {
+      setStatusBanner(`❌ Erro ao criar sessões: ${err?.message || err}`);
+    }
   };
 
   // Pick a local .csv, .xlsx, .kml, .geojson, .json, or .txt file!
@@ -842,16 +983,30 @@ export default function ScheduleHubConsole() {
     if (!currentSession && pdfBoardScope === 'current_session') return;
     try {
       setGeneratingPdf(true);
-      const boardItems = extractAssignmentBoardItemsFromRegistry(activeScheduleRegistry, {
+      const sourceRegistry =
+        pdfBoardScope === 'all_sessions' ? filteredTrackScheduleRegistry : activeScheduleRegistry;
+      const boardItems = extractAssignmentBoardItemsFromRegistry(sourceRegistry, {
         sessionKey: pdfBoardScope === 'current_session' ? currentSession?.key : undefined,
       });
       const tplSpec = BOARD_TEMPLATES[pdfBoardTemplate];
       const fmtUpper = pdfPageFormat.toUpperCase();
+      const trackHeading =
+        sessionTrackFilter === 'weekend'
+          ? 'QUADRO DE DESIGNACOES — FIM DE SEMANA'
+          : sessionTrackFilter === 'midweek'
+          ? 'QUADRO DE DESIGNACOES — MEIO DE SEMANA'
+          : 'QUADRO DE DESIGNACOES';
       const res = await generateAssignmentBoardPdf(boardItems, {
-        title: 'QUADRO DE DESIGNACOES',
+        title: trackHeading,
         subtitle:
           pdfBoardScope === 'all_sessions'
-            ? `${activeUnitName} — Todas as Semanas`
+            ? `${activeUnitName} — ${
+                sessionTrackFilter === 'weekend'
+                  ? 'Fim de Semana'
+                  : sessionTrackFilter === 'midweek'
+                  ? 'Meio de Semana'
+                  : 'Todas as Semanas'
+              }`
             : `${activeUnitName} — ${currentSession?.label || ''}`,
         periodLabel:
           pdfBoardScope === 'current_session' ? currentSession?.sessionDate || undefined : undefined,
@@ -1509,14 +1664,24 @@ export default function ScheduleHubConsole() {
             ]}
           />
           {!isReadOnlyDriveBase && (
-            <SekundoButton
-              testID="schedule-btn-auto-assign"
-              size="sm"
-              variant="primary"
-              icon="sparkles"
-              label="Auto-Escalar"
-              onPress={() => handleRunAutoAssign('current_week', true)}
-            />
+            <>
+              <SekundoButton
+                testID="schedule-btn-new-session"
+                size="sm"
+                variant="secondary"
+                icon="plus"
+                label="Nova Reunião"
+                onPress={() => setShowAddSessionModal(true)}
+              />
+              <SekundoButton
+                testID="schedule-btn-auto-assign"
+                size="sm"
+                variant="primary"
+                icon="sparkles"
+                label="Auto-Escalar"
+                onPress={() => handleRunAutoAssign('current_week', true)}
+              />
+            </>
           )}
         </>
       }
@@ -1533,10 +1698,26 @@ export default function ScheduleHubConsole() {
             value={activeTab}
             onChange={(next) => setActiveTab(next)}
             options={[
-              { id: 'schedule', label: 'Designações', icon: 'calendar', count: sessions.length },
+              { id: 'schedule', label: 'Designações', icon: 'calendar', count: allSessions.length },
               { id: 'territories', label: 'Territórios', icon: 'map', count: consolidatedTerritorySectors.length },
             ]}
           />
+
+          {activeTab === 'schedule' && (
+            <SekundoSegmentedTabs
+              value={sessionTrackFilter}
+              onChange={(next) => {
+                setSessionTrackFilter(next);
+                setSelectedSessionIdx(0);
+                setSelectedSlotKey('');
+              }}
+              options={[
+                { id: 'all', label: 'Todas', count: allSessions.length },
+                { id: 'midweek', label: 'Meio de Semana', count: midweekCount },
+                { id: 'weekend', label: 'Fim de Semana', count: weekendCount },
+              ]}
+            />
+          )}
 
           <View style={styles.compactRow}>
             <SekundoButton
@@ -2318,6 +2499,187 @@ export default function ScheduleHubConsole() {
           </View>
         </View>
       )}
+
+      {/* ================================================================= */}
+      {/* MODAL: NOVA REUNIÃO (MEIO DE SEMANA / FIM DE SEMANA)              */}
+      {/* ================================================================= */}
+      <Modal visible={showAddSessionModal} transparent animationType="fade">
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { maxWidth: 620, maxHeight: '90%' }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>📅 Nova Reunião (Meio de Semana / Fim de Semana)</Text>
+              <Pressable onPress={() => setShowAddSessionModal(false)}>
+                <Text style={{ color: theme.textSecondary, fontSize: 18, fontWeight: '700', paddingHorizontal: 6 }}>✕</Text>
+              </Pressable>
+            </View>
+            <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 12 }}>
+              <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
+                Escolha o tipo de reunião semanal para adicionar à base ativa (ou cole o texto exportado do PDF de Fim de Semana/Meio de Semana).
+              </Text>
+              <SekundoSegmentedTabs
+                value={newSessionTrack}
+                onChange={(track) => {
+                  setNewSessionTrack(track);
+                  setNewSessionTime(track === 'weekend' ? '10:00' : '20:00');
+                }}
+                options={[
+                  { id: 'weekend', label: '🏛️ Fim de Semana (Presidente + Leitor)' },
+                  { id: 'midweek', label: '📋 Meio de Semana (Completa)' },
+                ]}
+              />
+
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                <View style={{ flex: 1, minWidth: 150, gap: 4 }}>
+                  <Text style={{ color: theme.textSecondary, fontSize: 11, fontWeight: '700' }}>
+                    DATA INICIAL (AAAA-MM-DD)
+                  </Text>
+                  <TextInput
+                    value={newSessionDate}
+                    onChangeText={setNewSessionDate}
+                    placeholder="2027-02-07"
+                    placeholderTextColor="#64748B"
+                    style={{
+                      backgroundColor: '#0F172A',
+                      color: '#F8FAFC',
+                      borderWidth: 1,
+                      borderColor: '#334155',
+                      borderRadius: 8,
+                      paddingHorizontal: 10,
+                      paddingVertical: 8,
+                      fontSize: 13,
+                    }}
+                  />
+                </View>
+                <View style={{ width: 90, gap: 4 }}>
+                  <Text style={{ color: theme.textSecondary, fontSize: 11, fontWeight: '700' }}>
+                    HORÁRIO
+                  </Text>
+                  <TextInput
+                    value={newSessionTime}
+                    onChangeText={setNewSessionTime}
+                    placeholder="10:00"
+                    placeholderTextColor="#64748B"
+                    style={{
+                      backgroundColor: '#0F172A',
+                      color: '#F8FAFC',
+                      borderWidth: 1,
+                      borderColor: '#334155',
+                      borderRadius: 8,
+                      paddingHorizontal: 10,
+                      paddingVertical: 8,
+                      fontSize: 13,
+                    }}
+                  />
+                </View>
+                <View style={{ width: 140, gap: 4 }}>
+                  <Text style={{ color: theme.textSecondary, fontSize: 11, fontWeight: '700' }}>
+                    SEMANAS
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    {[1, 4, 8].map((n) => (
+                      <Pressable
+                        key={n}
+                        onPress={() => setNewSessionWeeksCount(n)}
+                        style={[
+                          styles.microChip,
+                          newSessionWeeksCount === n && {
+                            backgroundColor: '#2563EB',
+                            borderColor: '#60A5FA',
+                          },
+                        ]}
+                      >
+                        <Text style={styles.microChipText}>{n}x</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              </View>
+
+              {newSessionTrack === 'weekend' && (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <Pressable
+                    onPress={() => setNewSessionIncludeSpeaker((v) => !v)}
+                    style={[
+                      styles.microChip,
+                      newSessionIncludeSpeaker && { backgroundColor: '#1D4ED8', borderColor: '#60A5FA' },
+                    ]}
+                  >
+                    <Text style={styles.microChipText}>
+                      {newSessionIncludeSpeaker ? '✓ ' : '+ '}Slot Discurso Público (Orador)
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setNewSessionIncludeConductor((v) => !v)}
+                    style={[
+                      styles.microChip,
+                      newSessionIncludeConductor && { backgroundColor: '#1D4ED8', borderColor: '#60A5FA' },
+                    ]}
+                  >
+                    <Text style={styles.microChipText}>
+                      {newSessionIncludeConductor ? '✓ ' : '+ '}Slot Condutor de A Sentinela
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
+
+              <Pressable
+                onPress={() => setNewSessionAutoAssign((v) => !v)}
+                style={[
+                  styles.microChip,
+                  { alignSelf: 'flex-start' },
+                  newSessionAutoAssign && { backgroundColor: '#047857', borderColor: '#34D399' },
+                ]}
+              >
+                <Text style={styles.microChipText}>
+                  {newSessionAutoAssign ? '✓ ' : ''}Auto-Escalar automaticamente usando Matriz de Privilégios (FIFO)
+                </Text>
+              </Pressable>
+
+              <View style={{ gap: 4 }}>
+                <Text style={{ color: theme.textSecondary, fontSize: 11, fontWeight: '700' }}>
+                  OU COLE TEXTO DE FIM DE SEMANA / PDF (OPCIONAL)
+                </Text>
+                <TextInput
+                  multiline
+                  numberOfLines={4}
+                  value={newSessionRawPaste}
+                  onChangeText={setNewSessionRawPaste}
+                  placeholder="Ex.: 6 de dezembro de 2026 | 10:00&#10;Presidente ...&#10;Leitor de A Sentinela ..."
+                  placeholderTextColor="#64748B"
+                  style={{
+                    backgroundColor: '#0F172A',
+                    color: '#F8FAFC',
+                    borderWidth: 1,
+                    borderColor: '#334155',
+                    borderRadius: 8,
+                    padding: 10,
+                    minHeight: 84,
+                    fontSize: 12,
+                    textAlignVertical: 'top',
+                  }}
+                />
+              </View>
+
+              <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+                <SekundoButton
+                  size="sm"
+                  variant="secondary"
+                  label="Cancelar"
+                  onPress={() => setShowAddSessionModal(false)}
+                />
+                <SekundoButton
+                  testID="schedule-btn-confirm-new-session"
+                  size="sm"
+                  variant="primary"
+                  icon="plus"
+                  label={newSessionRawPaste.trim() ? 'Importar Sessões' : `Criar ${newSessionWeeksCount} Semana(s)`}
+                  onPress={handleCreateOrAppendSessions}
+                />
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       {/* ================================================================= */}
       {/* MODAL: CLEAN-ROOM PRIVILEGE MATRIX & FAIR ROTATION                */}

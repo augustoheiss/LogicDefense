@@ -117,6 +117,8 @@ export interface WeeklyWhatsAppDispatchItem {
   };
 }
 
+export type SessionTrack = 'midweek' | 'weekend';
+
 export interface StructuredSessionSection {
   key: string;
   label: string;
@@ -127,6 +129,7 @@ export interface StructuredSessionSection {
 export interface StructuredProgramSession {
   key: string;
   label: string;
+  sessionTrack?: SessionTrack;
   sessionDate?: string;
   sessionTheme?: string;
   unitName?: string;
@@ -136,7 +139,83 @@ export interface StructuredProgramSession {
   middleCue?: string;
   closingCue?: string;
   closingPrayer?: string;
+  isAssembly?: boolean;
   sections: StructuredSessionSection[];
+}
+
+/**
+ * Deterministically infers whether a schedule session belongs to the
+ * `midweek` or `weekend` (plenary) weekly track.
+ * Remains 100% backwards-compatible with legacy registries without `sessionTrack`.
+ */
+export function inferSessionTrack(input: {
+  label?: string;
+  meta?: Record<string, any>;
+  sessionDate?: string;
+  sessionTrack?: SessionTrack;
+  sections?: StructuredSessionSection[];
+}): SessionTrack {
+  const explicit = input.sessionTrack || input.meta?.sessionTrack;
+  if (explicit === 'weekend' || explicit === 'midweek') return explicit;
+
+  const norm = normalizePersonKey(
+    `${input.label || ''} ${input.meta?.sessionTheme || ''} ${(input.sections || [])
+      .map((s) => `${s.label} ${s.slots.map((sl) => sl.label).join(' ')}`)
+      .join(' ')}`
+  );
+
+  if (
+    norm.includes('fim de semana') ||
+    norm.includes('fin de semana') ||
+    norm.includes('weekend') ||
+    norm.includes('reuniao publica') ||
+    norm.includes('reunion publica') ||
+    norm.includes('discurso publico') ||
+    norm.includes('sentinela') ||
+    norm.includes('atalaya') ||
+    norm.includes('watchtower') ||
+    norm.includes('plenaria')
+  ) {
+    return 'weekend';
+  }
+
+  const hasMidweekMarkers =
+    norm.includes('tesouros') ||
+    norm.includes('tesoros') ||
+    norm.includes('faca seu melhor') ||
+    norm.includes('nossa vida') ||
+    norm.includes('bloco 1') ||
+    norm.includes('bloco 2');
+
+  const rawDate = String(input.sessionDate || input.meta?.sessionDate || '').trim();
+  if (!hasMidweekMarkers && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+    const dt = new Date(`${rawDate}T12:00:00Z`);
+    if (!Number.isNaN(dt.getTime())) {
+      const day = dt.getUTCDay();
+      if (day === 0 || day === 6) return 'weekend';
+    }
+  }
+
+  return 'midweek';
+}
+
+/**
+ * Filters a flat schedule registry (`FlatSkeletonEntry[]`) strictly to sessions
+ * matching `track` (`'all' | 'midweek' | 'weekend'`), preserving parent-child hierarchy.
+ */
+export function filterScheduleRegistryByTrack(
+  flatRegistry: FlatSkeletonEntry[],
+  track: 'all' | SessionTrack
+): FlatSkeletonEntry[] {
+  if (track === 'all') return flatRegistry;
+  const sessions = extractStructuredSessions(flatRegistry);
+  const allowedKeys = new Set(
+    sessions.filter((s) => (s.sessionTrack || 'midweek') === track).map((s) => s.key)
+  );
+  return flatRegistry.filter((entry) => {
+    const rootKey = String(entry.key || '').split('-')[0];
+    return allowedKeys.has(rootKey);
+  });
 }
 
 /**
@@ -157,6 +236,7 @@ export function extractStructuredSessions(
       const session: StructuredProgramSession = {
         key: entry.key,
         label: entry.label,
+        sessionTrack: meta.sessionTrack === 'weekend' || meta.sessionTrack === 'midweek' ? meta.sessionTrack : undefined,
         sessionDate: meta.sessionDate,
         sessionTheme: meta.sessionTheme,
         unitName: meta.unitName,
@@ -166,6 +246,7 @@ export function extractStructuredSessions(
         middleCue: meta.middleCue,
         closingCue: meta.closingCue,
         closingPrayer: meta.closingPrayer,
+        isAssembly: Boolean(meta.isAssembly),
         sections: [],
       };
       sessionsMap.set(entry.key, session);
@@ -189,7 +270,18 @@ export function extractStructuredSessions(
     }
   }
 
-  return Array.from(sessionsMap.values());
+  const list = Array.from(sessionsMap.values());
+  for (const s of list) {
+    if (!s.sessionTrack) {
+      s.sessionTrack = inferSessionTrack({
+        label: s.label,
+        sessionDate: s.sessionDate,
+        sections: s.sections,
+        meta: { sessionTheme: s.sessionTheme },
+      });
+    }
+  }
+  return list;
 }
 
 function getSectionEmoji(index: number, accentColor?: string): string {
@@ -216,7 +308,12 @@ export function formatWeeklyScheduleWhatsApp(session: StructuredProgramSession):
   const dateTitle = headerParts[0] || session.label;
   const themeTitle = session.sessionTheme || headerParts[1] || '';
 
-  lines.push(`📅 *PROGRAMAÇÃO DA SEMANA — ${dateTitle.toUpperCase()}*`);
+  const isWeekend = session.sessionTrack === 'weekend';
+  lines.push(
+    isWeekend
+      ? `🏛️ *REUNIÃO DE FIM DE SEMANA — ${dateTitle.toUpperCase()}*`
+      : `📅 *PROGRAMAÇÃO DA SEMANA — ${dateTitle.toUpperCase()}*`
+  );
   if (themeTitle) lines.push(`📖 *Tema:* ${themeTitle}`);
   if (session.unitName) lines.push(`🏛️ *Unidade:* ${session.unitName}`);
   lines.push('━━━━━━━━━━━━━━━━━━━━━━━━');
@@ -570,12 +667,31 @@ export function buildWeeklyWhatsAppDispatchQueue(
     bucket.assignments.push(detail);
   };
 
-  if (session.chairPerson) {
+  // Avoid duplicating Presidente when weekend sessions already model Presidente as an explicit slot
+  const hasExplicitChairSlot = session.sections.some((sec) =>
+    sec.slots.some((sl) => {
+      const normTitle = normalizePersonKey(sl.label);
+      const assignee = String((sl.meta as Record<string, any> | undefined)?.assignedTo || sl.value || '').trim();
+      return (
+        (normTitle.includes('presidente') || normTitle.includes('chairman')) &&
+        Boolean(session.chairPerson) &&
+        normalizePersonKey(assignee) === normalizePersonKey(session.chairPerson)
+      );
+    })
+  );
+
+  if (session.chairPerson && !hasExplicitChairSlot) {
     pushRole(session.chairPerson, {
       slotKey: `${session.key}-chair`,
       role: 'chair',
-      roleLabel: 'Presidente / Coordenação da Sessão',
-      partTitle: 'Presidência da Sessão',
+      roleLabel:
+        session.sessionTrack === 'weekend'
+          ? 'Presidente da Reunião (Fim de Semana)'
+          : 'Presidente / Coordenação da Sessão',
+      partTitle:
+        session.sessionTrack === 'weekend'
+          ? 'Presidente da Reunião (Fim de Semana)'
+          : 'Presidência da Sessão',
       room: 'Auditório Principal',
       dateLabel,
     });
