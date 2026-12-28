@@ -18,21 +18,31 @@ export function useSkeleton(eventId: string) {
   // Always-current registry: every write starts from here, never from a stale render closure.
   const registryRef = useRef<FlatRegistry>([]);
   const enqueueRef = useRef(createSerialQueue());
+  // Monotonic sequence guard prevents slow IndexedDB misses for a previous eventId from
+  // clobbering a newer eventId that already resolved synchronously from localStorage.
+  const loadSeqRef = useRef(0);
 
   const loadSkeleton = useCallback(async () => {
+    const reqId = ++loadSeqRef.current;
     if (!eventId) {
+      registryRef.current = [];
+      setFlatRegistry([]);
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
       const data = await storage.loadSkeleton(eventId);
+      if (loadSeqRef.current !== reqId) return;
       registryRef.current = data || [];
       setFlatRegistry(registryRef.current);
     } catch (e) {
+      if (loadSeqRef.current !== reqId) return;
       console.error('[Sekundo] Failed to load skeleton:', e);
     } finally {
-      setLoading(false);
+      if (loadSeqRef.current === reqId) {
+        setLoading(false);
+      }
     }
   }, [eventId]);
 

@@ -157,7 +157,7 @@ export default function SkeletonEditor() {
     updateNode,
     deleteNode,
     saveSkeleton,
-  } = useSkeleton(eventId);
+  } = useSkeleton(eventsLoading && !rawEventId ? '' : eventId);
 
   const flatRegistry = useMemo(() => rawFlatRegistry || [], [rawFlatRegistry]);
 
