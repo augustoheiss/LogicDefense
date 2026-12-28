@@ -1023,18 +1023,102 @@ export interface InferredSlotRequirement {
   requiresPartner: boolean;
   partnerCapability: CapabilityKey;
   scarcityPriority: number; // Lower number = solved earlier (Most-Constrained First)
+  skipAutoAssign?: boolean;
 }
 
 /**
  * Deterministically maps any schedule slot (by title, section index, or slot number)
  * to its required `CapabilityKey` and partner requirement.
+ * Supports both Midweek and Weekend (Plenary) weekly session tracks.
  */
 export function inferSlotRequiredCapability(
   slotLabel: string,
   sectionIndex: number = 0,
-  slotIndexInSection: number = 0
+  slotIndexInSection: number = 0,
+  sessionTrack?: 'midweek' | 'weekend'
 ): InferredSlotRequirement {
   const norm = normalizePersonKey(slotLabel);
+
+  // Special non-rotational events (Assemblies, Conventions, Visiting Circuit Overseer)
+  if (
+    norm.includes('assembleia') ||
+    norm.includes('asamblea') ||
+    norm.includes('congresso') ||
+    norm.includes('evento especial') ||
+    norm.includes('discurso final (sc)') ||
+    norm.includes('superintendente')
+  ) {
+    return {
+      primaryCapability: 'cap_plenaria_orador',
+      requiresPartner: false,
+      partnerCapability: 'cap_pratica_ajudante',
+      scarcityPriority: 99,
+      skipAutoAssign: true,
+    };
+  }
+
+  // Weekend / Plenary Track: Chairman (`Presidente da Reunião` / `Presidente Plenária`)
+  if (
+    norm.includes('presidente') ||
+    norm.includes('chairman') ||
+    norm.includes('presidencia')
+  ) {
+    return {
+      primaryCapability:
+        sessionTrack === 'weekend' ? 'cap_plenaria_presidente' : 'cap_presidencia_sessao',
+      requiresPartner: false,
+      partnerCapability: 'cap_pratica_ajudante',
+      scarcityPriority: 1,
+    };
+  }
+
+  // Weekend / Plenary Track: Watchtower / Plenary Reader (`Leitor de A Sentinela` / `Lector de La Atalaya`)
+  if (
+    (norm.includes('leitor') || norm.includes('lector') || norm.includes('reader')) &&
+    (sessionTrack === 'weekend' ||
+      norm.includes('sentinela') ||
+      norm.includes('atalaya') ||
+      norm.includes('watchtower') ||
+      norm.includes('plenaria'))
+  ) {
+    return {
+      primaryCapability: 'cap_plenaria_leitor',
+      requiresPartner: false,
+      partnerCapability: 'cap_pratica_ajudante',
+      scarcityPriority: 2,
+    };
+  }
+
+  // Weekend / Plenary Track: Watchtower / Plenary Conductor (`Estudo de A Sentinela` / `Condutor`)
+  if (
+    norm.includes('sentinela') ||
+    norm.includes('atalaya') ||
+    norm.includes('watchtower') ||
+    (sessionTrack === 'weekend' &&
+      (norm.includes('condutor') || norm.includes('estudo') || norm.includes('estudio')))
+  ) {
+    return {
+      primaryCapability: 'cap_plenaria_condutor',
+      requiresPartner: false,
+      partnerCapability: 'cap_plenaria_leitor',
+      scarcityPriority: 2,
+    };
+  }
+
+  // Weekend / Plenary Track: Public Talk Speaker (`Discurso Público` / `Orador`)
+  if (
+    norm.includes('discurso publico') ||
+    norm.includes('public talk') ||
+    norm.includes('orador') ||
+    norm.includes('palestra plenaria')
+  ) {
+    return {
+      primaryCapability: 'cap_plenaria_orador',
+      requiresPartner: false,
+      partnerCapability: 'cap_pratica_ajudante',
+      scarcityPriority: 1,
+    };
+  }
 
   // Block 3: Study / Team Review (30m) — requires Conductor + Reader (PT / ES / EN)
   if (
@@ -1319,38 +1403,80 @@ export function autoAssignScheduleRegistry(
       (headerMeta.sessionDate as string) ||
       `2026-10-${String(sessionsAssigned * 7).padStart(2, '0')}`;
 
+    const normHeader = normalizePersonKey(`${headerEntry.label || ''} ${headerMeta.sessionTheme || ''}`);
+    if (
+      headerMeta.isAssembly === true ||
+      normHeader.includes('assembleia') ||
+      normHeader.includes('asamblea')
+    ) {
+      continue;
+    }
+
+    const slotIdxs = sessionSlotIndices.get(sessionKey) || [];
+    const slotTextBlob = slotIdxs.map((i) => clonedRegistry[i]?.label || '').join(' ');
+    const isWeekendSession =
+      headerMeta.sessionTrack === 'weekend' ||
+      /fim de semana|fin de semana|weekend|sentinela|atalaya|watchtower|discurso publico|plenaria/i.test(
+        `${headerEntry.label || ''} ${headerMeta.sessionTheme || ''} ${slotTextBlob}`
+      );
+    const sessionTrack: 'midweek' | 'weekend' = isWeekendSession ? 'weekend' : 'midweek';
+
     const usedInSession = new Set<string>();
 
-    // 1. Assign Session Chair (`cap_presidencia_sessao`) — Most Constrained #1
-    const chairCandidate = pickBestCandidate(
-      participants,
-      'cap_presidencia_sessao',
-      usedInSession,
-      { preferredGroupTag: options.preferredGroupTag }
-    );
-    if (chairCandidate) {
-      usedInSession.add(chairCandidate.id);
-      headerMeta.chairPerson = chairCandidate.name;
-      headerEntry.value = chairCandidate.name;
-      recordAllocation(chairCandidate, sessionIsoDate);
-      slotsAssigned++;
+    const hasExplicitChairSlot =
+      isWeekendSession &&
+      slotIdxs.some((i) => {
+        const lbl = normalizePersonKey(clonedRegistry[i]?.label || '');
+        return lbl.includes('presidente') || lbl.includes('chairman');
+      });
+
+    // 1. Assign Session Chair (`cap_presidencia_sessao` for midweek, `cap_plenaria_presidente` for weekend)
+    if (!hasExplicitChairSlot) {
+      const chairCandidate = pickBestCandidate(
+        participants,
+        isWeekendSession ? 'cap_plenaria_presidente' : 'cap_presidencia_sessao',
+        usedInSession,
+        { preferredGroupTag: options.preferredGroupTag }
+      );
+      if (chairCandidate) {
+        usedInSession.add(chairCandidate.id);
+        headerMeta.chairPerson = chairCandidate.name;
+        headerEntry.value = chairCandidate.name;
+        recordAllocation(chairCandidate, sessionIsoDate);
+        slotsAssigned++;
+      }
     }
 
     // 2. Collect all slots in this session and sort by `scarcityPriority` (Most-Constrained First)
-    const slotIdxs = sessionSlotIndices.get(sessionKey) || [];
     const slotDescriptors = slotIdxs.map((registryIdx) => {
       const entry = clonedRegistry[registryIdx];
       const parts = entry.key.split('-');
       const sectionIdx = Math.max(0, parseInt(parts[1] || '1', 10) - 1);
       const slotIdxInSection = Math.max(0, parseInt(parts[2] || '1', 10) - 1);
-      const req = inferSlotRequiredCapability(entry.label, sectionIdx, slotIdxInSection);
+      const req = inferSlotRequiredCapability(
+        entry.label,
+        sectionIdx,
+        slotIdxInSection,
+        sessionTrack
+      );
       return { registryIdx, entry, req };
     });
 
     slotDescriptors.sort((a, b) => a.req.scarcityPriority - b.req.scarcityPriority);
 
     for (const desc of slotDescriptors) {
+      if (desc.req.skipAutoAssign) continue;
       const slotMeta = (desc.entry.meta || {}) as Record<string, any>;
+      // Preserve visiting/external public talk speakers already filled manually on weekend meetings
+      if (
+        isWeekendSession &&
+        desc.req.primaryCapability === 'cap_plenaria_orador' &&
+        String(slotMeta.assignedTo || desc.entry.value || '').trim().length > 0 &&
+        slotMeta.externalSpeaker === true
+      ) {
+        continue;
+      }
+
       const primary = pickBestCandidate(
         participants,
         desc.req.primaryCapability,
@@ -1397,6 +1523,11 @@ export function autoAssignScheduleRegistry(
         slotMeta.capabilityTags = primary.capabilityTags;
         slotMeta.requiredCapability = desc.req.primaryCapability;
 
+        if (isWeekendSession && desc.req.primaryCapability === 'cap_plenaria_presidente') {
+          headerMeta.chairPerson = primary.name;
+          headerEntry.value = primary.name;
+        }
+
         if (assistant) {
           slotMeta.assistantTo = assistant.name;
           slotMeta.assistantGroupTag = assistant.groupTag;
@@ -1409,31 +1540,33 @@ export function autoAssignScheduleRegistry(
       }
     }
 
-    // 3. Assign Opening & Closing (`cap_abertura_fechamento`) from remaining free participants
-    const openingCandidate = pickBestCandidate(
-      participants,
-      'cap_abertura_fechamento',
-      usedInSession,
-      { preferredGroupTag: options.preferredGroupTag }
-    );
-    if (openingCandidate) {
-      usedInSession.add(openingCandidate.id);
-      headerMeta.openingPrayer = openingCandidate.name;
-      recordAllocation(openingCandidate, sessionIsoDate);
-      slotsAssigned++;
-    }
+    // 3. Assign Opening & Closing (`cap_abertura_fechamento`) on Midweek sessions only
+    if (!isWeekendSession) {
+      const openingCandidate = pickBestCandidate(
+        participants,
+        'cap_abertura_fechamento',
+        usedInSession,
+        { preferredGroupTag: options.preferredGroupTag }
+      );
+      if (openingCandidate) {
+        usedInSession.add(openingCandidate.id);
+        headerMeta.openingPrayer = openingCandidate.name;
+        recordAllocation(openingCandidate, sessionIsoDate);
+        slotsAssigned++;
+      }
 
-    const closingCandidate = pickBestCandidate(
-      participants,
-      'cap_abertura_fechamento',
-      usedInSession,
-      { preferredGroupTag: options.preferredGroupTag }
-    );
-    if (closingCandidate) {
-      usedInSession.add(closingCandidate.id);
-      headerMeta.closingPrayer = closingCandidate.name;
-      recordAllocation(closingCandidate, sessionIsoDate);
-      slotsAssigned++;
+      const closingCandidate = pickBestCandidate(
+        participants,
+        'cap_abertura_fechamento',
+        usedInSession,
+        { preferredGroupTag: options.preferredGroupTag }
+      );
+      if (closingCandidate) {
+        usedInSession.add(closingCandidate.id);
+        headerMeta.closingPrayer = closingCandidate.name;
+        recordAllocation(closingCandidate, sessionIsoDate);
+        slotsAssigned++;
+      }
     }
   }
 

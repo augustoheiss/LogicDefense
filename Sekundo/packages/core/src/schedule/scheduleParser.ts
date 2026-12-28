@@ -22,6 +22,24 @@ export interface ScheduleParseOptions {
   unitName?: string;
   directory?: ParticipantProfile[];
   sectionColorPalette?: string[];
+  /** Starting session key index (default 1 -> '01', '02', ...). Useful when appending new sessions. */
+  startIndex?: number;
+}
+
+export interface GenerateWeeklySessionsOptions {
+  track: 'midweek' | 'weekend';
+  /** ISO date YYYY-MM-DD of the first session */
+  startIsoDate: string;
+  /** Number of consecutive weeks to generate (1..12, default 4) */
+  weeksCount?: number;
+  /** Default time label (e.g. '20:00' midweek, '10:00' weekend) */
+  startTime?: string;
+  unitName?: string;
+  /** Next root numeric session key (default 1) */
+  startIndex?: number;
+  /** Include Public Talk / Watchtower Conductor slots in weekend template (default true for speaker, false for fixed conductor) */
+  includePublicTalkSlot?: boolean;
+  includeConductorSlot?: boolean;
 }
 
 const DEFAULT_SECTION_PALETTE = [
@@ -88,6 +106,16 @@ export function parseProgramScheduleText(
   rawText: string,
   options: ScheduleParseOptions = {}
 ): FlatSkeletonEntry[] {
+  // Auto-detect Weekend (Plenary) schedule exports (e.g. "Reunião do fim de semana" / "Leitor de A Sentinela")
+  const hasTimedMidweekParts = /^\s*\d+\.\s+.+\(\d+\s*mins?\.?\)/im.test(rawText || '');
+  const hasWeekendMarkers =
+    /reuni[aã]o\s+do\s+fim\s+de\s+semana|reuni[oó]n\s+de\s+fin\s+de\s+semana|leitor\s+de\s+a\s+sentinela|lector\s+de\s+la\s+atalaya|weekend\s+meeting/i.test(
+      rawText || ''
+    );
+  if (hasWeekendMarkers && !hasTimedMidweekParts) {
+    return parseWeekendScheduleText(rawText, options);
+  }
+
   const palette = options.sectionColorPalette || DEFAULT_SECTION_PALETTE;
   const lines = (rawText || '')
     .split(/\r?\n/)
@@ -97,7 +125,7 @@ export function parseProgramScheduleText(
   const entries: FlatSkeletonEntry[] = [];
   let detectedUnitName = options.unitName || '';
 
-  let sessionIndex = 0;
+  let sessionIndex = Math.max(0, (options.startIndex ?? 1) - 1);
   let sectionIndex = 0;
   let slotIndex = 0;
   let currentSessionEntry: FlatSkeletonEntry | null = null;
@@ -290,6 +318,536 @@ export function parseProgramScheduleText(
 
   if (options.directory && options.directory.length > 0) {
     return enrichRegistryWithDirectory(entries, options.directory);
+  }
+
+  return entries;
+}
+
+const PT_MONTH_NAMES = [
+  'janeiro',
+  'fevereiro',
+  'março',
+  'abril',
+  'maio',
+  'junho',
+  'julho',
+  'agosto',
+  'setembro',
+  'outubro',
+  'novembro',
+  'dezembro',
+];
+
+function formatIsoDateToPtLong(isoDate: string): string {
+  const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return isoDate;
+  const day = parseInt(m[3], 10);
+  const monthIdx = Math.max(0, Math.min(11, parseInt(m[2], 10) - 1));
+  return `${day} de ${PT_MONTH_NAMES[monthIdx]} de ${m[1]}`;
+}
+
+function addDaysIso(isoDate: string, days: number): string {
+  const dt = new Date(`${isoDate}T12:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return isoDate;
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Parses raw Weekend (Plenary) schedule text — such as PDF/text exports with
+ * date + time headers (`6 de dezembro de 2026 | 10:00`), `Presidente <Name>`,
+ * `Leitor de A Sentinela <Name>`, quoted public talks, speakers, song cues,
+ * and special events (`Assembleia de Circuito`).
+ */
+export function parseWeekendScheduleText(
+  rawText: string,
+  options: ScheduleParseOptions = {}
+): FlatSkeletonEntry[] {
+  const lines = (rawText || '')
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\u00A0/g, ' ').trim())
+    .filter((l) => l.length > 0);
+
+  const entries: FlatSkeletonEntry[] = [];
+  let detectedUnitName = options.unitName || '';
+  let sessionIndex = Math.max(0, (options.startIndex ?? 1) - 1);
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+
+  const dateLineRegex = /^(\d{1,2}\s+de\s+[a-zA-Zçãõáéíóú]+\s+de\s+\d{4})(?:\s*\|\s*(\d{1,2}:\d{2}))?(?:\s*\|\s*(.*))?$/i;
+
+  interface WeekendDraft {
+    rawDateLabel: string;
+    isoDate: string;
+    timeLabel: string;
+    extraTitle: string;
+    chairPerson: string;
+    watchtowerReader: string;
+    watchtowerConductor: string;
+    talks: Array<{ title: string; speaker: string }>;
+    songCue: string;
+    specialEvent: string;
+  }
+
+  const drafts: WeekendDraft[] = [];
+  let current: WeekendDraft | null = null;
+  let pendingTalkTitle = '';
+
+  const flushPendingTalk = (speaker: string) => {
+    if (!current || !pendingTalkTitle) return;
+    current.talks.push({ title: pendingTalkTitle, speaker: speaker.trim() });
+    pendingTalkTitle = '';
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+
+    // Skip export timestamps like "26/12/2026, 14:16:23"
+    if (/^\d{2}\/\d{2}\/\d{4},\s*\d{2}:\d{2}/.test(line)) continue;
+
+    // Header line with unit name
+    if (/reuni[aã]o\s+do\s+fim\s+de\s+semana|reuni[oó]n\s+de\s+fin\s+de\s+semana|weekend\s+meeting/i.test(line)) {
+      if (!detectedUnitName) {
+        const cleaned = line
+          .replace(/reuni[aã]o\s+do\s+fim\s+de\s+semana.*$/i, '')
+          .replace(/reuni[oó]n\s+de\s+fin\s+de\s+semana.*$/i, '')
+          .replace(/weekend\s+meeting.*$/i, '')
+          .trim();
+        if (cleaned) detectedUnitName = cleaned;
+      }
+      continue;
+    }
+
+    const dm = line.match(dateLineRegex);
+    if (dm) {
+      if (current && pendingTalkTitle) flushPendingTalk('');
+      const rawDateLabel = dm[1].trim();
+      const isoDate = parseLocalizedDateToISO(rawDateLabel) || rawDateLabel;
+      current = {
+        rawDateLabel,
+        isoDate,
+        timeLabel: (dm[2] || '').trim(),
+        extraTitle: (dm[3] || '').trim(),
+        chairPerson: '',
+        watchtowerReader: '',
+        watchtowerConductor: '',
+        talks: [],
+        songCue: '',
+        specialEvent: '',
+      };
+      drafts.push(current);
+      continue;
+    }
+
+    if (!current) continue;
+
+    // Quoted talk title followed inline by "Presidente <Name>"
+    const quoteAndPres = line.match(/^[""“](.+?)[""”]\s+Presidente\s*(.*)$/i);
+    if (quoteAndPres) {
+      if (pendingTalkTitle) flushPendingTalk('');
+      pendingTalkTitle = quoteAndPres[1].trim();
+      const presName = quoteAndPres[2].trim();
+      if (presName) current.chairPerson = presName;
+      continue;
+    }
+
+    // Standalone "Presidente <Name>"
+    if (/^Presidente\b/i.test(line)) {
+      if (pendingTalkTitle) flushPendingTalk('');
+      const presName = line.replace(/^Presidente(?:\s+da\s+Reuni[aã]o)?\s*[:|-]?\s*/i, '').trim();
+      if (presName) current.chairPerson = presName;
+      continue;
+    }
+
+    // Watchtower Reader (`Leitor de A Sentinela` / `Lector de La Atalaya`)
+    if (/^(?:Leitor\s+de\s+A\s+Sentinela|Lector\s+de\s+La\s+Atalaya|Watchtower\s+Reader|Leitor\s+Plen[aá]ria)\b/i.test(line)) {
+      if (pendingTalkTitle) flushPendingTalk('');
+      const reader = line
+        .replace(
+          /^(?:Leitor\s+de\s+A\s+Sentinela|Lector\s+de\s+La\s+Atalaya|Watchtower\s+Reader|Leitor\s+Plen[aá]ria)\s*[:|-]?\s*/i,
+          ''
+        )
+        .trim();
+      current.watchtowerReader = reader;
+      continue;
+    }
+
+    // Watchtower Conductor
+    if (/^(?:Condutor\s+de\s+A\s+Sentinela|Conductor\s+de\s+La\s+Atalaya|Estudo\s+de\s+A\s+Sentinela)\b/i.test(line)) {
+      if (pendingTalkTitle) flushPendingTalk('');
+      const cond = line
+        .replace(
+          /^(?:Condutor\s+de\s+A\s+Sentinela|Conductor\s+de\s+La\s+Atalaya|Estudo\s+de\s+A\s+Sentinela)\s*[:|-]?\s*/i,
+          ''
+        )
+        .trim();
+      current.watchtowerConductor = cond;
+      continue;
+    }
+
+    // Song cue
+    if (/^(?:C[aâ]ntico|Canci[oó]n|Song|Vinheta)\s+\d+/i.test(line)) {
+      if (pendingTalkTitle) flushPendingTalk('');
+      current.songCue = line.trim();
+      continue;
+    }
+
+    // Assembly / Convention special event
+    if (/^(?:Assembleia|Asamblea|Congresso|Congreso|Evento\s+Especial)/i.test(line)) {
+      if (pendingTalkTitle) flushPendingTalk('');
+      current.specialEvent = line.trim();
+      continue;
+    }
+
+    // Quoted talk title on its own line
+    const quoteOnly = line.match(/^[""“](.+?)[""”]$/);
+    if (quoteOnly) {
+      if (pendingTalkTitle) flushPendingTalk('');
+      pendingTalkTitle = quoteOnly[1].trim();
+      continue;
+    }
+
+    // If a talk title is pending, this line is its speaker (and congregation/role)
+    if (pendingTalkTitle) {
+      flushPendingTalk(line);
+      continue;
+    }
+  }
+  if (current && pendingTalkTitle) flushPendingTalk('');
+
+  // Deduplicate by ISO date keeping the richer draft (e.g. if Dec & Jan exports overlap on 31/01)
+  const dedupedByDate = new Map<string, WeekendDraft>();
+  for (const d of drafts) {
+    const existing = dedupedByDate.get(d.isoDate);
+    if (!existing) {
+      dedupedByDate.set(d.isoDate, d);
+    } else {
+      const score = (x: WeekendDraft) =>
+        (x.chairPerson ? 2 : 0) +
+        (x.watchtowerReader ? 2 : 0) +
+        (x.specialEvent ? 3 : 0) +
+        x.talks.length * 2;
+      if (score(d) >= score(existing)) {
+        dedupedByDate.set(d.isoDate, {
+          ...existing,
+          ...d,
+          chairPerson: d.chairPerson || existing.chairPerson,
+          watchtowerReader: d.watchtowerReader || existing.watchtowerReader,
+          watchtowerConductor: d.watchtowerConductor || existing.watchtowerConductor,
+          specialEvent: d.specialEvent || existing.specialEvent,
+          songCue: d.songCue || existing.songCue,
+          talks: d.talks.length > 0 ? d.talks : existing.talks,
+          timeLabel: d.timeLabel || existing.timeLabel,
+        });
+      }
+    }
+  }
+
+  const orderedDrafts = Array.from(dedupedByDate.values()).sort((a, b) =>
+    a.isoDate.localeCompare(b.isoDate)
+  );
+
+  for (const d of orderedDrafts) {
+    sessionIndex++;
+    const sessionKey = pad2(sessionIndex);
+    const isAssembly = Boolean(d.specialEvent && /assembleia|asamblea|congresso/i.test(d.specialEvent));
+    const isCircuitVisit = d.talks.some((t) => /superintendente/i.test(t.speaker));
+    const themeLabel =
+      d.specialEvent ||
+      (isCircuitVisit ? 'Fim de Semana (Visita SC)' : d.extraTitle || 'Reunião de Fim de Semana');
+    const headerLabel = d.timeLabel
+      ? `${d.rawDateLabel} | ${d.timeLabel} | ${themeLabel}`
+      : `${d.rawDateLabel} | ${themeLabel}`;
+
+    entries.push({
+      key: sessionKey,
+      type: 'header',
+      label: headerLabel,
+      value: d.chairPerson,
+      email: '',
+      meta: {
+        _enginePartition: 'roster_assignments',
+        sessionTrack: 'weekend',
+        sessionDate: d.isoDate,
+        sessionTheme: themeLabel,
+        unitName: detectedUnitName || undefined,
+        chairPerson: d.chairPerson || undefined,
+        closingCue: d.songCue || undefined,
+        isAssembly,
+      },
+    });
+
+    const secKey = `${sessionKey}-01`;
+    entries.push({
+      key: secKey,
+      type: 'header',
+      label: isAssembly ? 'EVENTO ESPECIAL' : 'REUNIÃO DE FIM DE SEMANA (PLENÁRIA)',
+      value: '',
+      email: '',
+      meta: {
+        _enginePartition: 'roster_assignments',
+        sessionTrack: 'weekend',
+        accentColor: isAssembly ? '#7C3AED' : '#2563EB',
+        sectionIndex: 1,
+        sessionDate: d.isoDate,
+      },
+    });
+
+    let slotIdx = 0;
+    const pushSlot = (
+      label: string,
+      assignee: string,
+      durationMinutes: number,
+      requiredCapability: string,
+      extraMeta: Record<string, any> = {}
+    ) => {
+      slotIdx++;
+      entries.push({
+        key: `${secKey}-${pad2(slotIdx)}`,
+        type: 'slot',
+        label,
+        value: assignee,
+        email: '',
+        meta: {
+          _enginePartition: 'roster_assignments',
+          sessionTrack: 'weekend',
+          partNumber: slotIdx,
+          assignedTo: assignee,
+          durationMinutes,
+          plannedDurationSec: durationMinutes * 60,
+          room: isAssembly ? 'Salão de Assembleias' : 'Auditório Principal',
+          sessionDate: d.isoDate,
+          sessionTheme: themeLabel,
+          requiredCapability,
+          readinessState: assignee ? 'ready' : 'pending',
+          confirmed: Boolean(assignee),
+          ...extraMeta,
+        },
+      });
+    };
+
+    if (isAssembly) {
+      pushSlot(
+        `Evento Especial: ${d.specialEvent}`,
+        'Congregação (Sem reunião local)',
+        0,
+        'cap_plenaria_orador',
+        { externalSpeaker: true }
+      );
+      continue;
+    }
+
+    pushSlot('Presidente da Reunião', d.chairPerson, 5, 'cap_plenaria_presidente');
+
+    if (d.talks.length > 0) {
+      d.talks.forEach((talk, tIdx) => {
+        const isFinalSC = tIdx > 0 && /superintendente/i.test(talk.speaker);
+        const talkLabel = isFinalSC
+          ? `Discurso Final (SC): "${talk.title}"`
+          : `Discurso Público: "${talk.title}"`;
+        pushSlot(talkLabel, talk.speaker, 30, 'cap_plenaria_orador', {
+          externalSpeaker: /superintendente/i.test(talk.speaker) || Boolean(talk.speaker),
+        });
+      });
+    }
+
+    if (d.watchtowerConductor) {
+      pushSlot('Condutor de A Sentinela', d.watchtowerConductor, 60, 'cap_plenaria_condutor');
+    }
+
+    if (d.watchtowerReader || !isCircuitVisit) {
+      pushSlot('Leitor de A Sentinela', d.watchtowerReader, 60, 'cap_plenaria_leitor');
+    }
+  }
+
+  if (options.directory && options.directory.length > 0) {
+    return enrichRegistryWithDirectory(entries, options.directory);
+  }
+
+  return entries;
+}
+
+/**
+ * Generates clean-room weekly session templates (`midweek` or `weekend`) ready for
+ * manual editing or 1-click FIFO Auto-Assign inside Schedule Hub.
+ */
+export function generateWeeklySessionsTemplate(
+  options: GenerateWeeklySessionsOptions
+): FlatSkeletonEntry[] {
+  const weeksCount = Math.max(1, Math.min(12, Math.floor(options.weeksCount ?? 4)));
+  const startIdx = Math.max(1, Math.floor(options.startIndex ?? 1));
+  const isWeekend = options.track === 'weekend';
+  const startTime = options.startTime || (isWeekend ? '10:00' : '20:00');
+  const unitName = (options.unitName || '').trim() || undefined;
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const entries: FlatSkeletonEntry[] = [];
+
+  for (let w = 0; w < weeksCount; w++) {
+    const isoDate = addDaysIso(options.startIsoDate, w * 7);
+    const ptDate = formatIsoDateToPtLong(isoDate);
+    const sessionKey = pad2(startIdx + w);
+
+    if (isWeekend) {
+      const theme = 'Reunião de Fim de Semana';
+      entries.push({
+        key: sessionKey,
+        type: 'header',
+        label: `${ptDate} | ${startTime} | ${theme}`,
+        value: '',
+        email: '',
+        meta: {
+          _enginePartition: 'roster_assignments',
+          sessionTrack: 'weekend',
+          sessionDate: isoDate,
+          sessionTheme: theme,
+          unitName,
+          chairPerson: '',
+          isAssembly: false,
+        },
+      });
+      const secKey = `${sessionKey}-01`;
+      entries.push({
+        key: secKey,
+        type: 'header',
+        label: 'REUNIÃO DE FIM DE SEMANA (PLENÁRIA)',
+        value: '',
+        email: '',
+        meta: {
+          _enginePartition: 'roster_assignments',
+          sessionTrack: 'weekend',
+          accentColor: '#2563EB',
+          sectionIndex: 1,
+          sessionDate: isoDate,
+        },
+      });
+
+      let slotNum = 0;
+      const addSlot = (label: string, mins: number, cap: string) => {
+        slotNum++;
+        entries.push({
+          key: `${secKey}-${pad2(slotNum)}`,
+          type: 'slot',
+          label,
+          value: '',
+          email: '',
+          meta: {
+            _enginePartition: 'roster_assignments',
+            sessionTrack: 'weekend',
+            partNumber: slotNum,
+            assignedTo: '',
+            durationMinutes: mins,
+            plannedDurationSec: mins * 60,
+            room: 'Auditório Principal',
+            sessionDate: isoDate,
+            sessionTheme: theme,
+            requiredCapability: cap,
+            readinessState: 'pending',
+            confirmed: false,
+          },
+        });
+      };
+
+      addSlot('Presidente da Reunião', 5, 'cap_plenaria_presidente');
+      if (options.includePublicTalkSlot !== false) {
+        addSlot('Discurso Público', 30, 'cap_plenaria_orador');
+      }
+      if (options.includeConductorSlot === true) {
+        addSlot('Condutor de A Sentinela', 60, 'cap_plenaria_condutor');
+      }
+      addSlot('Leitor de A Sentinela', 60, 'cap_plenaria_leitor');
+    } else {
+      const theme = `Semana ${startIdx + w}`;
+      entries.push({
+        key: sessionKey,
+        type: 'header',
+        label: `${ptDate} | ${startTime} | ${theme}`,
+        value: '',
+        email: '',
+        meta: {
+          _enginePartition: 'roster_assignments',
+          sessionTrack: 'midweek',
+          sessionDate: isoDate,
+          sessionTheme: theme,
+          unitName,
+          chairPerson: '',
+          openingPrayer: '',
+          closingPrayer: '',
+          isAssembly: false,
+        },
+      });
+
+      const sectionsSpec = [
+        {
+          secIdx: 1,
+          title: 'TESOUROS DA PALAVRA DE DEUS',
+          color: '#3D5B65',
+          slots: [
+            { num: 1, label: '1. Tema Central (10 min)', mins: 10, cap: 'cap_tema_central' },
+            { num: 2, label: '2. Joias Espirituais (10 min)', mins: 10, cap: 'cap_analise_aprofundada' },
+            { num: 3, label: '3. Leitura da Bíblia (4 min)', mins: 4, cap: 'cap_leitura_tecnica' },
+          ],
+        },
+        {
+          secIdx: 2,
+          title: 'FAÇA SEU MELHOR NO MINISTÉRIO',
+          color: '#9A7420',
+          slots: [
+            { num: 4, label: '4. Iniciando conversas (3 min)', mins: 3, cap: 'cap_pratica_1_titular' },
+            { num: 5, label: '5. Cultivando o interesse (4 min)', mins: 4, cap: 'cap_pratica_2_titular' },
+            { num: 6, label: '6. Fazendo discípulos (5 min)', mins: 5, cap: 'cap_pratica_3_titular' },
+          ],
+        },
+        {
+          secIdx: 3,
+          title: 'NOSSA VIDA CRISTÃ',
+          color: '#80241E',
+          slots: [
+            { num: 7, label: '7. Aplicação Operacional (15 min)', mins: 15, cap: 'cap_modulo_operacional_1' },
+            { num: 8, label: '8. Estudo Bíblico de Congregação (30 min)', mins: 30, cap: 'cap_estudo_dirigido_condutor' },
+          ],
+        },
+      ];
+
+      for (const sec of sectionsSpec) {
+        const secKey = `${sessionKey}-${pad2(sec.secIdx)}`;
+        entries.push({
+          key: secKey,
+          type: 'header',
+          label: sec.title,
+          value: '',
+          email: '',
+          meta: {
+            _enginePartition: 'roster_assignments',
+            sessionTrack: 'midweek',
+            accentColor: sec.color,
+            sectionIndex: sec.secIdx,
+            sessionDate: isoDate,
+          },
+        });
+        sec.slots.forEach((sl, slIdx) => {
+          entries.push({
+            key: `${secKey}-${pad2(slIdx + 1)}`,
+            type: 'slot',
+            label: sl.label,
+            value: '',
+            email: '',
+            meta: {
+              _enginePartition: 'roster_assignments',
+              sessionTrack: 'midweek',
+              partNumber: sl.num,
+              assignedTo: '',
+              durationMinutes: sl.mins,
+              plannedDurationSec: sl.mins * 60,
+              room: 'Auditório Principal',
+              sessionDate: isoDate,
+              sessionTheme: theme,
+              requiredCapability: sl.cap,
+              readinessState: 'pending',
+              confirmed: false,
+            },
+          });
+        });
+      }
+    }
   }
 
   return entries;

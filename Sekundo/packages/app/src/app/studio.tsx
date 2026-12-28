@@ -18,12 +18,22 @@ import {
   buildTerritoriosS13HistoricalRegistry,
   isSampleTerritorySeedRegistry,
   selectEnginePartitionNodes,
+  extractStructuredSessions,
+  filterScheduleRegistryByTrack,
   compileSdocToPdf,
   S89_4UP_SDOC_YAML,
   type FlatSkeletonEntry,
+  type SessionTrack,
 } from '@sekundo/core';
 import { useSkeleton } from '../hooks/useSkeleton';
+import { useLocalEvent } from '../hooks/useLocalEvent';
 import { useSdocDocument } from '../hooks/useSdocDocument';
+import {
+  resolvePreferredWorkspaceEvent,
+  rememberLastActiveEventId,
+  isDriveLinkedEvent,
+  getSpaceBadgeLabel,
+} from '../sync/driveWorkspaceStore';
 import {
   loadSavedScheduleRegistry,
   loadSavedTerritoryRegistry,
@@ -40,8 +50,33 @@ import { SekundoAppShell, SekundoButton } from '../components/ui/kit';
 export default function StudioScreen() {
   const router = useRouter();
   const styles = useThemedStyles(rawStyles);
-  const params = useLocalSearchParams<{ id?: string; preset?: string }>();
-  const eventId = params.id || 'seed-programacao';
+  const params = useLocalSearchParams<{ id?: string; preset?: string; track?: string }>();
+  const { events, loading: eventsLoading } = useLocalEvent();
+  const [selectedEventId, setSelectedEventId] = useState<string>('');
+
+  const operationalEvents = useMemo(
+    () => events.filter((e) => e.config.driveSync?.spaceId !== 'admin_governance'),
+    [events]
+  );
+
+  const activeEvent = useMemo(() => {
+    const preferred = resolvePreferredWorkspaceEvent(
+      selectedEventId || params.id,
+      operationalEvents.length > 0 ? operationalEvents : events,
+      { excludeAdminGovernance: true }
+    );
+    return preferred;
+  }, [selectedEventId, params.id, operationalEvents, events]);
+
+  const eventId = activeEvent?.config.id || (params.id && params.id !== 'seed-programacao' ? params.id : 'seed-programacao');
+  const eventDisplayName = activeEvent?.config.name || 'Programação Semanal';
+
+  useEffect(() => {
+    if (activeEvent?.config.id) {
+      rememberLastActiveEventId(activeEvent.config.id);
+    }
+  }, [activeEvent?.config.id]);
+
   const { width: windowWidth } = useWindowDimensions();
   const [isHydrated, setIsHydrated] = useState(false);
   useEffect(() => {
@@ -53,13 +88,17 @@ export default function StudioScreen() {
   const [dataSourceMode, setDataSourceMode] = useState<'reuniao' | 'territorios' | 'avulso'>(
     params.preset === 'territorios-multiciclo' ? 'territorios' : 'reuniao'
   );
-  const { flatRegistry } = useSkeleton(eventId);
+  const [scheduleTrack, setScheduleTrack] = useState<'all' | SessionTrack>(
+    params.track === 'weekend' || params.track === 'midweek' ? params.track : 'all'
+  );
+  const { flatRegistry, loading: skeletonLoading } = useSkeleton(eventId);
   const [savedScheduleRegistry, setSavedScheduleRegistry] = useState<FlatSkeletonEntry[] | null>(
     null
   );
   const [savedTerritoryRegistry, setSavedTerritoryRegistry] = useState<FlatSkeletonEntry[] | null>(
     null
   );
+  const [storageLoaded, setStorageLoaded] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -86,6 +125,8 @@ export default function StudioScreen() {
         }
       } catch {
         // ignore
+      } finally {
+        if (active) setStorageLoaded(true);
       }
     })();
     return () => {
@@ -93,34 +134,96 @@ export default function StudioScreen() {
     };
   }, []);
 
+  const realRosterRegistry = useMemo(() => {
+    const partitionedRoster = selectEnginePartitionNodes(flatRegistry, 'roster_assignments');
+    if (partitionedRoster.length > 0) return partitionedRoster;
+    if (!activeEvent && savedScheduleRegistry && savedScheduleRegistry.length > 0) {
+      return savedScheduleRegistry;
+    }
+    return [];
+  }, [flatRegistry, activeEvent, savedScheduleRegistry]);
+
+  const realTerritoryRegistry = useMemo(() => {
+    const partitioned = selectEnginePartitionNodes(flatRegistry, 'territory_logistics');
+    if (partitioned.length > 0 && !isSampleTerritorySeedRegistry(partitioned)) {
+      return partitioned;
+    }
+    if (
+      !activeEvent &&
+      savedTerritoryRegistry &&
+      savedTerritoryRegistry.length > 0 &&
+      !isSampleTerritorySeedRegistry(savedTerritoryRegistry)
+    ) {
+      return savedTerritoryRegistry;
+    }
+    if (partitioned.length > 0) return partitioned;
+    return [];
+  }, [flatRegistry, activeEvent, savedTerritoryRegistry]);
+
+  const trackCounts = useMemo(() => {
+    const sessions = extractStructuredSessions(realRosterRegistry);
+    let midweek = 0;
+    let weekend = 0;
+    for (const s of sessions) {
+      if (s.sessionTrack === 'weekend') weekend++;
+      else midweek++;
+    }
+    return { all: sessions.length, midweek, weekend };
+  }, [realRosterRegistry]);
+
+  const filteredRosterRegistry = useMemo(() => {
+    if (realRosterRegistry.length === 0) return [];
+    if (scheduleTrack === 'all') return realRosterRegistry;
+    return filterScheduleRegistryByTrack(realRosterRegistry, scheduleTrack);
+  }, [realRosterRegistry, scheduleTrack]);
+
+  const isUsingDemoFallback =
+    dataSourceMode === 'reuniao'
+      ? realRosterRegistry.length === 0
+      : dataSourceMode === 'territorios'
+      ? realTerritoryRegistry.length === 0
+      : false;
+
   const effectiveRegistry = useMemo(() => {
     if (dataSourceMode === 'avulso') return [];
     if (dataSourceMode === 'territorios') {
-      const partitioned = selectEnginePartitionNodes(flatRegistry, 'territory_logistics');
-      if (partitioned.length > 0 && !isSampleTerritorySeedRegistry(partitioned)) {
-        return partitioned;
-      }
-      if (
-        savedTerritoryRegistry &&
-        savedTerritoryRegistry.length > 0 &&
-        !isSampleTerritorySeedRegistry(savedTerritoryRegistry)
-      ) {
+      if (realTerritoryRegistry.length > 0) return realTerritoryRegistry;
+      if (savedTerritoryRegistry && savedTerritoryRegistry.length > 0) {
         return savedTerritoryRegistry;
       }
-      if (partitioned.length > 0) return partitioned;
-      if (savedTerritoryRegistry && savedTerritoryRegistry.length > 0) return savedTerritoryRegistry;
       return buildTerritoriosS13HistoricalRegistry();
     }
-    const partitionedRoster = selectEnginePartitionNodes(flatRegistry, 'roster_assignments');
-    if (partitionedRoster.length > 0) return partitionedRoster;
+    if (filteredRosterRegistry.length > 0) return filteredRosterRegistry;
+    if (realRosterRegistry.length > 0) return realRosterRegistry;
     if (savedScheduleRegistry && savedScheduleRegistry.length > 0) return savedScheduleRegistry;
     return buildProgramacaoReuniaoRegistry();
-  }, [flatRegistry, dataSourceMode, savedScheduleRegistry, savedTerritoryRegistry]);
+  }, [
+    dataSourceMode,
+    realTerritoryRegistry,
+    savedTerritoryRegistry,
+    filteredRosterRegistry,
+    realRosterRegistry,
+    savedScheduleRegistry,
+  ]);
+
+  const boardTitle =
+    scheduleTrack === 'weekend'
+      ? 'QUADRO DE DESIGNACOES — FIM DE SEMANA'
+      : scheduleTrack === 'midweek'
+      ? 'QUADRO DE DESIGNACOES — MEIO DE SEMANA'
+      : 'QUADRO DE DESIGNACOES';
+
+  const isRegistryReady = !eventsLoading && !skeletonLoading && storageLoaded;
 
   const doc = useSdocDocument({
     eventId,
-    eventName: dataSourceMode === 'territorios' ? 'Registro de Territórios Multi-Ciclo' : 'Programação Semanal',
+    eventName:
+      dataSourceMode === 'territorios'
+        ? `${eventDisplayName} — Territórios`
+        : eventDisplayName,
+    boardTitle,
     registry: effectiveRegistry,
+    isRegistryReady,
     initialPreset:
       params.preset === 'territorios-multiciclo'
         ? 'territorios-multiciclo'
@@ -185,6 +288,7 @@ export default function StudioScreen() {
     preset: 'quadro-designacoes' | 'fichas-4up' | 'territorios-multiciclo' | 'auto' | string
   ) => {
     let targetRegistry = effectiveRegistry;
+    let titleOverride = boardTitle;
     if (
       preset.startsWith('board:') ||
       preset.startsWith('board-format:') ||
@@ -193,24 +297,84 @@ export default function StudioScreen() {
       preset.endsWith('-4up')
     ) {
       setDataSourceMode('reuniao');
-      const partitionedRoster = selectEnginePartitionNodes(flatRegistry, 'roster_assignments');
       targetRegistry =
-        partitionedRoster.length > 0
-          ? partitionedRoster
+        filteredRosterRegistry.length > 0
+          ? filteredRosterRegistry
+          : realRosterRegistry.length > 0
+          ? realRosterRegistry
           : savedScheduleRegistry && savedScheduleRegistry.length > 0
           ? savedScheduleRegistry
           : buildProgramacaoReuniaoRegistry();
     } else if (preset !== 'auto') {
       setDataSourceMode('territorios');
-      const partitionedTerr = selectEnginePartitionNodes(flatRegistry, 'territory_logistics');
+      titleOverride = 'REGISTRO DE TERRITORIOS';
       targetRegistry =
-        partitionedTerr.length > 0
-          ? partitionedTerr
+        realTerritoryRegistry.length > 0
+          ? realTerritoryRegistry
           : savedTerritoryRegistry && savedTerritoryRegistry.length > 0
           ? savedTerritoryRegistry
           : buildTerritoriosS13HistoricalRegistry();
     }
-    doc.loadBuiltinPreset(preset, targetRegistry);
+    doc.loadBuiltinPreset(preset, targetRegistry, {
+      title: titleOverride,
+      subtitle: `${eventDisplayName} — Folha Unica para Quadro de Avisos`,
+    });
+  };
+
+  const handleSwitchScheduleTrack = (nextTrack: 'all' | SessionTrack) => {
+    setDataSourceMode('reuniao');
+    setScheduleTrack(nextTrack);
+    const nextReg =
+      nextTrack === 'all'
+        ? realRosterRegistry
+        : filterScheduleRegistryByTrack(realRosterRegistry, nextTrack);
+    const nextTitle =
+      nextTrack === 'weekend'
+        ? 'QUADRO DE DESIGNACOES — FIM DE SEMANA'
+        : nextTrack === 'midweek'
+        ? 'QUADRO DE DESIGNACOES — MEIO DE SEMANA'
+        : 'QUADRO DE DESIGNACOES';
+    if (nextReg.length > 0) {
+      doc.loadBuiltinPreset('quadro-designacoes', nextReg, {
+        title: nextTitle,
+        subtitle: `${eventDisplayName} — Folha Unica para Quadro de Avisos`,
+      });
+    } else {
+      doc.setStatusMessage(
+        nextTrack === 'weekend'
+          ? 'ℹ️ Ainda não há reuniões de Fim de Semana nesta base. Crie ou importe em Programação → Nova Reunião.'
+          : 'ℹ️ Nenhuma reunião encontrada nesta trilha para a base selecionada.'
+      );
+    }
+  };
+
+  const handleRefreshFromLiveBase = () => {
+    if (dataSourceMode === 'territorios') {
+      const target =
+        realTerritoryRegistry.length > 0
+          ? realTerritoryRegistry
+          : buildTerritoriosS13HistoricalRegistry();
+      doc.loadBuiltinPreset('territorios-multiciclo', target, {
+        title: 'REGISTRO DE TERRITORIOS',
+        subtitle: `${eventDisplayName} — Territórios`,
+      });
+      return;
+    }
+    const target =
+      filteredRosterRegistry.length > 0
+        ? filteredRosterRegistry
+        : realRosterRegistry.length > 0
+        ? realRosterRegistry
+        : buildProgramacaoReuniaoRegistry();
+    doc.loadBuiltinPreset('quadro-designacoes', target, {
+      title: boardTitle,
+      subtitle: `${eventDisplayName} — Folha Unica para Quadro de Avisos`,
+    });
+    doc.setStatusMessage(
+      realRosterRegistry.length > 0
+        ? `🔄 Atualizado com dados reais de "${eventDisplayName}" (${extractStructuredSessions(target).length} sessões).`
+        : 'ℹ️ Base sem sessões reais cadastradas — exibindo modelo de exemplo.'
+    );
   };
 
   const bannerText = doc.ingestionStage
@@ -294,7 +458,11 @@ export default function StudioScreen() {
       activeRoute="studio"
       variant="canvas"
       title="Estúdio Documental YAML ⇄ PDF"
-      subtitle="Composição vetorial em milímetros, 6 Templates (A3/A4/A5/Carta/Tabloid), AcroForms e Smart PDF offline"
+      subtitle={
+        activeEvent && isDriveLinkedEvent(activeEvent)
+          ? `☁️ Google Drive (${getSpaceBadgeLabel(activeEvent.config.driveSync?.spaceId)}) · ${eventDisplayName}`
+          : `Composição vetorial em milímetros · ${eventDisplayName}`
+      }
       eventId={eventId}
       headerRight={
         <SekundoButton
@@ -306,6 +474,139 @@ export default function StudioScreen() {
         />
       }
     >
+      {/* Live Workspace Data Source & Base Bar */}
+      <View style={styles.dataSourceBar}>
+        <View style={styles.dataSourceGroup}>
+          <View
+            style={[
+              styles.sourceStatusBadge,
+              isUsingDemoFallback ? styles.sourceStatusDemo : styles.sourceStatusLive,
+            ]}
+          >
+            <Text style={styles.sourceStatusText} numberOfLines={1}>
+              {isUsingDemoFallback
+                ? '🧪 Modo Exemplo (base sem sessões)'
+                : activeEvent && isDriveLinkedEvent(activeEvent)
+                ? `☁️ Base Real: ${eventDisplayName}`
+                : `💾 Base Local: ${eventDisplayName}`}
+            </Text>
+          </View>
+
+          {operationalEvents.length > 1 &&
+            operationalEvents.map((ev) => {
+              const isSelected = ev.config.id === eventId;
+              const prefix = isDriveLinkedEvent(ev) ? '☁️ ' : '💾 ';
+              return (
+                <TouchableOpacity
+                  key={ev.config.id}
+                  testID={`studio-base-${ev.config.id}`}
+                  style={[styles.sourceChip, isSelected && styles.sourceChipActive]}
+                  onPress={() => {
+                    setSelectedEventId(ev.config.id);
+                    rememberLastActiveEventId(ev.config.id);
+                  }}
+                >
+                  <Text
+                    style={[styles.sourceChipText, isSelected && styles.sourceChipTextActive]}
+                    numberOfLines={1}
+                  >
+                    {prefix}
+                    {ev.config.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+        </View>
+
+        <View style={styles.dataSourceGroup}>
+          <TouchableOpacity
+            testID="studio-track-midweek"
+            style={[
+              styles.sourceChip,
+              dataSourceMode === 'reuniao' && scheduleTrack === 'midweek' && styles.sourceChipActive,
+            ]}
+            onPress={() => handleSwitchScheduleTrack('midweek')}
+          >
+            <Text
+              style={[
+                styles.sourceChipText,
+                dataSourceMode === 'reuniao' &&
+                  scheduleTrack === 'midweek' &&
+                  styles.sourceChipTextActive,
+              ]}
+            >
+              📋 Meio de Semana ({trackCounts.midweek})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            testID="studio-track-weekend"
+            style={[
+              styles.sourceChip,
+              dataSourceMode === 'reuniao' && scheduleTrack === 'weekend' && styles.sourceChipActive,
+            ]}
+            onPress={() => handleSwitchScheduleTrack('weekend')}
+          >
+            <Text
+              style={[
+                styles.sourceChipText,
+                dataSourceMode === 'reuniao' &&
+                  scheduleTrack === 'weekend' &&
+                  styles.sourceChipTextActive,
+              ]}
+            >
+              🏛️ Fim de Semana ({trackCounts.weekend})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            testID="studio-track-all"
+            style={[
+              styles.sourceChip,
+              dataSourceMode === 'reuniao' && scheduleTrack === 'all' && styles.sourceChipActive,
+            ]}
+            onPress={() => handleSwitchScheduleTrack('all')}
+          >
+            <Text
+              style={[
+                styles.sourceChipText,
+                dataSourceMode === 'reuniao' &&
+                  scheduleTrack === 'all' &&
+                  styles.sourceChipTextActive,
+              ]}
+            >
+              🌐 Todas ({trackCounts.all})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            testID="studio-source-territories"
+            style={[
+              styles.sourceChip,
+              dataSourceMode === 'territorios' && styles.sourceChipActive,
+            ]}
+            onPress={() => handleSelectPreset('territorios-multiciclo')}
+          >
+            <Text
+              style={[
+                styles.sourceChipText,
+                dataSourceMode === 'territorios' && styles.sourceChipTextActive,
+              ]}
+            >
+              🗺️ Territórios ({realTerritoryRegistry.length})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            testID="studio-refresh-from-base"
+            style={styles.refreshBaseBtn}
+            onPress={handleRefreshFromLiveBase}
+          >
+            <Text style={styles.refreshBaseBtnText}>🔄 Atualizar da Base</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
       <StudioTopToolbar
         onBack={() => (router.canGoBack() ? router.back() : router.push('/'))}
         onSelectPreset={handleSelectPreset}
@@ -517,4 +818,77 @@ const rawStyles = StyleSheet.create({
   sidebarSwitchBtn: { flex: 1, paddingVertical: 7, alignItems: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
   sidebarSwitchBtnActive: { borderBottomColor: '#3B82F6', backgroundColor: '#0F172A' },
   sidebarSwitchText: { color: '#E2E8F0', fontSize: 11, fontWeight: '700' },
+  dataSourceBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: '#0B1120',
+    borderBottomWidth: 1,
+    borderBottomColor: '#1E293B',
+  },
+  dataSourceGroup: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sourceStatusBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    maxWidth: 260,
+  },
+  sourceStatusLive: {
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    borderColor: 'rgba(16, 185, 129, 0.45)',
+  },
+  sourceStatusDemo: {
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+    borderColor: 'rgba(245, 158, 11, 0.45)',
+  },
+  sourceStatusText: {
+    color: '#F1F5F9',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  sourceChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: '#1E293B',
+    borderWidth: 1,
+    borderColor: '#334155',
+    maxWidth: 220,
+  },
+  sourceChipActive: {
+    backgroundColor: 'rgba(59, 130, 246, 0.22)',
+    borderColor: '#3B82F6',
+  },
+  sourceChipText: {
+    color: '#CBD5E1',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  sourceChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  refreshBaseBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: 'rgba(16, 185, 129, 0.18)',
+    borderWidth: 1,
+    borderColor: '#10B981',
+  },
+  refreshBaseBtnText: {
+    color: '#6EE7B7',
+    fontSize: 11,
+    fontWeight: '700',
+  },
 });

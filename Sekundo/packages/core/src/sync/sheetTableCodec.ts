@@ -157,6 +157,7 @@ const SCHEDULE_HEADERS = [
   'Presidente',
   'Abertura',
   'Encerramento',
+  'Trilha',
 ];
 
 const TERRITORY_HEADERS = [
@@ -232,6 +233,7 @@ export function encodeWorkspaceSpaceToSheets(
         strCell(m.chairPerson || m.president || ''),
         strCell(m.openingPrayer || ''),
         strCell(m.closingPrayer || ''),
+        m.sessionTrack === 'weekend' ? 'Fim de Semana' : m.sessionTrack === 'midweek' ? 'Meio de Semana' : '',
       ]);
     }
     tabs.push({ title: SHEET_TAB_NAMES.SCHEDULES, rows });
@@ -616,6 +618,11 @@ export function decodeSheetsToWorkspaceState(
       const chairPerson = cellByAliases(row, hMap, ['presidente', 'chairperson']);
       const openingPrayer = cellByAliases(row, hMap, ['abertura', 'openingprayer']);
       const closingPrayer = cellByAliases(row, hMap, ['encerramento', 'closingprayer']);
+      const rawTrack = cellByAliases(row, hMap, ['trilha', 'sessiontrack', 'track', 'reuniao_tipo']);
+      const normTrack = rawTrack
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
 
       const meta: Record<string, any> = { engine_id: 'roster_assignments' };
       if (sessionDate) meta.sessionDate = sessionDate;
@@ -628,6 +635,11 @@ export function decodeSheetsToWorkspaceState(
       if (chairPerson) meta.chairPerson = chairPerson;
       if (openingPrayer) meta.openingPrayer = openingPrayer;
       if (closingPrayer) meta.closingPrayer = closingPrayer;
+      if (normTrack.includes('fim') || normTrack.includes('weekend') || normTrack.includes('plenaria')) {
+        meta.sessionTrack = 'weekend';
+      } else if (normTrack.includes('meio') || normTrack.includes('midweek')) {
+        meta.sessionTrack = 'midweek';
+      }
 
       scheduleRegistry.push({
         key,

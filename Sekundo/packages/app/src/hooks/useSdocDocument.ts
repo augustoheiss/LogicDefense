@@ -20,15 +20,42 @@ import { buildShareableDocDelta, parseReceivedDocDelta } from '../sync/blobExcha
 export interface UseSdocDocumentOptions {
   eventId?: string;
   eventName?: string;
+  boardTitle?: string;
   registry?: FlatRegistry;
+  /** When false, defers initial template hydration/persistence until async storage finishes loading. */
+  isRegistryReady?: boolean;
   initialPreset?: 'quadro-designacoes' | 'saved-board' | 'fichas-4up' | 'territorios-multiciclo' | 'auto' | string;
   explicitPreset?: boolean;
+}
+
+function isPoisonedDemoBoardYaml(savedYaml: string): boolean {
+  if (!savedYaml) return false;
+  return (
+    savedYaml.includes('Unidade Operacional Demo') ||
+    savedYaml.includes('MÓDULO 40, 41') ||
+    savedYaml.includes('MODULO 40, 41') ||
+    savedYaml.includes('9 de outubro de 2026') ||
+    savedYaml.includes('Participante 01') ||
+    savedYaml.includes('Participante 02') ||
+    savedYaml.includes('Módulo 40')
+  );
+}
+
+function isNonDemoRealRegistry(reg: FlatRegistry): boolean {
+  if (!reg || reg.length === 0) return false;
+  return !reg.some(
+    (entry) =>
+      String(entry.label || '').includes('MÓDULO 40, 41') ||
+      String(entry.value || '') === 'Participante 01'
+  );
 }
 
 export function useSdocDocument({
   eventId = 'global',
   eventName = 'Sekundo',
+  boardTitle = 'QUADRO DE DESIGNACOES',
   registry = [],
+  isRegistryReady = true,
   initialPreset = 'quadro-designacoes',
   explicitPreset = false,
 }: UseSdocDocumentOptions) {
@@ -39,7 +66,7 @@ export function useSdocDocument({
       : initialPreset === 'territorios-multiciclo'
       ? S13S_MULTICYCLE_SDOC_YAML
       : buildAssignmentBoardSdocYaml(registry, {
-          title: 'QUADRO DE DESIGNACOES',
+          title: boardTitle,
           subtitle: `${eventName} — Folha Unica para Quadro de Avisos`,
           includeEditableFields: true,
         })
@@ -60,12 +87,14 @@ export function useSdocDocument({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const hlcClockRef = useRef(createHLC('node-studio'));
-  const initializedRef = useRef(false);
+  const initializedStorageKeyRef = useRef<string | null>(null);
   const prevFieldDefaultsRef = useRef<Record<string, FormFieldValue>>({});
 
   useEffect(() => {
-    if (initializedRef.current) return;
-    initializedRef.current = true;
+    if (!isRegistryReady) return;
+    if (initializedStorageKeyRef.current === templateStorageId) return;
+    initializedStorageKeyRef.current = templateStorageId;
+    const hasRealData = isNonDemoRealRegistry(registry);
     Promise.all([loadSdocTemplate(templateStorageId), loadFormYaml(templateStorageId)]).then(
       ([saved, savedForm]) => {
         const isLegacyImitatedTemplate =
@@ -77,6 +106,8 @@ export function useSdocDocument({
             saved.includes('REG-TERR-4C') ||
             saved.includes('territorios-multiciclo.sdoc.yaml') ||
             saved.includes('fichas-4up.sdoc.yaml'));
+        // Auto-heal any cached template that was poisoned by Demo fallback while async storage was loading
+        const isStaleDemoCache = Boolean(saved && hasRealData && isPoisonedDemoBoardYaml(saved));
 
         let resolvedYaml: string;
         if (explicitPreset && initialPreset !== 'saved-board') {
@@ -86,7 +117,7 @@ export function useSdocDocument({
             const pageFormat = (fmtRaw || 'a4') as PageFormatId;
             const orientation = oriRaw === 'landscape' ? 'landscape' : 'portrait';
             resolvedYaml = buildAssignmentBoardSdocYaml(registry, {
-              title: 'QUADRO DE DESIGNACOES',
+              title: boardTitle,
               subtitle: `${eventName} — Folha Unica ${pageFormat.toUpperCase()} para Quadro de Avisos`,
               template,
               pageFormat,
@@ -102,17 +133,19 @@ export function useSdocDocument({
                 : initialPreset === 'auto' && registry.length > 0
                 ? autoGenerateSdocFromRegistry(registry, eventName)
                 : buildAssignmentBoardSdocYaml(registry, {
-                    title: 'QUADRO DE DESIGNACOES',
+                    title: boardTitle,
                     subtitle: `${eventName} — Folha Unica para Quadro de Avisos`,
                     includeEditableFields: true,
                   });
           }
-          saveSdocTemplate(templateStorageId, resolvedYaml).catch(() => {});
-        } else if (saved && saved.trim().length > 0 && !isLegacyImitatedTemplate) {
+          if (hasRealData) {
+            saveSdocTemplate(templateStorageId, resolvedYaml).catch(() => {});
+          }
+        } else if (saved && saved.trim().length > 0 && !isLegacyImitatedTemplate && !isStaleDemoCache) {
           resolvedYaml = saved;
         } else if (initialPreset === 'auto' && registry.length > 0) {
           resolvedYaml = autoGenerateSdocFromRegistry(registry, eventName);
-          saveSdocTemplate(templateStorageId, resolvedYaml).catch(() => {});
+          if (hasRealData) saveSdocTemplate(templateStorageId, resolvedYaml).catch(() => {});
         } else if (
           initialPreset === 'territorios-multiciclo' ||
           (isLegacyImitatedTemplate && saved?.includes('Terr. n.o'))
@@ -124,11 +157,17 @@ export function useSdocDocument({
           saveSdocTemplate(templateStorageId, resolvedYaml).catch(() => {});
         } else {
           resolvedYaml = buildAssignmentBoardSdocYaml(registry, {
-            title: 'QUADRO DE DESIGNACOES',
+            title: boardTitle,
             subtitle: `${eventName} — Folha Unica para Quadro de Avisos`,
             includeEditableFields: true,
           });
-          saveSdocTemplate(templateStorageId, resolvedYaml).catch(() => {});
+          if (hasRealData) {
+            saveSdocTemplate(templateStorageId, resolvedYaml).catch(() => {});
+            if (isStaleDemoCache) {
+              saveFormYaml(templateStorageId, '').catch(() => {});
+              setStatusMessage(`✨ Dados reais de "${eventName}" sincronizados automaticamente no Estúdio.`);
+            }
+          }
         }
 
         setYamlTextState(resolvedYaml);
@@ -144,7 +183,7 @@ export function useSdocDocument({
         prevFieldDefaultsRef.current = yamlDefaults;
 
         let mergedValues: Record<string, FormFieldValue> = { ...yamlDefaults };
-        if (!explicitPreset && savedForm && savedForm.trim().length > 0) {
+        if (!explicitPreset && !isStaleDemoCache && savedForm && savedForm.trim().length > 0) {
           try {
             const firstVals = parseFormRecordYaml(savedForm).records[0]?.values;
             if (firstVals) {
@@ -158,7 +197,7 @@ export function useSdocDocument({
         setIsHydrated(true);
       }
     );
-  }, [templateStorageId, initialPreset, explicitPreset, registry, eventName]);
+  }, [templateStorageId, initialPreset, explicitPreset, registry, eventName, boardTitle, isRegistryReady]);
 
   const commitYamlChange = useCallback(
     (nextYaml: string, origin: SdocTransactionOrigin = 'editor') => {
@@ -351,9 +390,11 @@ export function useSdocDocument({
   const loadBuiltinPreset = useCallback(
     (
       preset: 'quadro-designacoes' | 'fichas-4up' | 'territorios-multiciclo' | 'auto' | string,
-      registryOverride?: FlatRegistry
+      registryOverride?: FlatRegistry,
+      overrides?: { title?: string; subtitle?: string }
     ) => {
       const targetRegistry = registryOverride ?? registry;
+      const effectiveTitle = overrides?.title || boardTitle;
       setCurrentPageIndex(0);
       setSelectedId(null);
       setHlcOps([]);
@@ -369,8 +410,10 @@ export function useSdocDocument({
         const tplRaw = currentTplMatch?.[1] || 'editorial_slate';
         const template = (tplRaw in BOARD_TEMPLATES ? tplRaw : 'editorial_slate') as BoardTemplateId;
         const next = buildAssignmentBoardSdocYaml(targetRegistry, {
-          title: 'QUADRO DE DESIGNACOES',
-          subtitle: `${eventName} — Folha Unica ${pageFormat.toUpperCase()} para Quadro de Avisos`,
+          title: effectiveTitle,
+          subtitle:
+            overrides?.subtitle ||
+            `${eventName} — Folha Unica ${pageFormat.toUpperCase()} para Quadro de Avisos`,
           template,
           pageFormat,
           orientation,
@@ -386,8 +429,10 @@ export function useSdocDocument({
         const pageFormat = (fmtRaw || 'a4') as PageFormatId;
         const orientation = oriRaw === 'landscape' ? 'landscape' : 'portrait';
         const next = buildAssignmentBoardSdocYaml(targetRegistry, {
-          title: 'QUADRO DE DESIGNACOES',
-          subtitle: `${eventName} — Folha Unica ${pageFormat.toUpperCase()} para Quadro de Avisos`,
+          title: effectiveTitle,
+          subtitle:
+            overrides?.subtitle ||
+            `${eventName} — Folha Unica ${pageFormat.toUpperCase()} para Quadro de Avisos`,
           template,
           pageFormat,
           orientation,
@@ -399,12 +444,13 @@ export function useSdocDocument({
         );
       } else if (preset === 'quadro-designacoes' || preset === 'assignment_board') {
         const next = buildAssignmentBoardSdocYaml(targetRegistry, {
-          title: 'QUADRO DE DESIGNACOES',
-          subtitle: `${eventName} — Folha Unica para Quadro de Avisos`,
+          title: effectiveTitle,
+          subtitle:
+            overrides?.subtitle || `${eventName} — Folha Unica para Quadro de Avisos`,
           includeEditableFields: true,
         });
         commitYamlChange(next, 'editor');
-        setStatusMessage('Quadro de Designações (Folha Única Editável) carregado.');
+        setStatusMessage(`Quadro "${effectiveTitle}" carregado a partir dos dados ativos.`);
       } else if (preset === 'fichas-4up' || preset === 'slips_4up' || preset.endsWith('-4up')) {
         commitYamlChange(S89_4UP_SDOC_YAML, 'editor');
         setStatusMessage('Template Fichas 4-Up (4 por folha A4) carregado.');
@@ -416,7 +462,7 @@ export function useSdocDocument({
         setStatusMessage('Auto-Template gerado a partir do evento.');
       }
     },
-    [registry, eventName, commitYamlChange, templateStorageId, yamlText]
+    [registry, eventName, boardTitle, commitYamlChange, templateStorageId, yamlText]
   );
 
   const ingestPdfBytes = useCallback(

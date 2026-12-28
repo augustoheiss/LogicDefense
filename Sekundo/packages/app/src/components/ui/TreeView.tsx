@@ -6,16 +6,23 @@
  * Supports folding, child node creation, editing, and deletion.
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View, Pressable, Platform } from 'react-native';
 import type { SkeletonNode, EngineId } from '@sekundo/core';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useSekundoTheme } from '../../theme/ThemeContext';
 import { SekundoIcon } from './SekundoIcons';
 
+export interface TreeExpandCommand {
+  mode: 'expand' | 'collapse';
+  seq: number;
+}
+
 interface TreeViewProps {
   nodes: SkeletonNode[];
   engineId?: EngineId;
+  expandCommand?: TreeExpandCommand | null;
+  defaultCollapsedDepth?: number;
   onAddChild?: (parentKey: string) => void;
   onEditNode?: (node: SkeletonNode) => void;
   onDeleteNode?: (key: string) => void;
@@ -25,6 +32,8 @@ interface TreeViewProps {
 export function TreeView({
   nodes,
   engineId,
+  expandCommand,
+  defaultCollapsedDepth,
   onAddChild,
   onEditNode,
   onDeleteNode,
@@ -38,6 +47,8 @@ export function TreeView({
           key={node.key}
           node={node}
           engineId={engineId}
+          expandCommand={expandCommand}
+          defaultCollapsedDepth={defaultCollapsedDepth}
           onAddChild={onAddChild}
           onEditNode={onEditNode}
           onDeleteNode={onDeleteNode}
@@ -51,6 +62,8 @@ export function TreeView({
 function TreeNode({
   node,
   engineId,
+  expandCommand,
+  defaultCollapsedDepth,
   onAddChild,
   onEditNode,
   onDeleteNode,
@@ -58,16 +71,26 @@ function TreeNode({
 }: {
   node: SkeletonNode;
   engineId?: EngineId;
+  expandCommand?: TreeExpandCommand | null;
+  defaultCollapsedDepth?: number;
   onAddChild?: (parentKey: string) => void;
   onEditNode?: (node: SkeletonNode) => void;
   onDeleteNode?: (key: string) => void;
   onToggleWork?: (nodeKey: string, newStatus: 0 | 1) => void;
 }) {
-  const [expanded, setExpanded] = useState(true);
-  const styles = useThemedStyles(rawStyles);
-  const { theme } = useSekundoTheme();
   const segments = node.key.split(/[.-]/);
   const depth = segments.length;
+  const [expanded, setExpanded] = useState(() =>
+    defaultCollapsedDepth !== undefined ? depth <= defaultCollapsedDepth : true
+  );
+
+  useEffect(() => {
+    if (!expandCommand) return;
+    setExpanded(expandCommand.mode === 'expand');
+  }, [expandCommand?.seq, expandCommand?.mode]);
+
+  const styles = useThemedStyles(rawStyles);
+  const { theme } = useSekundoTheme();
   const indentation = Math.min((depth - 1) * 14, 48); // Cap indentation so deep mobile trees stay readable
   const hasChildren = node.children.length > 0;
 
@@ -182,6 +205,8 @@ function TreeNode({
               key={child.key}
               node={child}
               engineId={engineId}
+              expandCommand={expandCommand}
+              defaultCollapsedDepth={defaultCollapsedDepth}
               onAddChild={onAddChild}
               onEditNode={onEditNode}
               onDeleteNode={onDeleteNode}
