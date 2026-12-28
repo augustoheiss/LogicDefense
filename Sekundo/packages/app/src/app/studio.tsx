@@ -91,7 +91,9 @@ export default function StudioScreen() {
   const [scheduleTrack, setScheduleTrack] = useState<'all' | SessionTrack>(
     params.track === 'weekend' || params.track === 'midweek' ? params.track : 'all'
   );
-  const { flatRegistry, loading: skeletonLoading } = useSkeleton(eventId);
+  const { flatRegistry, loading: skeletonLoading } = useSkeleton(
+    eventsLoading && !params.id ? '' : eventId
+  );
   const [savedScheduleRegistry, setSavedScheduleRegistry] = useState<FlatSkeletonEntry[] | null>(
     null
   );
