@@ -91,6 +91,29 @@ for BAD_IMG in "" "ghcr.io/foo/bar:latest;id" "UPPERCASE/img:tag" "no-tag-here";
   fi
 done
 
+echo "=== 4b. Unit tests for read_env_var & select_stale_image_tags (disk retention guard) ==="
+[ "$(read_env_var "${TMP_DIR}/deploy/.env" "LOGICDEFENSE_WEB_IMAGE")" = "ghcr.io/augustoheiss/logicdefense-web:sha-abc1234" ]
+[ "$(read_env_var "${TMP_DIR}/deploy/.env" "LOGICDEFENSE_API_IMAGE")" = "ghcr.io/augustoheiss/logicdefense-api:sha-abc1234" ]
+
+STALE_OUT="$(printf '%s\n' \
+  'ghcr.io/augustoheiss/logicdefense-api:sha-new111' \
+  'ghcr.io/augustoheiss/logicdefense-api:sha-prev222' \
+  'ghcr.io/augustoheiss/logicdefense-api:sha-old333' \
+  'ghcr.io/augustoheiss/logicdefense-api:latest' \
+  'ghcr.io/augustoheiss/logicdefense-api:<none>' \
+  | select_stale_image_tags \
+      'ghcr.io/augustoheiss/logicdefense-api:sha-new111' \
+      'ghcr.io/augustoheiss/logicdefense-api:sha-prev222')"
+
+EXPECTED_STALE="$(printf '%s\n' \
+  'ghcr.io/augustoheiss/logicdefense-api:sha-old333' \
+  'ghcr.io/augustoheiss/logicdefense-api:latest')"
+
+if [ "${STALE_OUT}" != "${EXPECTED_STALE}" ]; then
+  echo "::error::select_stale_image_tags mismatch! Got: [${STALE_OUT}] Expected: [${EXPECTED_STALE}]"
+  exit 1
+fi
+
 echo "=== 5. Unit tests for scripts/ci-ssh-prep.sh (ports, pinned known_hosts & retry plan) ==="
 # shellcheck source=scripts/ci-ssh-prep.sh
 source "${SSH_PREP_SCRIPT}"
