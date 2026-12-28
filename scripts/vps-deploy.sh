@@ -36,6 +36,65 @@ validate_image_ref() {
   fi
 }
 
+read_env_var() {
+  local env_file="$1"
+  local var_name="$2"
+  if [ ! -f "${env_file}" ]; then
+    return 0
+  fi
+  awk -F= -v k="${var_name}" '$1 == k { sub(/^[^=]*=/, ""); gsub(/^'\''|'\''$/, ""); print; exit }' "${env_file}"
+}
+
+# Pure helper: given active_ref and optional rollback_ref, reads repo:tag lines on stdin
+# and prints every older tag that is safe to delete (keeping active + 1 rollback image).
+select_stale_image_tags() {
+  local active_ref="${1:-}"
+  local rollback_ref="${2:-}"
+  local ref
+  while IFS= read -r ref; do
+    [ -z "${ref}" ] && continue
+    case "${ref}" in
+      *":<none>"|"<none>:"*) continue ;;
+    esac
+    if [ "${ref}" = "${active_ref}" ] || { [ -n "${rollback_ref}" ] && [ "${ref}" = "${rollback_ref}" ]; }; then
+      continue
+    fi
+    printf '%s\n' "${ref}"
+  done
+}
+
+prune_old_logicdefense_images() {
+  local active_web="${1:-}"
+  local prev_web="${2:-}"
+  local active_api="${3:-}"
+  local prev_api="${4:-}"
+  local web_repo="${active_web%:*}"
+  local api_repo="${active_api%:*}"
+  local ref removed=0
+
+  if [ -n "${web_repo}" ] && [ "${web_repo}" != "${active_web}" ]; then
+    while IFS= read -r ref; do
+      [ -z "${ref}" ] && continue
+      if docker rmi "${ref}" >/dev/null 2>&1; then
+        removed=$((removed + 1))
+      fi
+    done < <(docker images --format '{{.Repository}}:{{.Tag}}' "${web_repo}" 2>/dev/null | select_stale_image_tags "${active_web}" "${prev_web}")
+  fi
+
+  if [ -n "${api_repo}" ] && [ "${api_repo}" != "${active_api}" ]; then
+    while IFS= read -r ref; do
+      [ -z "${ref}" ] && continue
+      if docker rmi "${ref}" >/dev/null 2>&1; then
+        removed=$((removed + 1))
+      fi
+    done < <(docker images --format '{{.Repository}}:{{.Tag}}' "${api_repo}" 2>/dev/null | select_stale_image_tags "${active_api}" "${prev_api}")
+  fi
+
+  docker image prune -f >/dev/null 2>&1 || true
+  docker builder prune -f --filter "until=24h" >/dev/null 2>&1 || true
+  echo "Pruned ${removed} stale logicdefense image tag(s) (kept active + previous rollback)."
+}
+
 sync_image_tags() {
   local env_file="${1:-deploy/.env}"
   local web_image="${2:-}"
@@ -72,8 +131,12 @@ main() {
   local prev_sha
   prev_sha="$(git rev-parse HEAD)"
 
+  local prev_web_image=""
+  local prev_api_image=""
   local has_env_backup=0
   if [ -f deploy/.env ]; then
+    prev_web_image="$(read_env_var deploy/.env LOGICDEFENSE_WEB_IMAGE || true)"
+    prev_api_image="$(read_env_var deploy/.env LOGICDEFENSE_API_IMAGE || true)"
     (umask 077 && cp -p deploy/.env deploy/.env.bak && chmod 600 deploy/.env.bak)
     has_env_backup=1
   fi
@@ -170,8 +233,9 @@ main() {
   fi
 
   rm -f deploy/.env.bak || true
-  docker image prune -f >/dev/null 2>&1 || true
+  prune_old_logicdefense_images "${target_web_image}" "${prev_web_image}" "${target_api_image}" "${prev_api_image}"
   echo "DEPLOY_COMMIT=$(git rev-parse --short HEAD)"
+  df -h / | tail -n 1
   docker ps --format "table {{.Names}}\t{{.Status}}"
 }
 
