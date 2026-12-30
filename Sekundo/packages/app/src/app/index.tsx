@@ -45,6 +45,7 @@ import {
   syncDriveLinkedEvent,
   resolveParticipantsForEvent,
   saveParticipantsForEvent,
+  resolvePreferredEventForEngine,
 } from '../sync/driveWorkspaceStore';
 import { useSekundoTheme } from '../theme/ThemeContext';
 import { SekundoIcon, type SekundoIconName } from '../components/ui/SekundoIcons';
@@ -158,25 +159,13 @@ export default function Dashboard() {
   const isDesktop = isHydrated && width >= 960;
   const isTablet = isHydrated && width >= 640 && width < 960;
 
-  const driveUnitEvent =
-    events.find((e) => e.config.driveSync?.spaceId === 'unit_operations') || null;
-  const territoryEvents = events.filter((e) =>
-    getActiveEngines(e.config).includes('territory_logistics')
-  );
   const activeTerritoryEvent =
-    driveUnitEvent ||
-    territoryEvents.find((e) => e.config.id !== 'seed-territorios-padrao') ||
-    territoryEvents[0] ||
+    resolvePreferredEventForEngine(undefined, events, 'territory_logistics') ||
     events[0] ||
     null;
 
   const activeScheduleEvent =
-    driveUnitEvent ||
-    events.find(
-      (e) =>
-        getActiveEngines(e.config).includes('roster_assignments') &&
-        e.config.driveSync?.spaceId !== 'admin_governance'
-    ) ||
+    resolvePreferredEventForEngine(undefined, events, 'roster_assignments') ||
     events[0] ||
     null;
 

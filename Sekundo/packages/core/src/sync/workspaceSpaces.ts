@@ -499,21 +499,180 @@ export function auditFolderPermissionsForInheritanceLeak(
 }
 
 /**
- * Runtime Zero-Scan Security Guard:
+ * Strips single-quoted Drive query string literals in strict O(n) linear time
+ * (avoiding polynomial regex backtracking) so boolean operator inspection
+ * inspects query structure only and cannot be tricked by embedded quotes or bypassed by `OR`/`NOT`.
+ */
+function stripSingleQuotedLiterals(query: string): string {
+  let out = '';
+  let i = 0;
+  const len = query.length;
+  while (i < len) {
+    if (query[i] !== "'") {
+      out += query[i];
+      i += 1;
+      continue;
+    }
+    let j = i + 1;
+    let closed = false;
+    while (j < len) {
+      if (query[j] === '\\') {
+        j += 2;
+        continue;
+      }
+      if (query[j] === "'") {
+        closed = true;
+        j += 1;
+        break;
+      }
+      j += 1;
+    }
+    if (closed) {
+      out += "''";
+      i = j;
+    } else {
+      out += query.slice(i);
+      break;
+    }
+  }
+  return out;
+}
+
+/**
+ * Runtime Zero-Scan Security Guard (Hardened against Boolean Disjunction Bypass — CWE-943):
  * Ensures Sekundo NEVER executes an open/unbounded scan across the user's personal Google Drive.
- * Every `files.list` query MUST be strictly confined to either:
- *   1. Direct children of an explicitly authorized folder (`'<folderId>' in parents`), OR
- *   2. Explicit Sekundo metadata tags (`sekundo_root`, `sekundo_compartment`, `sekundo_app`).
+ * Every `files.list` query MUST:
+ *   1. Contain zero control characters (`\r`, `\n`, `\0`), zero parentheses, and zero `OR` / `NOT` operators
+ *      (strictly conjunctive `AND`-only queries so an attacker cannot append `or trashed=false`).
+ *   2. Require `trashed=false` (or `trashed = false`).
+ *   3. Be strictly confined to either:
+ *      - Direct children of an explicitly authorized folder (`'<folderId>' in parents`), OR
+ *      - Explicit Sekundo metadata tags (`sekundo_root`, `sekundo_compartment`, `sekundo_app`).
  */
 export function assertConfinedDriveQuery(query: string): string {
   const q = String(query || '').trim();
-  const hasParentConfinement = /'[A-Za-z0-9_-]{8,100}'\s+in\s+parents/i.test(q);
+  if (!q || /[\r\n\0]/.test(q)) {
+    throw new Error(
+      'Zero-Scan Security Guard: consulta Drive inválida ou com caracteres de controle bloqueada.'
+    );
+  }
+  const structural = stripSingleQuotedLiterals(q);
+  // Block any boolean disjunction (`or`), negation (`not`), or grouping parentheses that could widen scope
+  if (/\b(?:or|not)\b/i.test(structural) || /[()]/.test(structural)) {
+    throw new Error(
+      'Zero-Scan Security Guard: operadores booleanos OR/NOT ou parênteses são proibidos em consultas Drive para impedir vazamento fora da pasta Sekundo/.'
+    );
+  }
+  if (!/\btrashed\s*=\s*false\b/i.test(structural)) {
+    throw new Error(
+      'Zero-Scan Security Guard: toda consulta Drive deve exigir trashed=false.'
+    );
+  }
+  const hasParentConfinement = /'[A-Za-z0-9_-]{8,100}'\s+in\s+parents\b/i.test(q);
   const hasSekundoTagConfinement =
-    /properties\s+has\s+\{\s*key='(?:sekundo_root|sekundo_compartment|sekundo_app)'/i.test(q);
+    /properties\s+has\s+\{\s*key='(?:sekundo_root|sekundo_compartment|sekundo_app)'\s+and\s+value='(?:true|sekundo|root_private|private_host|admin_governance|unit_finance|unit_operations|public_readonly)'\s*\}/i.test(
+      q
+    );
   if (!hasParentConfinement && !hasSekundoTagConfinement) {
     throw new Error(
       'Zero-Scan Security Guard: consulta Drive bloqueada porque não está confinada a uma pasta Sekundo/ nem a metadados sekundo_*.'
     );
   }
   return q;
+}
+
+const FORBIDDEN_DRIVE_ROOT_NAMES = new Set([
+  'my drive',
+  'meu drive',
+  'mi unidad',
+  'mon drive',
+  'root',
+  'drive',
+  'shared drives',
+  'drives compartilhados',
+  'shared with me',
+  'compartilhados comigo',
+]);
+
+/**
+ * Prevents users from accidentally pinning their entire Google Drive root ("Meu Drive" / "My Drive")
+ * as the Sekundo sandbox folder.
+ */
+export function isForbiddenDriveRootFolderName(folderName?: string | null): boolean {
+  const norm = String(folderName || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+  if (!norm) return true;
+  return FORBIDDEN_DRIVE_ROOT_NAMES.has(norm);
+}
+
+export interface SekundoTreeContainmentResult {
+  allowed: boolean;
+  reason:
+    | 'inside_authorized_sandbox'
+    | 'sekundo_tagged_file'
+    | 'outside_sekundo_tree'
+    | 'private_host_share_blocked';
+  messagePtBr: string;
+}
+
+/**
+ * Verifies whether a Drive spreadsheet belongs to the confined `Sekundo/` folder tree
+ * (or carries official Sekundo metadata tags) and enforces that `00_Privado_Host` files
+ * can never be bound to shareable spaces.
+ */
+export function assertFileBelongsToSekundoTree(input: {
+  fileId: string;
+  parents?: readonly string[];
+  properties?: Record<string, string | undefined> | null;
+  authorizedFolderIds?: readonly string[];
+  compartmentId?: SekundoFolderCompartmentId | null;
+  targetSpaceId?: SekundoSpaceId;
+}): SekundoTreeContainmentResult {
+  const resolvedComp =
+    input.compartmentId ??
+    resolveCompartmentIdFromFolderMeta({ properties: input.properties });
+
+  if (
+    (resolvedComp === 'private_host' || resolvedComp === 'root_private') &&
+    input.targetSpaceId &&
+    input.targetSpaceId !== 'personal_finance'
+  ) {
+    return {
+      allowed: false,
+      reason: 'private_host_share_blocked',
+      messagePtBr:
+        'Bloqueio de Compartimento Privado: arquivos dentro de Sekundo/00_Privado_Host nunca podem ser vinculados a espaços compartilháveis (Unidade/Admins/Tesouraria).',
+    };
+  }
+
+  const allowedSet = new Set(
+    (input.authorizedFolderIds || []).map((id) => String(id || '').trim()).filter(Boolean)
+  );
+  const parents = Array.isArray(input.parents) ? input.parents.map((p) => String(p || '').trim()) : [];
+  if (allowedSet.size > 0 && parents.some((p) => allowedSet.has(p))) {
+    return {
+      allowed: true,
+      reason: 'inside_authorized_sandbox',
+      messagePtBr: 'Arquivo confirmado dentro da árvore autorizada Sekundo/.',
+    };
+  }
+
+  const props = input.properties || {};
+  if (props.sekundo_app === 'sekundo' || Boolean(props.sekundo_space) || Boolean(props.sekundo_compartment)) {
+    return {
+      allowed: true,
+      reason: 'sekundo_tagged_file',
+      messagePtBr: 'Planilha oficial identificada pelos metadados sekundo_*.',
+    };
+  }
+
+  return {
+    allowed: false,
+    reason: 'outside_sekundo_tree',
+    messagePtBr:
+      'Bloqueio de Árvore Sekundo/: este arquivo não está em nenhuma pasta autorizada de Sekundo/ e não possui metadados sekundo_*. Mova a planilha para dentro de Sekundo/03_Equipe_Operacoes/ (ou outro compartimento) antes de vinculá-la.',
+  };
 }

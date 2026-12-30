@@ -998,6 +998,8 @@ export {
   auditFolderPermissionsForInheritanceLeak,
   auditCompartmentFilePermissions,
   assertConfinedDriveQuery,
+  isForbiddenDriveRootFolderName,
+  assertFileBelongsToSekundoTree,
 } from './sync/workspaceSpaces';
 export type {
   SekundoSpaceId,
@@ -1010,6 +1012,7 @@ export type {
   SekundoFolderCompartmentDef,
   FolderPermissionAuditEntry,
   FolderInheritanceAuditResult,
+  SekundoTreeContainmentResult,
 } from './sync/workspaceSpaces';
 
 export {

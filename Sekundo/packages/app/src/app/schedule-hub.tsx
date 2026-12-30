@@ -46,6 +46,7 @@ import {
   getSpaceBadgeLabel,
   resolveParticipantsForEvent,
   saveParticipantsForEvent,
+  resolvePreferredEventForEngine,
 } from '../sync/driveWorkspaceStore';
 import {
   loadPersistedActivityLog,
@@ -168,17 +169,7 @@ export default function ScheduleHubConsole() {
 
   const { events, addEvent, refreshEvents } = useLocalEvent();
   const activeEvent = useMemo(() => {
-    if (rawEventId) {
-      const explicit = events.find((e) => e.config.id === rawEventId);
-      if (explicit) return explicit;
-    }
-    const driveUnit = events.find((e) => e.config.driveSync?.spaceId === 'unit_operations');
-    if (driveUnit) return driveUnit;
-    return (
-      events.find((e) => e.config.driveSync?.spaceId !== 'admin_governance') ||
-      events[0] ||
-      null
-    );
+    return resolvePreferredEventForEngine(rawEventId, events, 'roster_assignments');
   }, [events, rawEventId]);
   const eventId = rawEventId || activeEvent?.config.id || '';
   const isDriveBase = isDriveLinkedEvent(activeEvent);

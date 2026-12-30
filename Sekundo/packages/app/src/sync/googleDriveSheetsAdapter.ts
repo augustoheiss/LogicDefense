@@ -43,6 +43,7 @@ import {
 } from '@sekundo/core';
 
 const DRIVE_BINDINGS_STORAGE_KEY = 'sekundo:drive_space_bindings_v1';
+const DRIVE_FILE_BINDINGS_STORAGE_KEY = 'sekundo:drive_file_bindings_v2';
 const DRIVE_BASE_SNAPSHOT_PREFIX = 'sekundo:drive_base_snapshot_v1:';
 
 export interface DriveSpaceBinding {
@@ -137,16 +138,82 @@ export function loadAllDriveSpaceBindings(): Partial<Record<SekundoSpaceId, Driv
   return readStorageJson<Partial<Record<SekundoSpaceId, DriveSpaceBinding>>>(DRIVE_BINDINGS_STORAGE_KEY) || {};
 }
 
-export function saveDriveSpaceBinding(binding: DriveSpaceBinding): void {
-  const all = loadAllDriveSpaceBindings();
-  all[binding.spaceId] = binding;
-  writeStorageJson(DRIVE_BINDINGS_STORAGE_KEY, all);
+function loadRawDriveFileBindingsMap(): Record<string, DriveSpaceBinding> {
+  const mapV2 = readStorageJson<Record<string, DriveSpaceBinding>>(DRIVE_FILE_BINDINGS_STORAGE_KEY) || {};
+  const merged: Record<string, DriveSpaceBinding> = { ...mapV2 };
+  // Migrate any legacy v1 space bindings seamlessly without dropping older entries
+  const legacyV1 = loadAllDriveSpaceBindings();
+  for (const b of Object.values(legacyV1)) {
+    if (b?.fileId && !merged[b.fileId]) {
+      merged[b.fileId] = b;
+    }
+  }
+  return merged;
 }
 
-export function clearDriveSpaceBinding(spaceId: SekundoSpaceId): void {
-  const all = loadAllDriveSpaceBindings();
-  delete all[spaceId];
-  writeStorageJson(DRIVE_BINDINGS_STORAGE_KEY, all);
+/**
+ * Returns ALL connected Google Drive spreadsheet bindings simultaneously (multi-file aware!).
+ * Supports multiple spreadsheets inside the SAME space (e.g., Escalas + Territórios both in `unit_operations`).
+ */
+export function loadAllDriveFileBindings(): DriveSpaceBinding[] {
+  return Object.values(loadRawDriveFileBindingsMap())
+    .filter((b): b is DriveSpaceBinding => Boolean(b?.fileId))
+    .sort((a, b) => String(b.lastSyncedAtIso || '').localeCompare(String(a.lastSyncedAtIso || '')));
+}
+
+export function loadDriveFileBindingById(fileId: string): DriveSpaceBinding | null {
+  if (!fileId) return null;
+  return loadRawDriveFileBindingsMap()[fileId] || null;
+}
+
+export function loadDriveFileBindingsBySpace(spaceId: SekundoSpaceId): DriveSpaceBinding[] {
+  return loadAllDriveFileBindings().filter((b) => b.spaceId === spaceId);
+}
+
+export function saveDriveSpaceBinding(binding: DriveSpaceBinding): void {
+  if (!binding?.fileId) return;
+  if (binding.spaceId === 'personal_finance' || binding.compartmentId === 'private_host') {
+    throw new Error('Compartimento Privado nunca pode ser vinculado como espaço compartilhável do Drive.');
+  }
+  const mapV2 = loadRawDriveFileBindingsMap();
+  mapV2[binding.fileId] = binding;
+  writeStorageJson(DRIVE_FILE_BINDINGS_STORAGE_KEY, mapV2);
+
+  const allV1 = loadAllDriveSpaceBindings();
+  allV1[binding.spaceId] = binding;
+  writeStorageJson(DRIVE_BINDINGS_STORAGE_KEY, allV1);
+}
+
+export function removeDriveFileBinding(fileId: string): void {
+  if (!fileId) return;
+  const mapV2 = loadRawDriveFileBindingsMap();
+  const removed = mapV2[fileId];
+  delete mapV2[fileId];
+  writeStorageJson(DRIVE_FILE_BINDINGS_STORAGE_KEY, mapV2);
+
+  const allV1 = loadAllDriveSpaceBindings();
+  if (removed && allV1[removed.spaceId]?.fileId === fileId) {
+    const replacement = Object.values(mapV2).find((b) => b.spaceId === removed.spaceId);
+    if (replacement) allV1[removed.spaceId] = replacement;
+    else delete allV1[removed.spaceId];
+    writeStorageJson(DRIVE_BINDINGS_STORAGE_KEY, allV1);
+  }
+}
+
+export function clearDriveSpaceBinding(spaceId: SekundoSpaceId, fileId?: string): void {
+  if (fileId) {
+    removeDriveFileBinding(fileId);
+    return;
+  }
+  const mapV2 = loadRawDriveFileBindingsMap();
+  for (const [fid, b] of Object.entries(mapV2)) {
+    if (b?.spaceId === spaceId) delete mapV2[fid];
+  }
+  writeStorageJson(DRIVE_FILE_BINDINGS_STORAGE_KEY, mapV2);
+
+  const allV1 = loadAllDriveSpaceBindings();
+  delete allV1[spaceId];
+  writeStorageJson(DRIVE_BINDINGS_STORAGE_KEY, allV1);
 }
 
 export interface StoredDriveBaseSnapshot {
@@ -178,16 +245,45 @@ function loadBaseSnapshot(fileId: string): StoredDriveBaseSnapshot | null {
 
 /**
  * Extracts a clean Google Drive / Sheets fileId from a raw ID, Google Sheets URL,
- * Google Drive URL, or Sekundo `/drive?fileId=...` URL.
+ * Google Drive URL, or official Sekundo `/drive?fileId=...` URL.
+ * SEC-MED-02: Rejects untrusted third-party URLs carrying arbitrary `?id=` parameters.
  */
 export function extractDriveFileIdFromInput(raw: string): string {
   const text = String(raw || '').trim();
   if (!text) return '';
+  if (/^[A-Za-z0-9_-]{12,100}$/.test(text)) return text;
+
+  if (/^https?:\/\//i.test(text)) {
+    try {
+      const parsed = new URL(text);
+      const host = parsed.hostname.toLowerCase();
+      const allowedHosts = new Set([
+        'docs.google.com',
+        'drive.google.com',
+        'sheets.google.com',
+        'sekundo.heisslab.com.br',
+        'heisslab.com.br',
+        'localhost',
+        '127.0.0.1',
+      ]);
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hostname) {
+        allowedHosts.add(window.location.hostname.toLowerCase());
+      }
+      if (!allowedHosts.has(host)) return '';
+      const qId = parsed.searchParams.get('fileId') || parsed.searchParams.get('id') || '';
+      if (/^[A-Za-z0-9_-]{12,100}$/.test(qId)) return qId;
+      const pathMatch = parsed.pathname.match(/\/(?:d|folders)\/([A-Za-z0-9_-]{12,100})/);
+      if (pathMatch) return pathMatch[1];
+      return '';
+    } catch {
+      return '';
+    }
+  }
+
   const queryMatch = text.match(/[?&](?:fileId|id)=([A-Za-z0-9_-]{12,100})/i);
   if (queryMatch) return queryMatch[1];
-  const pathMatch = text.match(/\/d\/([A-Za-z0-9_-]{12,100})/);
+  const pathMatch = text.match(/\/(?:d|folders)\/([A-Za-z0-9_-]{12,100})/);
   if (pathMatch) return pathMatch[1];
-  if (/^[A-Za-z0-9_-]{12,100}$/.test(text)) return text;
   return '';
 }
 
@@ -890,8 +986,9 @@ export async function pullSpaceFromDrive(
   const resolvedCompartment =
     options?.compartmentId ?? resolveCompartmentIdFromFolderMeta({ properties: meta.properties });
 
-  // HIGH-02 Fix: Fail-closed pre-fetch quarantine check for third-party shared files
-  if (options?.enforceHostQuarantine && !meta.ownedByMe) {
+  // SEC-HIGH-01 Fix: Fail-closed pre-fetch quarantine check for third-party shared files is ON BY DEFAULT!
+  const shouldEnforceQuarantine = options?.enforceHostQuarantine !== false;
+  if (shouldEnforceQuarantine && !meta.ownedByMe) {
     const preDiag = diagnoseDriveFolderFile({
       fileId: meta.fileId,
       name: meta.name,
@@ -996,12 +1093,19 @@ export async function pullSpaceFromDrive(
     forcedEngineId: options?.forcedEngineId,
   });
 
-  if (!options?.skipSaveBaseSnapshot) {
+  // SEC-HIGH-01 & SEC-HIGH-03 Fix:
+  // 1. NEVER persist `00_Privado_Host` or `personal_finance` snapshots in localStorage.
+  // 2. NEVER persist `participants` (WhatsApp/privileges) in localStorage when user is `reader` (`!meta.canEdit`).
+  const isStrictPrivateHost =
+    resolvedCompartment === 'private_host' ||
+    resolvedCompartment === 'root_private' ||
+    decoded.spaceId === 'personal_finance';
+  if (!options?.skipSaveBaseSnapshot && !isStrictPrivateHost) {
     saveBaseSnapshot(fileId, {
       revisionId: meta.headRevisionId,
       scheduleRegistry: decoded.scheduleRegistry,
       territoryRegistry: decoded.territoryRegistry,
-      participants: decoded.participants,
+      participants: meta.canEdit ? decoded.participants : [],
     });
   }
 
@@ -1668,7 +1772,7 @@ export async function openGoogleDriveFolderPicker(params: {
         .setDeveloperKey(apiKey.trim())
         .addView(myFoldersView)
         .addView(sharedFoldersView)
-        .setTitle('Selecione a pasta dedicada Sekundo/ (ou subpasta compartilhada)')
+        .setTitle('Selecione SOMENTE a pasta dedicada Sekundo/ (NUNCA o Meu Drive inteiro)')
         .setCallback((data: any) => {
           if (data?.action === pickerNs.Action.PICKED) {
             const doc = Array.isArray(data.docs) ? data.docs[0] : null;

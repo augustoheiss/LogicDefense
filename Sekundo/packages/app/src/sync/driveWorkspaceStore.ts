@@ -19,6 +19,7 @@ import {
   buildCombinedMultiEngineSkeleton,
   selectEnginePartitionNodes,
   ensureParticipantPrivilegeMatrix,
+  getActiveEngines,
   type EventState,
   type EventDriveSyncLink,
   type EngineId,
@@ -40,6 +41,8 @@ import {
 } from './googleDriveAuth';
 import {
   loadAllDriveSpaceBindings,
+  loadAllDriveFileBindings,
+  loadDriveFileBindingById,
   loadStoredDriveBaseSnapshot,
   saveDriveSpaceBinding,
   pullSpaceFromDrive,
@@ -86,18 +89,103 @@ export function loadLastActiveEventId(): string {
   ) {
     return remembered;
   }
-  const bindings = loadAllDriveSpaceBindings();
-  const unitBinding = bindings.unit_operations;
+  const allFileBindings = loadAllDriveFileBindings();
+  const unitBinding = allFileBindings.find((b) => b.spaceId === 'unit_operations');
   if (unitBinding?.fileId) {
     return buildDriveEventId('unit_operations', unitBinding.fileId);
   }
-  const firstBinding = Object.values(bindings).find(
+  const firstBinding = allFileBindings.find(
     (b) => b?.fileId && b.spaceId !== 'admin_governance'
   );
   if (firstBinding?.fileId) {
     return buildDriveEventId(firstBinding.spaceId || 'unit_operations', firstBinding.fileId);
   }
   return '';
+}
+
+/**
+ * Returns ALL active Google Drive operational bases (e.g., when the user loaded both
+ * a Schedules spreadsheet AND a Territories spreadsheet simultaneously).
+ */
+export function getActiveDriveOperationalEvents(events: EventState[]): EventState[] {
+  return (events || []).filter(
+    (e) =>
+      isDriveLinkedEvent(e) &&
+      e.config.driveSync?.spaceId !== 'admin_governance' &&
+      e.config.driveSync?.compartmentId !== 'private_host'
+  );
+}
+
+function eventSupportsEngine(event: EventState, targetEngine: EngineId): boolean {
+  const engines = getActiveEngines(event.config);
+  if (engines.includes(targetEngine)) return true;
+  const mods = event.config.driveSync?.modules || [];
+  if (targetEngine === 'roster_assignments' && mods.includes('schedules')) return true;
+  if (
+    targetEngine === 'territory_logistics' &&
+    (mods.includes('territories') || mods.includes('territory_cycles'))
+  ) {
+    return true;
+  }
+  if (
+    targetEngine === 'financial_ledger' &&
+    (mods.includes('unit_finance') || event.config.driveSync?.spaceId === 'unit_finance')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Multi-Spreadsheet Engine-Aware Resolver:
+ * When the user has MULTIPLE Drive spreadsheets loaded simultaneously (e.g. Sheet A = Escalas,
+ * Sheet B = Territórios), resolves the exact base that holds `targetEngine` data instead of
+ * blindly locking onto `events[0]`!
+ */
+export function resolvePreferredEventForEngine(
+  paramId: string | undefined | null,
+  events: EventState[],
+  targetEngine: EngineId
+): EventState | null {
+  if (!events || events.length === 0) return null;
+  const isAdminGov = (e: EventState) => e.config.driveSync?.spaceId === 'admin_governance';
+
+  const cleanParam = String(paramId || '').trim();
+  if (cleanParam && !SEED_EVENT_IDS.has(cleanParam)) {
+    const exact = events.find((e) => e.config.id === cleanParam);
+    if (exact && !isAdminGov(exact)) return exact;
+  }
+
+  // 1. Prefer a Drive `unit_operations` (or matching space) base that actually contains `targetEngine`!
+  const driveOpsMatchingEngine = events.find(
+    (e) =>
+      isDriveLinkedEvent(e) &&
+      !isAdminGov(e) &&
+      eventSupportsEngine(e, targetEngine)
+  );
+  if (driveOpsMatchingEngine) return driveOpsMatchingEngine;
+
+  // 2. If remembered event supports this engine, use it
+  const remembered = loadLastActiveEventId();
+  if (remembered) {
+    const fromRem = events.find((e) => e.config.id === remembered);
+    if (fromRem && !isAdminGov(fromRem) && eventSupportsEngine(fromRem, targetEngine)) {
+      return fromRem;
+    }
+  }
+
+  // 3. Non-seed local events supporting this engine (most recent first)
+  const localMatching = events.filter(
+    (e) => !SEED_EVENT_IDS.has(e.config.id) && !isAdminGov(e) && eventSupportsEngine(e, targetEngine)
+  );
+  if (localMatching.length > 0) {
+    return [...localMatching].sort((a, b) =>
+      String(b.config.updatedAt || '').localeCompare(String(a.config.updatedAt || ''))
+    )[0];
+  }
+
+  // 4. Fallback to general preferred workspace event
+  return resolvePreferredWorkspaceEvent(paramId, events, { excludeAdminGovernance: true });
 }
 
 /**
@@ -343,9 +431,20 @@ export async function purgeAllCachedDriveWorkspaces(): Promise<void> {
     const driveIds = allIds.filter((id) => isDriveEventId(id));
     for (const id of driveIds) {
       await localStore.deleteEvent(id).catch(() => undefined);
-      await localStore.storage
-        .removeItem(`${DRIVE_EVENT_PARTICIPANTS_PREFIX}${id}`)
-        .catch(() => undefined);
+      const driveScopedKeys = [
+        `${DRIVE_EVENT_PARTICIPANTS_PREFIX}${id}`,
+        `sekundo_roster_swaps_${id}`,
+        `sekundo_ros_${id}`,
+        `sekundo_tournament_${id}`,
+        `sekundo_ics_${id}`,
+        `sekundo_files_${id}`,
+        `sekundo_sdoc_tpl_studio_${id}`,
+        `sekundo:activity_log_v1:${id}`,
+        `sekundo:ledger_v1:${id}`,
+      ];
+      for (const k of driveScopedKeys) {
+        await localStore.storage.removeItem(k).catch(() => undefined);
+      }
     }
   } catch {
     // non-fatal during storage teardown
@@ -372,6 +471,42 @@ export function saveCachedFolderDiagnosticsSummary(
 
 export function buildDriveEventId(spaceId: SekundoSpaceId, fileId: string): string {
   return `drive_${spaceId}_${fileId}`;
+}
+
+/**
+ * Infers exact `SekundoSpaceModule[]` from the decoded spreadsheet content whenever
+ * `_Sekundo_Meta` is absent so a schedule-only sheet is never mislabeled as holding
+ * territories (and vice versa) when multiple Drive spreadsheets are loaded simultaneously.
+ */
+export function inferModulesFromDecodedSpreadsheet(
+  spaceId: SekundoSpaceId,
+  decoded: {
+    modules?: SekundoSpaceModule[];
+    scheduleRegistry?: unknown[];
+    territoryRegistry?: unknown[];
+    participants?: unknown[];
+    financeRows?: unknown[];
+  }
+): SekundoSpaceModule[] {
+  if (Array.isArray(decoded.modules) && decoded.modules.length > 0) {
+    return [...decoded.modules];
+  }
+  if (spaceId === 'unit_finance') {
+    return ['unit_finance'];
+  }
+  if (spaceId === 'admin_governance') {
+    const adminMods: SekundoSpaceModule[] = [];
+    if ((decoded.participants?.length || 0) > 0) adminMods.push('privilege_matrix');
+    if ((decoded.scheduleRegistry?.length || 0) > 0) adminMods.push('schedules');
+    if ((decoded.territoryRegistry?.length || 0) > 0) adminMods.push('territories');
+    return adminMods.length > 0 ? adminMods : ['privilege_matrix'];
+  }
+  const opsMods: SekundoSpaceModule[] = [];
+  if ((decoded.scheduleRegistry?.length || 0) > 0) opsMods.push('schedules');
+  if ((decoded.territoryRegistry?.length || 0) > 0) {
+    opsMods.push('territories', 'territory_cycles');
+  }
+  return opsMods.length > 0 ? opsMods : ['schedules'];
 }
 
 export function isDriveLinkedEvent(event?: EventState | null): boolean {
@@ -567,8 +702,8 @@ export async function upsertDriveLinkedEventFromDecoded(params: {
     extraEngineEntries = [],
   } = params;
   assertSpaceShareAllowed(binding.spaceId, binding.modules);
-  if (binding.spaceId === 'personal_finance') {
-    throw new Error('Finanças Pessoais nunca podem ser vinculadas ao Google Drive.');
+  if (binding.spaceId === 'personal_finance' || binding.compartmentId === 'private_host') {
+    throw new Error('Finanças Pessoais e arquivos de 00_Privado_Host nunca podem ser vinculados como espaço compartilhável do Google Drive.');
   }
   const shareableSpaceId: EventDriveSyncLink['spaceId'] = binding.spaceId;
   const driveEventId = buildDriveEventId(shareableSpaceId, binding.fileId);
@@ -660,18 +795,19 @@ export async function upsertDriveLinkedEventFromDecoded(params: {
 }
 
 /**
- * Ensures any Google Drive spreadsheets already connected in `localStorage`
- * (`sekundo:drive_space_bindings_v1` + `sekundo:drive_base_snapshot_v1:<fileId>`)
- * automatically materialize as dedicated Google Drive bases inside `sekundo_events_list`.
+ * Ensures ALL Google Drive spreadsheets already connected (`sekundo:drive_file_bindings_v2`
+ * + legacy `sekundo:drive_space_bindings_v1` + snapshots) automatically materialize simultaneously
+ * as dedicated Google Drive bases inside `sekundo_events_list`.
  * Never touches local-only PC bases.
  */
 export async function hydrateMissingDriveEventsFromStoredSnapshots(): Promise<number> {
-  const bindings = loadAllDriveSpaceBindings();
+  const allBindings = loadAllDriveFileBindings();
   let hydratedCount = 0;
 
-  for (const [spaceKey, binding] of Object.entries(bindings)) {
+  for (const binding of allBindings) {
     if (!binding?.fileId) continue;
-    const spaceId = (binding.spaceId || spaceKey) as SekundoSpaceId;
+    if (binding.spaceId === 'personal_finance' || binding.compartmentId === 'private_host') continue;
+    const spaceId = (binding.spaceId || 'unit_operations') as SekundoSpaceId;
     const driveEventId = buildDriveEventId(spaceId, binding.fileId);
     const snap = loadStoredDriveBaseSnapshot(binding.fileId);
     const existingState = await localStore.loadEventState(driveEventId);
@@ -689,7 +825,8 @@ export async function hydrateMissingDriveEventsFromStoredSnapshots(): Promise<nu
 
     const snapSched = allowsSchedules ? snap?.scheduleRegistry || [] : [];
     const snapTerr = allowsTerritories ? snap?.territoryRegistry || [] : [];
-    const snapPrivs = allowsPrivileges ? snap?.participants || [] : [];
+    const snapPrivs =
+      allowsPrivileges && binding.role === 'admin' ? snap?.participants || [] : [];
 
     const snapHasSkeleton = snapSched.length > 0 || snapTerr.length > 0;
     const snapHasPrivs = snapPrivs.length > 0;
@@ -717,9 +854,11 @@ export async function hydrateMissingDriveEventsFromStoredSnapshots(): Promise<nu
             ? selectEnginePartitionNodes(existingSkeleton, 'territory_logistics')
             : snapTerr,
         participants:
-          allowsPrivileges && existingPrivs && existingPrivs.length > 0
+          safeRole === 'admin' && allowsPrivileges && existingPrivs && existingPrivs.length > 0
             ? existingPrivs
-            : snapPrivs,
+            : safeRole === 'admin'
+              ? snapPrivs
+              : [],
       });
       hydratedCount++;
     }
@@ -769,11 +908,8 @@ export async function syncDriveLinkedEvent(params: {
     forceSelectAccount: forceAccountPicker,
   });
 
-  const allBindings = loadAllDriveSpaceBindings();
-  const rawStoredBinding = allBindings[driveSync.spaceId];
-  // Only reuse stored space binding when it references the EXACT same fileId (prevents multi-spreadsheet revision corruption)
-  const storedBinding =
-    rawStoredBinding && rawStoredBinding.fileId === driveSync.fileId ? rawStoredBinding : undefined;
+  // Exact fileId lookup prevents revision collisions when multiple Drive sheets share the same spaceId
+  const storedBinding = loadDriveFileBindingById(driveSync.fileId) || undefined;
   const spaceDef = SEKUNDO_WORKSPACE_SPACES[driveSync.spaceId];
   const effectiveBinding: DriveSpaceBinding = {
     spaceId: driveSync.spaceId,
@@ -787,6 +923,9 @@ export async function syncDriveLinkedEvent(params: {
           ? driveSync.modules
           : [...spaceDef.defaultModules]) as SekundoSpaceModule[]
     ),
+    compartmentId: storedBinding?.compartmentId || driveSync.compartmentId,
+    folderId: storedBinding?.folderId || driveSync.folderId,
+    ownerEmail: storedBinding?.ownerEmail || driveSync.ownerEmail,
     role: storedBinding?.role || driveSync.role,
     lastRevisionId: storedBinding?.lastRevisionId || driveSync.lastRevisionId,
     lastSyncedAtIso: storedBinding?.lastSyncedAtIso || driveSync.lastSyncedAtIso,
@@ -794,25 +933,37 @@ export async function syncDriveLinkedEvent(params: {
   };
 
   if (mode === 'pull') {
-    const pulled = await pullSpaceFromDrive(session.accessToken, effectiveBinding.fileId);
+    const approvedDigests = loadApprovedHostDigests(session.email).map((h) => h.hostDigest);
+    const pulled = await pullSpaceFromDrive(session.accessToken, effectiveBinding.fileId, {
+      trustedHostDigests: approvedDigests,
+      enforceHostQuarantine: true,
+    });
+    if (pulled.diagnosis.status === 'quarantined') {
+      throw new Error(
+        `🔒 Quarentena Anti-Phishing: ${pulled.diagnosis.summaryPtBr} Aprove este anfitrião em /drive antes de sincronizar.`
+      );
+    }
     const updatedBinding: DriveSpaceBinding = {
       ...effectiveBinding,
       title: pulled.meta.name,
       webViewLink: pulled.meta.webViewLink,
       modules: pulled.decoded.modules.length > 0 ? pulled.decoded.modules : effectiveBinding.modules,
       role: pulled.effectiveRole,
+      canShare: pulled.meta.canShare,
       lastRevisionId: pulled.meta.headRevisionId,
       lastSyncedAtIso: new Date().toISOString(),
       lastSyncedByEmail: session.email,
     };
     saveDriveSpaceBinding(updatedBinding);
+    const safeParticipants =
+      pulled.effectiveRole === 'admin' ? pulled.decoded.participants : [];
     const extraEngineEntries = (pulled.decoded.extraEngineTabs || []).flatMap((t) => t.entries);
     await upsertDriveLinkedEventFromDecoded({
       binding: updatedBinding,
       role: pulled.effectiveRole,
       scheduleRegistry: pulled.decoded.scheduleRegistry,
       territoryRegistry: pulled.decoded.territoryRegistry,
-      participants: pulled.decoded.participants,
+      participants: safeParticipants,
       detectedEngines: pulled.decoded.detectedEngines,
       extraEngineEntries,
     });
@@ -823,8 +974,8 @@ export async function syncDriveLinkedEvent(params: {
       mergedWithRemoteChanges: false,
       scheduleRegistry: pulled.decoded.scheduleRegistry,
       territoryRegistry: pulled.decoded.territoryRegistry,
-      participants: pulled.decoded.participants,
-      message: `Planilha "${updatedBinding.title}" puxada do Google Drive (${pulled.decoded.scheduleRegistry.length} programação · ${pulled.decoded.territoryRegistry.length} territórios · ${pulled.decoded.participants.length} privilégios).`,
+      participants: safeParticipants,
+      message: `Planilha "${updatedBinding.title}" puxada do Google Drive (${pulled.decoded.scheduleRegistry.length} programação · ${pulled.decoded.territoryRegistry.length} territórios · ${safeParticipants.length} privilégios).`,
     };
   }
 
@@ -842,7 +993,7 @@ export async function syncDriveLinkedEvent(params: {
     privacySafeMode: true,
   });
 
-  const refreshedBinding = loadAllDriveSpaceBindings()[effectiveBinding.spaceId] || {
+  const refreshedBinding = loadDriveFileBindingById(effectiveBinding.fileId) || {
     ...effectiveBinding,
     lastRevisionId: res.newRevisionId,
     lastSyncedAtIso: new Date().toISOString(),

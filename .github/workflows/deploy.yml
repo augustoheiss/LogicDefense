@@ -25,6 +25,7 @@ jobs:
     outputs:
       web_image: ${{ steps.meta.outputs.web_image }}
       api_image: ${{ steps.meta.outputs.api_image }}
+      active_tag: ${{ steps.meta.outputs.active_tag }}
     steps:
       - name: Guard production branch (main only)
         run: |
@@ -41,6 +42,7 @@ jobs:
         run: |
           SHORT_SHA="$(git rev-parse --short=12 HEAD)"
           OWNER_LC="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          echo "active_tag=sha-${SHORT_SHA}" >> "${GITHUB_OUTPUT}"
           echo "web_image=ghcr.io/${OWNER_LC}/logicdefense-web:sha-${SHORT_SHA}" >> "${GITHUB_OUTPUT}"
           echo "api_image=ghcr.io/${OWNER_LC}/logicdefense-api:sha-${SHORT_SHA}" >> "${GITHUB_OUTPUT}"
           echo "web_latest=ghcr.io/${OWNER_LC}/logicdefense-web:latest" >> "${GITHUB_OUTPUT}"
@@ -201,3 +203,27 @@ jobs:
             fi
           done
           echo "External HTTPS verification PASSED!"
+
+  cleanup-ghcr-and-caches:
+    name: Prune Old GHCR Images & Stale Actions Caches
+    needs: [build-and-publish, deploy-vps]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+      actions: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Prune stale GHCR container versions (keep active + 1 rollback) & old Actions caches
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTIVE_IMAGE_TAG: ${{ needs.build-and-publish.outputs.active_tag }}
+          GHCR_KEEP_TAGGED: "2"
+          ACTIONS_KEEP_CACHES: "10"
+          GHCR_PACKAGES: "logicdefense-web,logicdefense-api"
+        run: bash scripts/ci-ghcr-prune.sh

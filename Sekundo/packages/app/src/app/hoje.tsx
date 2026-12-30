@@ -61,6 +61,7 @@ import {
   loadRosterSwaps,
   loadRunOfShow,
   loadTournamentState,
+  loadSkeleton as loadStoredSkeleton,
 } from '../storage/localStorage';
 import {
   loadPersistedActivityLog,
@@ -73,6 +74,7 @@ import {
   hydrateMissingDriveEventsFromStoredSnapshots,
   isDriveLinkedEvent,
   getSpaceBadgeLabel,
+  getActiveDriveOperationalEvents,
   resolveParticipantsForEvent,
   loadCachedFolderDiagnosticsSummary,
   type CachedFolderDiagnosticsSummary,
@@ -164,6 +166,8 @@ export default function HojeCockpitScreen() {
   // Strictly real loaded registries (NEVER pre-seeded with demo data!)
   const [localFallbackSchedule, setLocalFallbackSchedule] = useState<FlatSkeletonEntry[]>([]);
   const [localFallbackTerritory, setLocalFallbackTerritory] = useState<FlatSkeletonEntry[]>([]);
+  const [driveMultiSchedule, setDriveMultiSchedule] = useState<FlatSkeletonEntry[]>([]);
+  const [driveMultiTerritory, setDriveMultiTerritory] = useState<FlatSkeletonEntry[]>([]);
   const [participants, setParticipants] = useState<ParticipantProfile[]>([]);
   const [demoPreviewActive, setDemoPreviewActive] = useState<boolean>(false);
   const [isHydratingData, setIsHydratingData] = useState<boolean>(true);
@@ -286,9 +290,12 @@ export default function HojeCockpitScreen() {
       ).catch(() => []);
       setParticipants(resolvedPrivs);
 
-      // 2. Load Local-Only PC fallback registries ONLY when NOT viewing a Drive base
-      // NEVER call collectFullSiteOmniBundleFromStorage() here, because it falls back to demo seeds when empty!
+      // 2. Load Local-Only PC fallback registries ONLY when NOT viewing a Drive base;
+      //    when viewing Drive bases, aggregate ALL simultaneously loaded Drive operational bases
+      //    (e.g., Sheet 1 = Escalas + Sheet 2 = Territórios appear together in Hoje!).
       if (!isDriveBase) {
+        setDriveMultiSchedule([]);
+        setDriveMultiTerritory([]);
         const [sched, terr] = await Promise.all([
           loadSavedScheduleRegistry().catch(() => null),
           loadSavedTerritoryRegistry().catch(() => null),
@@ -302,6 +309,24 @@ export default function HojeCockpitScreen() {
         // Strict Drive isolation: NEVER show Local PC fallbacks while inspecting a Drive base!
         setLocalFallbackSchedule([]);
         setLocalFallbackTerritory([]);
+        const driveOps = getActiveDriveOperationalEvents(eventsRef.current);
+        if (driveOps.length > 1) {
+          const allSkels = await Promise.all(
+            driveOps.map((ev) => loadStoredSkeleton(ev.config.id).catch(() => null))
+          );
+          const mergedSched: FlatSkeletonEntry[] = [];
+          const mergedTerr: FlatSkeletonEntry[] = [];
+          for (const skel of allSkels) {
+            if (!skel || skel.length === 0) continue;
+            mergedSched.push(...selectEnginePartitionNodes(skel, 'roster_assignments'));
+            mergedTerr.push(...selectEnginePartitionNodes(skel, 'territory_logistics'));
+          }
+          setDriveMultiSchedule(mergedSched);
+          setDriveMultiTerritory(mergedTerr);
+        } else {
+          setDriveMultiSchedule([]);
+          setDriveMultiTerritory([]);
+        }
       }
 
       // 3. Load REAL Coin-Engine financial DB (Local-Only Personal Finance — NEVER demo rows!)
@@ -390,7 +415,7 @@ export default function HojeCockpitScreen() {
       loadInFlightRef.current = false;
       setIsHydratingData(false);
     }
-  }, [activeEventId, isDriveBase]);
+  }, [activeEventId, isDriveBase, events.length]);
 
   // Reload whenever screen gains focus or activeEventId changes
   useFocusEffect(
@@ -420,22 +445,33 @@ export default function HojeCockpitScreen() {
     };
   }, [reloadSkeleton, loadAllCrossTabData]);
 
-  // Derive strictly partitioned REAL schedule & territory registries for the active base
+  const activeDriveOpsCount = useMemo(
+    () => getActiveDriveOperationalEvents(events).length,
+    [events]
+  );
+
+  // Derive strictly partitioned REAL schedule & territory registries for the active base(s)
   const effectiveScheduleReg = useMemo(() => {
     if (demoPreviewActive) return buildProgramacaoReuniaoRegistry();
     const fromSkeleton = selectEnginePartitionNodes(flatRegistry, 'roster_assignments');
-    if (isDriveBase) return fromSkeleton;
+    if (isDriveBase) {
+      if (!selectedEventId && driveMultiSchedule.length > 0) return driveMultiSchedule;
+      return fromSkeleton.length > 0 ? fromSkeleton : driveMultiSchedule;
+    }
     return fromSkeleton.length > 0 ? fromSkeleton : localFallbackSchedule;
-  }, [demoPreviewActive, flatRegistry, isDriveBase, localFallbackSchedule]);
+  }, [demoPreviewActive, flatRegistry, isDriveBase, selectedEventId, driveMultiSchedule, localFallbackSchedule]);
 
   const effectiveTerritoryReg = useMemo(() => {
     if (demoPreviewActive) return buildTerritoriosS13HistoricalRegistry();
     const fromSkeleton = selectEnginePartitionNodes(flatRegistry, 'territory_logistics');
     const cleanSkeletonTerr =
       fromSkeleton.length > 0 && !isSampleTerritorySeedRegistry(fromSkeleton) ? fromSkeleton : [];
-    if (isDriveBase) return fromSkeleton;
+    if (isDriveBase) {
+      if (!selectedEventId && driveMultiTerritory.length > 0) return driveMultiTerritory;
+      return fromSkeleton.length > 0 ? fromSkeleton : driveMultiTerritory;
+    }
     return cleanSkeletonTerr.length > 0 ? cleanSkeletonTerr : localFallbackTerritory;
-  }, [demoPreviewActive, flatRegistry, isDriveBase, localFallbackTerritory]);
+  }, [demoPreviewActive, flatRegistry, isDriveBase, selectedEventId, driveMultiTerritory, localFallbackTerritory]);
 
   const hasAnyRealOperationalData =
     !demoPreviewActive &&
@@ -744,7 +780,9 @@ export default function HojeCockpitScreen() {
         demoPreviewActive
           ? 'MODO EXEMPLO (DEMO) — clique em "Sair do Demo" para voltar às suas bases reais'
           : isDriveBase
-          ? `Base Google Drive (${getSpaceBadgeLabel(activeEvent?.config.driveSync?.spaceId)}) · ${activeWorkspaceTitle}`
+          ? activeDriveOpsCount > 1
+            ? `Google Drive (${activeDriveOpsCount} planilhas ativas juntas) · ${activeWorkspaceTitle}`
+            : `Base Google Drive (${getSpaceBadgeLabel(activeEvent?.config.driveSync?.spaceId)}) · ${activeWorkspaceTitle}`
           : `Base Local · Só PC · ${activeWorkspaceTitle}`
       }
       toastMessage={parseErr ? parseErr : statusMsg}

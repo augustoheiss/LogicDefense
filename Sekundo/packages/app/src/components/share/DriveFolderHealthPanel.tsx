@@ -16,6 +16,7 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { View, Text, TextInput, Pressable, Linking, StyleSheet } from 'react-native';
 import {
   SEKUNDO_FOLDER_COMPARTMENTS,
+  isForbiddenDriveRootFolderName,
   type EngineId,
   type PrivateDriveRole,
   type SekundoFolderCompartmentId,
@@ -58,6 +59,7 @@ import {
   saveManualEngineOverride,
   saveCachedFolderDiagnosticsSummary,
   upsertDriveLinkedEventFromDecoded,
+  inferModulesFromDecodedSpreadsheet,
   buildDriveEventId,
 } from '../../sync/driveWorkspaceStore';
 import { useSekundoTheme } from '../../theme/ThemeContext';
@@ -70,8 +72,14 @@ import {
 
 export interface DriveFolderHealthPanelProps {
   session: GoogleDriveSession;
+  /** File IDs already loaded simultaneously in the parent `/drive` screen */
+  loadedFileIds?: string[];
   onRequestReauthForMode?: (mode: GoogleDriveDiscoveryMode) => Promise<void>;
-  onSelectPulledSpreadsheet?: (pulled: DrivePullResult, eventId?: string) => void;
+  onSelectPulledSpreadsheet?: (
+    pulled: DrivePullResult,
+    eventId?: string,
+    compartmentId?: SekundoFolderCompartmentId
+  ) => void;
   onStatusMessage?: (msg: string) => void;
 }
 
@@ -118,6 +126,7 @@ function diagnosisBadgeMeta(status: DriveSandboxFileReport['diagnosis']['status'
 
 export function DriveFolderHealthPanel({
   session,
+  loadedFileIds = [],
   onRequestReauthForMode,
   onSelectPulledSpreadsheet,
   onStatusMessage,
@@ -258,6 +267,12 @@ export function DriveFolderHealthPanel({
         appId: extractGoogleCloudProjectNumberFromClientId(clientId),
       });
       if (picked) {
+        if (isForbiddenDriveRootFolderName(picked.name)) {
+          setPanelError(
+            '🛡️ Bloqueio de Segurança: nunca selecione "Meu Drive" (raiz inteira) como pasta Sandbox! Crie ou selecione exclusivamente a subpasta isolada "Sekundo/".'
+          );
+          return;
+        }
         const pin = {
           folderId: picked.folderId,
           name: picked.name,
@@ -288,8 +303,58 @@ export function DriveFolderHealthPanel({
         parentFolderId,
       });
       if (pickedList.length > 0) {
+        const approvedDigests = loadApprovedHostDigests(session.email).map((h) => h.hostDigest);
+        let loadedCount = 0;
+        let quarantinedCount = 0;
+        for (const item of pickedList) {
+          try {
+            const pulled = await pullSpaceFromDrive(session.accessToken, item.fileId, {
+              trustedHostDigests: approvedDigests,
+              enforceHostQuarantine: true,
+            });
+            if (pulled.diagnosis.status === 'quarantined') {
+              quarantinedCount++;
+              onSelectPulledSpreadsheet?.(pulled, undefined, undefined);
+              continue;
+            }
+            const spaceId: SekundoSpaceId =
+              pulled.decoded.spaceId && pulled.decoded.spaceId !== 'personal_finance'
+                ? pulled.decoded.spaceId
+                : 'unit_operations';
+            const inferredModules = inferModulesFromDecodedSpreadsheet(spaceId, pulled.decoded);
+            const binding: DriveSpaceBinding = {
+              spaceId,
+              fileId: pulled.meta.fileId,
+              title: pulled.meta.name,
+              webViewLink: pulled.meta.webViewLink,
+              modules: inferredModules,
+              ownerEmail: pulled.meta.ownerEmail,
+              role: pulled.effectiveRole,
+              canShare: pulled.meta.canShare,
+              lastRevisionId: pulled.meta.headRevisionId,
+              lastSyncedAtIso: new Date().toISOString(),
+              lastSyncedByEmail: session.email,
+            };
+            const upserted = await upsertDriveLinkedEventFromDecoded({
+              binding,
+              role: pulled.effectiveRole,
+              scheduleRegistry: pulled.decoded.scheduleRegistry,
+              territoryRegistry: pulled.decoded.territoryRegistry,
+              participants: pulled.effectiveRole === 'admin' ? pulled.decoded.participants : [],
+              detectedEngines: pulled.decoded.detectedEngines,
+              extraEngineEntries: (pulled.decoded.extraEngineTabs || []).flatMap((t) => t.entries),
+            });
+            saveDriveSpaceBinding(binding);
+            onSelectPulledSpreadsheet?.(pulled, upserted.eventId, binding.compartmentId);
+            loadedCount++;
+          } catch {
+            // continue batch for remaining picked spreadsheets
+          }
+        }
         onStatusMessage?.(
-          `✅ ${pickedList.length} planilha(s) autorizada(s) no escopo drive.file. Re-escaneando pasta...`
+          quarantinedCount > 0
+            ? `✅ ${loadedCount} planilha(s) carregada(s) simultaneamente · 🔒 ${quarantinedCount} em quarentena anti-phishing.`
+            : `✅ ${loadedCount} planilha(s) autorizada(s) e carregada(s) simultaneamente no Sekundo!`
         );
         await runSandboxScan();
       }
@@ -366,43 +431,49 @@ export function DriveFolderHealthPanel({
       setScanning(true);
       setPanelError(null);
       const effectiveEngine = opts?.forcedEngineId || engineOverrides[file.fileId];
+      const isPrivateHostFile = file.compartmentId === 'private_host' || file.compartmentId === 'root_private';
       const pulled =
         file.pullResult && !opts?.autoShiftHeaders && !opts?.forcedEngineId
           ? file.pullResult
           : await pullSpaceFromDrive(session.accessToken, file.fileId, {
+              skipSaveBaseSnapshot: isPrivateHostFile,
               forcedEngineId: effectiveEngine,
               autoShiftHeaders: opts?.autoShiftHeaders,
               compartmentId: file.compartmentId,
               trustedHostDigests: approvedHosts.map((h) => h.hostDigest),
+              enforceHostQuarantine: true,
             });
+
+      if (pulled.diagnosis.status === 'quarantined') {
+        onSelectPulledSpreadsheet?.(pulled, undefined, file.compartmentId);
+        onStatusMessage?.(
+          `🔒 "${file.name}" bloqueada em Quarentena Anti-Phishing até você aprovar o anfitrião.`
+        );
+        return;
+      }
 
       const compDef = SEKUNDO_FOLDER_COMPARTMENTS[file.compartmentId];
       const spaceId: SekundoSpaceId =
         pulled.decoded.spaceId ||
         (compDef.defaultSpaceId === 'personal_finance' ? 'unit_operations' : compDef.defaultSpaceId);
 
-      if (file.compartmentId === 'private_host' || spaceId === 'personal_finance') {
-        // Private Host files stay strictly local preview (never registered as shared Drive space)
-        onSelectPulledSpreadsheet?.(pulled);
+      if (isPrivateHostFile || spaceId === 'personal_finance') {
+        // Private Host files stay strictly in-RAM preview (never written to localStorage or shared spaces)
+        onSelectPulledSpreadsheet?.(pulled, undefined, 'private_host');
         onStatusMessage?.(
-          `🔒 "${file.name}" aberta em modo Privado do Anfitrião (nunca compartilhada).`
+          `🔒 "${file.name}" aberta somente em visualização privada (00_Privado_Host — nunca compartilhada nem gravada em cache compartilhável).`
         );
         return;
       }
 
-      const defaultModules: SekundoSpaceModule[] =
-        spaceId === 'unit_finance'
-          ? ['unit_finance']
-          : spaceId === 'admin_governance'
-            ? ['privilege_matrix']
-            : ['schedules', 'territories', 'territory_cycles'];
+      const inferredModules = inferModulesFromDecodedSpreadsheet(spaceId, pulled.decoded);
 
       const binding: DriveSpaceBinding = {
         spaceId,
         fileId: pulled.meta.fileId,
         title: pulled.meta.name,
         webViewLink: pulled.meta.webViewLink,
-        modules: pulled.decoded.modules.length > 0 ? pulled.decoded.modules : defaultModules,
+        modules: inferredModules,
         compartmentId:
           file.compartmentId !== 'root_private' ? file.compartmentId : 'unit_operations',
         folderId: file.folderId,
@@ -426,14 +497,35 @@ export function DriveFolderHealthPanel({
       });
       saveDriveSpaceBinding(binding);
       const eventId = upserted.eventId || buildDriveEventId(spaceId, pulled.meta.fileId);
-      onSelectPulledSpreadsheet?.(pulled, eventId);
+      onSelectPulledSpreadsheet?.(pulled, eventId, file.compartmentId);
       onStatusMessage?.(
-        `✅ "${pulled.meta.name}" carregada (${pulled.effectiveRole === 'admin' ? 'Admin' : 'Leitor'} · Engines: ${(pulled.decoded.detectedEngines || []).join(', ') || 'auto'}).`
+        `✅ "${pulled.meta.name}" adicionada às planilhas ativas (${pulled.effectiveRole === 'admin' ? 'Admin' : 'Leitor'} · Engines: ${(pulled.decoded.detectedEngines || []).join(', ') || 'auto'}).`
       );
     } catch (err: any) {
       setPanelError(err?.message || `Falha ao abrir "${file.name}".`);
     } finally {
       setScanning(false);
+    }
+  };
+
+  const handleImportAllReadyFiles = async () => {
+    const readyFiles = (sandbox?.files || []).filter(
+      (f) =>
+        f.diagnosis.canRender &&
+        f.diagnosis.status !== 'quarantined' &&
+        f.compartmentId !== 'private_host' &&
+        f.compartmentId !== 'root_private'
+    );
+    if (readyFiles.length === 0) return;
+    let importedCount = 0;
+    for (const file of readyFiles) {
+      await handleImportSandboxFile(file);
+      importedCount++;
+    }
+    if (importedCount > 0) {
+      onStatusMessage?.(
+        `✅ ${importedCount} planilha(s) carregada(s) simultaneamente na pasta Sekundo/!`
+      );
     }
   };
 
@@ -444,23 +536,15 @@ export function DriveFolderHealthPanel({
     await runSandboxScan(undefined, undefined, nextOverrides);
   };
 
-  const handleToggleDiscoveryMode = async (mode: GoogleDriveDiscoveryMode) => {
-    saveLocalDriveDiscoveryMode(mode);
-    setDiscoveryMode(mode);
-    if (mode === 'folder_sandbox_readonly' && !session.grantedReadonlyDiscovery) {
-      if (onRequestReauthForMode) {
-        await onRequestReauthForMode(mode);
-      } else {
-        onStatusMessage?.(
-          'Modo Zero-Click selecionado. Reconecte com o Google para conceder leitura somente da pasta (drive.readonly).'
-        );
-      }
-      return;
-    }
-    await runSandboxScan();
-  };
-
   const leakAlerts = (sandbox?.inheritanceAudits || []).filter((a) => !a.safe);
+  const readyOperationalFilesCount = (sandbox?.files || []).filter(
+    (f) =>
+      f.diagnosis.canRender &&
+      f.diagnosis.status !== 'quarantined' &&
+      f.compartmentId !== 'private_host' &&
+      f.compartmentId !== 'root_private'
+  ).length;
+  const loadedFileIdSet = new Set(loadedFileIds);
 
   return (
     <View style={{ gap: 14 }} testID="drive-folder-sandbox-panel">
@@ -471,47 +555,23 @@ export function DriveFolderHealthPanel({
           meta={`Conta: ${session.email} · O Sekundo lê EXCLUSIVAMENTE a pasta configurada e compartimentos autorizados — nunca varre seu Google Drive pessoal.`}
         />
 
-        {/* Dual-Mode OAuth Switch */}
-        <View style={styles.rowWrap}>
-          <Pressable
-            testID="drive-mode-casa-free"
-            onPress={() => handleToggleDiscoveryMode('folder_sandbox_casa_free')}
-            style={[
-              styles.modeChip,
-              {
-                borderColor: discoveryMode === 'folder_sandbox_casa_free' ? c.accent : c.border,
-                backgroundColor:
-                  discoveryMode === 'folder_sandbox_casa_free' ? c.accentSoft : c.surfaceMuted,
-              },
-            ]}
-          >
-            <Text style={[styles.chipTitle, { color: c.inkPrimary }]}>
-              🛡️ Modo Padrão (CASA-Free · drive.file)
-            </Text>
-            <Text style={[styles.chipSub, { color: c.inkSecondary }]}>
-              Público ilimitado R$ 0 · Host automático; convidados autorizam 1x no Picker
-            </Text>
-          </Pressable>
-
-          <Pressable
-            testID="drive-mode-zero-click"
-            onPress={() => handleToggleDiscoveryMode('folder_sandbox_readonly')}
-            style={[
-              styles.modeChip,
-              {
-                borderColor: discoveryMode === 'folder_sandbox_readonly' ? c.emerald : c.border,
-                backgroundColor:
-                  discoveryMode === 'folder_sandbox_readonly' ? c.emeraldSoft : c.surfaceMuted,
-              },
-            ]}
-          >
-            <Text style={[styles.chipTitle, { color: c.inkPrimary }]}>
-              ⚡ Modo Zero-Click por E-mail (drive.readonly)
-            </Text>
-            <Text style={[styles.chipSub, { color: c.inkSecondary }]}>
-              Detecta planilhas jogadas na pasta e compartilhadas por e-mail sem Picker (grátis até 100 contas / Workspace)
-            </Text>
-          </Pressable>
+        {/* SEC-CRIT-01: Strict Server-Enforced `drive.file` Blindagem Banner (`drive.readonly` permanently disabled) */}
+        <View
+          testID="drive-mode-casa-free"
+          style={[
+            styles.modeChip,
+            {
+              borderColor: c.emerald,
+              backgroundColor: c.emeraldSoft,
+            },
+          ]}
+        >
+          <Text style={[styles.chipTitle, { color: c.inkPrimary }]}>
+            🛡️ Blindagem Total da Árvore Sekundo (Somente drive.file · Zero Acesso a Outras Pastas)
+          </Text>
+          <Text style={[styles.chipSub, { color: c.inkSecondary }]}>
+            O escopo drive.readonly foi bloqueado permanentemente. O próprio servidor do Google impede o Sekundo (ou qualquer invasor) de enxergar ou ler qualquer outra pasta pessoal do seu Drive além dos arquivos criados pelo Sekundo ou selecionados por você no Picker.
+          </Text>
         </View>
 
         {/* Action Buttons */}
@@ -802,10 +862,25 @@ export function DriveFolderHealthPanel({
 
       {/* Discovered Spreadsheets & Full Diagnostics */}
       <SekundoCard style={styles.card}>
-        <SekundoSectionHeader
-          title={`Planilhas & Diagnóstico na Pasta Sekundo/ (${sandbox?.files.length || 0})`}
-          meta="Tudo o que for colocado nos compartimentos autorizados é verificado automaticamente. Planilhas com erro mostram o motivo exato e como corrigir."
-        />
+        <View style={styles.rowBetween}>
+          <View style={{ flex: 1 }}>
+            <SekundoSectionHeader
+              title={`Planilhas & Diagnóstico na Pasta Sekundo/ (${sandbox?.files.length || 0})`}
+              meta="Você pode carregar várias planilhas ao mesmo tempo! Toque em cada uma ou carregue todas juntas em 1 toque."
+            />
+          </View>
+          {readyOperationalFilesCount >= 2 && (
+            <SekundoButton
+              testID="drive-load-all-ready-btn"
+              size="sm"
+              variant="primary"
+              icon="download"
+              label={`Carregar Todas (${readyOperationalFilesCount})`}
+              onPress={handleImportAllReadyFiles}
+              disabled={scanning}
+            />
+          )}
+        </View>
 
         {(!sandbox || sandbox.files.length === 0) ? (
           <Text style={[styles.rowSub, { color: c.inkSecondary }]}>
@@ -819,6 +894,7 @@ export function DriveFolderHealthPanel({
               const diag = file.diagnosis;
               const dBadge = diagnosisBadgeMeta(diag.status);
               const cBadge = compartmentBadgeMeta(file.compartmentId);
+              const isLoadedNow = loadedFileIdSet.has(file.fileId);
               const isExpanded = expandedFileId === file.fileId || diag.status !== 'ok';
               return (
                 <View
@@ -828,8 +904,9 @@ export function DriveFolderHealthPanel({
                     styles.fileCard,
                     {
                       backgroundColor: c.surfaceMuted,
-                      borderColor:
-                        diag.status === 'error'
+                      borderColor: isLoadedNow
+                        ? c.emerald
+                        : diag.status === 'error'
                           ? c.danger
                           : diag.status === 'warning' || diag.status === 'quarantined'
                             ? c.amber
@@ -841,6 +918,7 @@ export function DriveFolderHealthPanel({
                     <View style={{ flex: 1, gap: 4 }}>
                       <View style={styles.rowWrap}>
                         <Text style={[styles.rowTitle, { color: c.inkPrimary }]}>{file.name}</Text>
+                        {isLoadedNow && <SekundoBadge label="✅ Carregada" tone="emerald" />}
                         <SekundoBadge label={dBadge.label} tone={dBadge.tone} />
                         <SekundoBadge label={cBadge.label} tone={cBadge.tone} />
                         <SekundoBadge
@@ -858,9 +936,9 @@ export function DriveFolderHealthPanel({
                         <SekundoButton
                           testID={`drive-open-file-${file.fileId}`}
                           size="sm"
-                          variant="primary"
-                          icon="download"
-                          label="Carregar & Abrir"
+                          variant={isLoadedNow ? 'secondary' : 'primary'}
+                          icon={isLoadedNow ? 'check' : 'download'}
+                          label={isLoadedNow ? 'Recarregar' : 'Carregar & Abrir'}
                           onPress={() => handleImportSandboxFile(file)}
                           disabled={scanning}
                         />

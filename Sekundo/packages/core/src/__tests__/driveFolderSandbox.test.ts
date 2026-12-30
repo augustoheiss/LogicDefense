@@ -13,6 +13,8 @@ import {
   auditFolderPermissionsForInheritanceLeak,
   auditCompartmentFilePermissions,
   assertConfinedDriveQuery,
+  isForbiddenDriveRootFolderName,
+  assertFileBelongsToSekundoTree,
   detectShiftedHeaderRow,
   autoShiftSpreadsheetTabsHeaders,
   diagnoseDriveFolderFile,
@@ -376,5 +378,67 @@ describe('Folder Sandbox Diagnostics — Anti-Phishing Quarantine & Complete Spr
     expect(writerOnReadonlyFile.safe).toBe(false);
     expect(writerOnReadonlyFile.hasUnexpectedWriterLeak).toBe(true);
     expect(writerOnReadonlyFile.offendingPermissionIds).toEqual(['p-wr']);
+  });
+
+  it('SEC-HIGH-02: blocks boolean OR/NOT/parenthesis/newline Drive query injection bypasses', () => {
+    // Disjunction bypass attempting to dump the entire Drive while keeping a valid parent prefix
+    expect(() =>
+      assertConfinedDriveQuery("'1AbCdEfGhIjKlMnOpQrSt' in parents or trashed=false")
+    ).toThrow(/OR\/NOT/i);
+    expect(() =>
+      assertConfinedDriveQuery("('1AbCdEfGhIjKlMnOpQrSt' in parents) and trashed=false")
+    ).toThrow(/OR\/NOT/i);
+    expect(() =>
+      assertConfinedDriveQuery("not '1AbCdEfGhIjKlMnOpQrSt' in parents and trashed=false")
+    ).toThrow(/OR\/NOT/i);
+    // Missing trashed=false
+    expect(() =>
+      assertConfinedDriveQuery("'1AbCdEfGhIjKlMnOpQrSt' in parents")
+    ).toThrow(/trashed=false/i);
+    // Control character injection
+    expect(() =>
+      assertConfinedDriveQuery("'1AbCdEfGhIjKlMnOpQrSt' in parents and trashed=false\nor 1=1")
+    ).toThrow(/controle/i);
+  });
+
+  it('SEC-HIGH-01: blocks pinning My Drive / Meu Drive root and enforces Sekundo/ tree containment', () => {
+    expect(isForbiddenDriveRootFolderName('Meu Drive')).toBe(true);
+    expect(isForbiddenDriveRootFolderName('My Drive')).toBe(true);
+    expect(isForbiddenDriveRootFolderName('Shared drives')).toBe(true);
+    expect(isForbiddenDriveRootFolderName('   ')).toBe(true);
+    expect(isForbiddenDriveRootFolderName('Sekundo')).toBe(false);
+    expect(isForbiddenDriveRootFolderName('Sekundo_Unidade_01')).toBe(false);
+
+    // Arbitrary personal Drive spreadsheet outside Sekundo/ tree -> blocked
+    const outside = assertFileBelongsToSekundoTree({
+      fileId: 'personal-tax-2026',
+      parents: ['some-personal-folder-id'],
+      properties: {},
+      authorizedFolderIds: ['sekundo-root-id', 'sekundo-ops-id'],
+    });
+    expect(outside.allowed).toBe(false);
+    expect(outside.reason).toBe('outside_sekundo_tree');
+
+    // File inside 00_Privado_Host targeting shareable space -> hard blocked
+    const privLeak = assertFileBelongsToSekundoTree({
+      fileId: 'priv-sheet-01',
+      parents: ['sekundo-priv-id'],
+      compartmentId: 'private_host',
+      targetSpaceId: 'unit_operations',
+      authorizedFolderIds: ['sekundo-priv-id'],
+    });
+    expect(privLeak.allowed).toBe(false);
+    expect(privLeak.reason).toBe('private_host_share_blocked');
+
+    // Valid operational spreadsheet inside Sekundo/03_Equipe_Operacoes -> allowed
+    const inside = assertFileBelongsToSekundoTree({
+      fileId: 'ops-sheet-01',
+      parents: ['sekundo-ops-id'],
+      compartmentId: 'unit_operations',
+      targetSpaceId: 'unit_operations',
+      authorizedFolderIds: ['sekundo-root-id', 'sekundo-ops-id'],
+    });
+    expect(inside.allowed).toBe(true);
+    expect(inside.reason).toBe('inside_authorized_sandbox');
   });
 });

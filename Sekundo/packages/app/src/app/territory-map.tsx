@@ -136,6 +136,7 @@ import {
   hydrateMissingDriveEventsFromStoredSnapshots,
   isDriveLinkedEvent,
   getSpaceBadgeLabel,
+  resolvePreferredEventForEngine,
 } from '../sync/driveWorkspaceStore';
 
 const BUFFER_OPTIONS_METERS = [-5, 0, 3, 6, 10, 20, 40];
@@ -211,26 +212,7 @@ export default function TerritoryMapScreen() {
       .catch(() => undefined);
   }, [refreshEvents]);
   const fallbackEvent = useMemo(() => {
-    if (rawEventId) {
-      const explicit = events.find((e) => e.config.id === rawEventId);
-      if (explicit) return explicit;
-    }
-    const driveUnit = events.find((e) => e.config.driveSync?.spaceId === 'unit_operations');
-    if (driveUnit) return driveUnit;
-    const userTerritoryEvents = events.filter(
-      (e) =>
-        getActiveEngines(e.config).includes('territory_logistics') &&
-        e.config.id !== 'seed-territorios-padrao'
-    );
-    if (userTerritoryEvents.length > 0) {
-      return userTerritoryEvents[userTerritoryEvents.length - 1];
-    }
-    return (
-      events.find((e) => getActiveEngines(e.config).includes('territory_logistics')) ||
-      events.find((e) => e.config.id === 'seed-territorios-padrao') ||
-      events[0] ||
-      null
-    );
+    return resolvePreferredEventForEngine(rawEventId, events, 'territory_logistics');
   }, [events, rawEventId]);
   const eventId = rawEventId || fallbackEvent?.config.id || 'seed-territorios-padrao';
   const event = fallbackEvent;

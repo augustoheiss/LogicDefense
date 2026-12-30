@@ -35,7 +35,7 @@ export function CosmicBackground() {
       if (!document.getElementById(styleId)) {
         const style = document.createElement('style');
         style.id = styleId;
-        style.innerHTML = `
+        style.textContent = `
           body, #root {
             background-color: #0C0E15 !important;
           }

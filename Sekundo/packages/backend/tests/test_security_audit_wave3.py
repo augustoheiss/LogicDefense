@@ -158,3 +158,17 @@ def test_med01_host_ice_candidates_require_valid_host_token():
     # Guest 'answer' candidate continues working without host token -> 200
     guest = client.post(f"/signal/room/{room_id}/candidates/answer", json=cand_body)
     assert guest.status_code == 200
+
+
+def test_sec_med01_create_room_enforces_per_ip_quota():
+    old_max = signaling_router.RATE_LIMIT_MAX_WRITES_PER_WINDOW
+    signaling_router.RATE_LIMIT_MAX_WRITES_PER_WINDOW = 100
+    try:
+        for _ in range(signaling_router.MAX_ROOMS_PER_IP):
+            res = client.post("/signal/room")
+            assert res.status_code == 200
+        # Next room from same IP MUST be blocked with HTTP 429 so 1 IP cannot exhaust MAX_TOTAL_ROOMS
+        blocked = client.post("/signal/room")
+        assert blocked.status_code == 429
+    finally:
+        signaling_router.RATE_LIMIT_MAX_WRITES_PER_WINDOW = old_max

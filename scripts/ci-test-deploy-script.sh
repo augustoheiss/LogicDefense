@@ -7,16 +7,25 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEPLOY_SCRIPT="${REPO_ROOT}/scripts/vps-deploy.sh"
 SSH_PREP_SCRIPT="${REPO_ROOT}/scripts/ci-ssh-prep.sh"
+PATH_FILTER_SCRIPT="${REPO_ROOT}/scripts/ci-path-filter.sh"
+GHCR_PRUNE_SCRIPT="${REPO_ROOT}/scripts/ci-ghcr-prune.sh"
 SELF_SCRIPT="${REPO_ROOT}/scripts/ci-test-deploy-script.sh"
 
 echo "=== 1. Syntax check (bash -n) ==="
 bash -n "${DEPLOY_SCRIPT}"
 bash -n "${SSH_PREP_SCRIPT}"
+bash -n "${PATH_FILTER_SCRIPT}"
+bash -n "${GHCR_PRUNE_SCRIPT}"
 bash -n "${SELF_SCRIPT}"
 
 echo "=== 2. Static lint (shellcheck) ==="
 if command -v shellcheck >/dev/null 2>&1; then
-  shellcheck -x -P "${REPO_ROOT}" -S warning "${DEPLOY_SCRIPT}" "${SSH_PREP_SCRIPT}" "${SELF_SCRIPT}"
+  shellcheck -x -P "${REPO_ROOT}" -S warning \
+    "${DEPLOY_SCRIPT}" \
+    "${SSH_PREP_SCRIPT}" \
+    "${PATH_FILTER_SCRIPT}" \
+    "${GHCR_PRUNE_SCRIPT}" \
+    "${SELF_SCRIPT}"
   echo "shellcheck passed with zero warnings."
 elif [ "${CI:-}" = "true" ]; then
   echo "::error::shellcheck is required in CI but was not found on PATH."
@@ -149,4 +158,62 @@ setup_ci_ssh_dir "${SSH_REV_DIR}" "SYNTHETIC-TEST-KEY-MATERIAL" "[198.51.100.30]
 grep -Fqx "[198.51.100.30]:2222 ssh-ed25519 ${SYNTH_KEY}" "${SSH_REV_DIR}/known_hosts"
 grep -Fqx "198.51.100.30 ssh-ed25519 ${SYNTH_KEY}" "${SSH_REV_DIR}/known_hosts"
 
-echo "ALL deploy & SSH prep unit tests PASSED!"
+echo "=== 6. Unit tests for scripts/ci-path-filter.sh (PR scope filtering & fail-open) ==="
+export LOGICDEFENSE_PATH_FILTER_LIB_ONLY=1
+# shellcheck source=scripts/ci-path-filter.sh
+source "${PATH_FILTER_SCRIPT}"
+
+SEKUNDO_ONLY_FILES=$'Sekundo/packages/app/src/app/drive.tsx\nSekundo/packages/core/src/index.ts'
+[ "$(match_changed_files '^(Sekundo/|\.github/workflows/ci\.yml$)' "${SEKUNDO_ONLY_FILES}")" = "true" ]
+[ "$(match_changed_files '^(Assistente-Moeda-App/|\.github/workflows/ci\.yml$)' "${SEKUNDO_ONLY_FILES}")" = "false" ]
+[ "$(match_changed_files '^(backend/|Sekundo/packages/backend/|\.github/workflows/ci\.yml$)' "${SEKUNDO_ONLY_FILES}")" = "false" ]
+[ "$(match_changed_files '(\.py$|^\.github/workflows/codeql\.yml$)' "${SEKUNDO_ONLY_FILES}")" = "false" ]
+[ "$(match_changed_files '(\.(js|jsx|ts|tsx|mjs|cjs)$|^\.github/workflows/codeql\.yml$)' "${SEKUNDO_ONLY_FILES}")" = "true" ]
+# Fail-open when changed file list is empty
+[ "$(match_changed_files '^Sekundo/' "")" = "true" ]
+
+echo "=== 7. Unit tests for scripts/ci-ghcr-prune.sh (GHCR & Actions cache retention) ==="
+export LOGICDEFENSE_GHCR_PRUNE_LIB_ONLY=1
+# shellcheck source=scripts/ci-ghcr-prune.sh
+source "${GHCR_PRUNE_SCRIPT}"
+
+GHCR_SAMPLE='[
+  {"id":105,"created_at":"2026-12-30T10:00:00Z","metadata":{"container":{"tags":["latest","sha-active"]}}},
+  {"id":104,"created_at":"2026-12-29T10:00:00Z","metadata":{"container":{"tags":["sha-prev"]}}},
+  {"id":103,"created_at":"2026-12-28T10:00:00Z","metadata":{"container":{"tags":[]}}},
+  {"id":102,"created_at":"2026-12-27T10:00:00Z","metadata":{"container":{"tags":["sha-old1"]}}},
+  {"id":101,"created_at":"2026-12-26T10:00:00Z","metadata":{"container":{"tags":["sha-old2"]}}}
+]'
+GHCR_PRUNE_OUT="$(printf '%s' "${GHCR_SAMPLE}" | select_stale_ghcr_version_ids 2 "sha-active")"
+GHCR_PRUNE_EXPECTED=$'103\n102\n101'
+if [ "${GHCR_PRUNE_OUT}" != "${GHCR_PRUNE_EXPECTED}" ]; then
+  echo "::error::select_stale_ghcr_version_ids mismatch! Got: [${GHCR_PRUNE_OUT}] Expected: [${GHCR_PRUNE_EXPECTED}]"
+  exit 1
+fi
+
+# Never delete the sole remaining version
+GHCR_SINGLE='[{"id":201,"created_at":"2026-12-30T10:00:00Z","metadata":{"container":{"tags":[]}}}]'
+[ -z "$(printf '%s' "${GHCR_SINGLE}" | select_stale_ghcr_version_ids 2 "")" ]
+
+# Reject invalid package names
+for BAD_PKG in "" "../etc" "UPPERCASE" "pkg;id"; do
+  if validate_package_name "${BAD_PKG}" >/dev/null 2>&1; then
+    echo "::error::validate_package_name accepted invalid name '${BAD_PKG}'!"
+    exit 1
+  fi
+done
+
+CACHE_SAMPLE='{"actions_caches":[
+  {"id":501,"last_accessed_at":"2026-12-30T10:00:00Z"},
+  {"id":502,"last_accessed_at":"2026-12-29T10:00:00Z"},
+  {"id":503,"last_accessed_at":"2026-12-24T10:00:00Z"},
+  {"id":504,"last_accessed_at":"2026-12-23T10:00:00Z"}
+]}'
+CACHE_PRUNE_OUT="$(printf '%s' "${CACHE_SAMPLE}" | select_stale_cache_ids 2)"
+CACHE_PRUNE_EXPECTED=$'503\n504'
+if [ "${CACHE_PRUNE_OUT}" != "${CACHE_PRUNE_EXPECTED}" ]; then
+  echo "::error::select_stale_cache_ids mismatch! Got: [${CACHE_PRUNE_OUT}] Expected: [${CACHE_PRUNE_EXPECTED}]"
+  exit 1
+fi
+
+echo "ALL deploy, SSH prep, CI path filter & GHCR prune unit tests PASSED!"

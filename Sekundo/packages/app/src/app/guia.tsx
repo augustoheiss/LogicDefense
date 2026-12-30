@@ -103,10 +103,9 @@ const DRIVE_STEPS: GuideStep[] = [
     id: 'drv-6',
     tag: 'OPCIONAL · SÓ PARA DESENVOLVEDORES (SELF-HOSTING)',
     title: 'Configurar Google Cloud próprio apenas se hospedar em outro domínio',
-    body: 'Usuários do site oficial sekundo.heisslab.com.br NÃO precisam deste passo. Apenas se você for hospedar uma cópia própria do Sekundo em outro domínio: crie um projeto gratuito em console.cloud.google.com, ative Google Drive API + Google Sheets API + Google Picker API, configure o escopo drive.file (CASA-free — ou drive.readonly opcional para Workspace/até 100 contas de teste), crie um Cliente OAuth Web + Chave de API restrita ao domínio para o Picker e informe-os em /share → Configurar (ou nas variáveis de build EXPO_PUBLIC_GOOGLE_CLIENT_ID e EXPO_PUBLIC_GOOGLE_PICKER_API_KEY).',
+    body: 'Usuários do site oficial sekundo.heisslab.com.br NÃO precisam deste passo. Apenas se você for hospedar uma cópia própria do Sekundo em outro domínio: crie um projeto gratuito em console.cloud.google.com, ative Google Drive API + Google Sheets API + Google Picker API, configure EXCLUSIVAMENTE o escopo mínimo drive.file (NUNCA adicione drive.readonly ou drive — assim o próprio servidor do Google bloqueia acesso a outras pastas pessoais mesmo em caso de invasão), crie um Cliente OAuth Web + Chave de API restrita ao domínio para o Picker e informe-os em /share → Configurar (ou nas variáveis de build EXPO_PUBLIC_GOOGLE_CLIENT_ID e EXPO_PUBLIC_GOOGLE_PICKER_API_KEY).',
     copyItems: [
-      { label: 'Escopo padrão CASA-Free', value: 'https://www.googleapis.com/auth/drive.file' },
-      { label: 'Opcional · Zero-Click (Workspace / até 100 contas)', value: 'https://www.googleapis.com/auth/drive.readonly' },
+      { label: 'Escopo exclusivo obrigatório (Blindagem Total)', value: 'https://www.googleapis.com/auth/drive.file' },
     ],
     action: { label: 'Abrir Google Cloud', externalUrl: 'https://console.cloud.google.com/apis/library' },
   },
@@ -456,7 +455,7 @@ export default function SekundoInteractiveGuidesScreen() {
                             icon={step.action.externalUrl ? 'externalLink' : 'chevronRight'}
                             label={step.action.label}
                             onPress={() => {
-                              if (step.action?.externalUrl) {
+                              if (step.action?.externalUrl && /^https:\/\//i.test(step.action.externalUrl)) {
                                 Linking.openURL(step.action.externalUrl);
                               } else if (step.action?.route) {
                                 router.push(step.action.route as any);
