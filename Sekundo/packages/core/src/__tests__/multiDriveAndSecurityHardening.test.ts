@@ -47,10 +47,12 @@ describe('SEC-CRIT-01 & SEC-HIGH — Blindagem Total da Árvore Sekundo no Googl
     const guiaSrc = readRepoFile('packages/app/src/app/guia.tsx');
 
     // Never request drive.readonly in OAuth scope string
-    expect(authSrc).not.toMatch(/https:\/\/www\.googleapis\.com\/auth\/drive\.readonly/);
-    expect(guiaSrc).not.toMatch(/https:\/\/www\.googleapis\.com\/auth\/drive\.readonly/);
+    expect(authSrc).not.toContain('https://www.googleapis.com/auth/drive.readonly');
+    expect(guiaSrc).not.toContain('https://www.googleapis.com/auth/drive.readonly');
     // Never request broad full drive scope
-    expect(authSrc).not.toMatch(/https:\/\/www\.googleapis\.com\/auth\/drive['"\s]/);
+    expect(authSrc).not.toContain("https://www.googleapis.com/auth/drive'");
+    expect(authSrc).not.toContain('https://www.googleapis.com/auth/drive"');
+    expect(authSrc).not.toContain('https://www.googleapis.com/auth/drive ');
     // Explicitly prevents Google from silently re-attaching old broad scopes
     expect(authSrc).toContain('include_granted_scopes: false');
     // Discovery mode permanently locked to CASA-free drive.file

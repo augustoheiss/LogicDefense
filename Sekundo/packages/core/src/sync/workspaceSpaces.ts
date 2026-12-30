@@ -499,11 +499,43 @@ export function auditFolderPermissionsForInheritanceLeak(
 }
 
 /**
- * Strips single-quoted Drive query string literals so boolean operator inspection
+ * Strips single-quoted Drive query string literals in strict O(n) linear time
+ * (avoiding polynomial regex backtracking) so boolean operator inspection
  * inspects query structure only and cannot be tricked by embedded quotes or bypassed by `OR`/`NOT`.
  */
 function stripSingleQuotedLiterals(query: string): string {
-  return query.replace(/'(?:\\.|[^'\\])*'/g, "''");
+  let out = '';
+  let i = 0;
+  const len = query.length;
+  while (i < len) {
+    if (query[i] !== "'") {
+      out += query[i];
+      i += 1;
+      continue;
+    }
+    let j = i + 1;
+    let closed = false;
+    while (j < len) {
+      if (query[j] === '\\') {
+        j += 2;
+        continue;
+      }
+      if (query[j] === "'") {
+        closed = true;
+        j += 1;
+        break;
+      }
+      j += 1;
+    }
+    if (closed) {
+      out += "''";
+      i = j;
+    } else {
+      out += query.slice(i);
+      break;
+    }
+  }
+  return out;
 }
 
 /**
