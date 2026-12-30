@@ -430,7 +430,7 @@ export function diagnoseDriveFolderFile(
       titlePtBr: 'Autorização única no Google Picker necessária',
       messagePtBr: `Esta planilha ("${input.name}") foi criada ou compartilhada fora do Sekundo sob o escopo mínimo drive.file.`,
       howToFixPtBr:
-        'Clique em "Autorizar no Picker" (1 única vez) e selecione esta planilha, ou ative o modo Zero-Click (drive.readonly) para sua equipe.',
+        'Clique em "Autorizar no Picker" (1 única vez) e selecione esta planilha (você pode marcar várias ao mesmo tempo). Isso mantém a blindagem total drive.file sem expor outras pastas do seu Google Drive.',
     });
     return {
       fileId: input.fileId,

@@ -1,15 +1,17 @@
 /**
  * Sekundo — Zero-Backend Google Identity Services (GIS) OAuth Client (Phase D2 + Persistent Encrypted Vault)
  *
- * Security invariants:
- * - Minimal default scope: `https://www.googleapis.com/auth/drive.file openid email profile`
- *   (optional Dual-Mode `drive.readonly` strictly confined to the `Sekundo/` folder sandbox).
+ * Security invariants ("Blindagem Total da Árvore Sekundo"):
+ * - STRICT `drive.file` ONLY scope (`https://www.googleapis.com/auth/drive.file openid email profile`)
+ *   with `include_granted_scopes: false`: Google's OWN servers physically block Sekundo (and any
+ *   hypothetical attacker who compromised Sekundo) from listing, reading, or modifying ANY other
+ *   folder or personal file in the user's Google Drive outside files created by Sekundo or explicitly
+ *   authorized by the user via Google Picker.
+ * - `drive.readonly` is PERMANENTLY DISABLED to guarantee zero blast-radius over personal Drive folders.
  * - Session persists across F5 refreshes, browser restarts, and computer reboots using an
- *   AES-256-GCM encrypted envelope stored in IndexedDB sealed by a non-extractable WebCrypto
- *   `CryptoKey` (`extractable: false`) — ZERO cleartext tokens or emails in localStorage/IndexedDB.
- * - When a 1-hour Google access token expires after a long offline gap (e.g. next day after reboot),
- *   the remembered account stays recognized and renews cleanly via GIS `prompt: ''` + `hint: email`
- *   until the user explicitly clicks "Sair".
+ *   origin-bound (AAD) AES-256-GCM encrypted envelope in IndexedDB sealed by a non-extractable
+ *   WebCrypto `CryptoKey` (`extractable: false`).
+ * - Logout performs cryptographic erasure (deletes BOTH envelope AND CryptoKey) plus full Drive cache wipe.
  */
 
 import { Platform } from 'react-native';
@@ -18,13 +20,10 @@ export const GOOGLE_DRIVE_MINIMAL_SCOPE =
   'https://www.googleapis.com/auth/drive.file openid email profile';
 
 /**
- * Optional Dual-Mode scope for Folder Sandbox zero-click discovery of shared `Sekundo/` subfolders
- * and manually dropped spreadsheets (`drive.readonly` is read-only; never grants full write-all `drive`).
- * Free for Google Workspace Internal or up to 100 Test Users in Google Cloud Console;
- * requires CASA Tier 2 only if published publicly to >100 unknown consumer Gmail accounts.
+ * SEC-CRIT-01 Hardening: `drive.readonly` is permanently retired and aliased to `GOOGLE_DRIVE_MINIMAL_SCOPE`
+ * (`drive.file` ONLY) so Sekundo NEVER requests read access to the user's entire Google Drive.
  */
-export const GOOGLE_DRIVE_READONLY_DISCOVERY_SCOPE =
-  'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly openid email profile';
+export const GOOGLE_DRIVE_READONLY_DISCOVERY_SCOPE = GOOGLE_DRIVE_MINIMAL_SCOPE;
 
 export type GoogleDriveDiscoveryMode = 'folder_sandbox_casa_free' | 'folder_sandbox_readonly';
 
@@ -124,6 +123,17 @@ async function getOrCreateDeviceVaultKey(db: IDBDatabase): Promise<CryptoKey> {
   return freshKey;
 }
 
+function getVaultOriginAad(): Uint8Array<ArrayBuffer> {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'sekundo-vault-v1';
+  const raw = new TextEncoder().encode(`sekundo:vault:v1:${origin}`);
+  const out = new Uint8Array(new ArrayBuffer(raw.byteLength));
+  out.set(raw);
+  return out;
+}
+
 async function persistEncryptedGoogleSession(session: GoogleDriveSession): Promise<void> {
   if (!canUseEncryptedVault()) return;
   try {
@@ -131,10 +141,17 @@ async function persistEncryptedGoogleSession(session: GoogleDriveSession): Promi
     try {
       const key = await getOrCreateDeviceVaultKey(db);
       const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
-      const payload: VaultSessionPayload = { session, savedAtMs: Date.now() };
+      const nowMs = Date.now();
+      const boundedSession: GoogleDriveSession = {
+        ...session,
+        discoveryMode: 'folder_sandbox_casa_free',
+        grantedReadonlyDiscovery: false,
+        expiresAtMs: Math.min(session.expiresAtMs, nowMs + 3600_000),
+      };
+      const payload: VaultSessionPayload = { session: boundedSession, savedAtMs: nowMs };
       const encoded = new TextEncoder().encode(JSON.stringify(payload));
       const ciphertext = await globalThis.crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv },
+        { name: 'AES-GCM', iv, additionalData: getVaultOriginAad() },
         key,
         encoded
       );
@@ -142,7 +159,7 @@ async function persistEncryptedGoogleSession(session: GoogleDriveSession): Promi
         id: AUTH_VAULT_ENVELOPE_ID,
         iv,
         ciphertext,
-        savedAtMs: Date.now(),
+        savedAtMs: nowMs,
       };
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(AUTH_VAULT_STORE_ENVELOPES, 'readwrite');
@@ -183,14 +200,39 @@ async function readEncryptedGoogleSession(): Promise<VaultSessionPayload | null>
         record.iv instanceof Uint8Array ? record.iv : new Uint8Array(record.iv as ArrayBuffer);
       const ivBytes = new Uint8Array(rawIv.byteLength);
       ivBytes.set(rawIv);
-      const plainBuf = await globalThis.crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: ivBytes },
-        key,
-        record.ciphertext
-      );
+      let plainBuf: ArrayBuffer;
+      try {
+        plainBuf = await globalThis.crypto.subtle.decrypt(
+          { name: 'AES-GCM', iv: ivBytes, additionalData: getVaultOriginAad() },
+          key,
+          record.ciphertext
+        );
+      } catch {
+        // Legacy pre-AAD vault entry fallback -> force clean re-encryption or discard if invalid
+        plainBuf = await globalThis.crypto.subtle.decrypt(
+          { name: 'AES-GCM', iv: ivBytes },
+          key,
+          record.ciphertext
+        );
+      }
       const jsonText = new TextDecoder().decode(plainBuf);
       const parsed = JSON.parse(jsonText) as VaultSessionPayload;
       if (!parsed?.session?.email) return null;
+      // SEC-CRIT-01: Never restore any legacy session that carried broad `drive.readonly`
+      if (parsed.session.grantedReadonlyDiscovery) {
+        return {
+          savedAtMs: parsed.savedAtMs,
+          session: {
+            ...parsed.session,
+            accessToken: '',
+            expiresAtMs: 0,
+            discoveryMode: 'folder_sandbox_casa_free',
+            grantedReadonlyDiscovery: false,
+          },
+        };
+      }
+      const maxValidExpiry = (parsed.savedAtMs || Date.now()) + 3600_000;
+      parsed.session.expiresAtMs = Math.min(parsed.session.expiresAtMs, maxValidExpiry);
       return parsed;
     } finally {
       db.close();
@@ -205,9 +247,14 @@ async function clearEncryptedGoogleSession(): Promise<void> {
   try {
     const db = await openAuthVaultDb();
     try {
+      // Cryptographic erasure: destroy BOTH the encrypted envelope AND the device CryptoKey!
       await new Promise<void>((resolve) => {
-        const tx = db.transaction(AUTH_VAULT_STORE_ENVELOPES, 'readwrite');
+        const tx = db.transaction(
+          [AUTH_VAULT_STORE_ENVELOPES, AUTH_VAULT_STORE_KEYS],
+          'readwrite'
+        );
         tx.objectStore(AUTH_VAULT_STORE_ENVELOPES).delete(AUTH_VAULT_ENVELOPE_ID);
+        tx.objectStore(AUTH_VAULT_STORE_KEYS).delete(AUTH_VAULT_KEY_ID);
         tx.oncomplete = () => resolve();
         tx.onerror = () => resolve();
       });
@@ -252,8 +299,8 @@ export function registerGoogleDriveAccountResetListener(
 }
 
 /**
- * Synchronously purges all unscoped Google Drive spreadsheet caches from Web localStorage
- * without touching Local-Only PC bases (HIGH-01).
+ * Synchronously purges ALL Google Drive spreadsheet caches, bindings, metadata, and
+ * Drive-linked engine keys from Web localStorage without touching Local-Only PC bases (HIGH-01 + SEC-HIGH-03).
  */
 export function clearAllDriveWebLocalCachesSync(): void {
   if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.localStorage) return;
@@ -264,13 +311,32 @@ export function clearAllDriveWebLocalCachesSync(): void {
       if (!k) continue;
       if (
         k === 'sekundo:drive_space_bindings_v1' ||
+        k === 'sekundo:drive_file_bindings_v2' ||
         k === 'sekundo:drive_folder_diag_summary_v1' ||
+        k === LOCAL_DISCOVERY_MODE_STORAGE_KEY ||
         k.startsWith('sekundo:drive_base_snapshot_v1:') ||
         k.startsWith('sekundo:drive_event_participants_v1:') ||
+        k.startsWith('sekundo:drive_pinned_root_v1:') ||
+        k.startsWith('sekundo:drive_host_digests_v2:') ||
+        k.startsWith('sekundo:drive_manual_engines_v1:') ||
+        k.startsWith('sekundo:cap_blob:') ||
         k.startsWith('sekundo_event_drive_') ||
-        k.startsWith('sekundo_skeleton_drive_')
+        k.startsWith('sekundo_skeleton_drive_') ||
+        k.startsWith('sekundo_roster_swaps_drive_') ||
+        k.startsWith('sekundo_ros_drive_') ||
+        k.startsWith('sekundo_tournament_drive_') ||
+        k.startsWith('sekundo_ics_drive_') ||
+        k.startsWith('sekundo_files_drive_') ||
+        k.startsWith('sekundo_sdoc_tpl_studio_drive_') ||
+        k.startsWith('sekundo:activity_log_v1:drive_') ||
+        k.startsWith('sekundo:ledger_v1:drive_')
       ) {
         keysToRemove.push(k);
+      } else if (k === 'sekundo:last_active_event_id_v1') {
+        const val = String(window.localStorage.getItem(k) || '');
+        if (val.startsWith('drive_')) {
+          keysToRemove.push(k);
+        }
       }
     }
     for (const k of keysToRemove) {
@@ -296,15 +362,18 @@ export function getRememberedGoogleAccount(): RememberedGoogleAccount | null {
   return rememberedAccount;
 }
 
+/**
+ * SEC-CRIT-01: Strictly locked to `folder_sandbox_casa_free` (`drive.file` ONLY).
+ * Removes any legacy `folder_sandbox_readonly` preference so Sekundo never requests
+ * whole-Drive `drive.readonly` access.
+ */
 export function getConfiguredDriveDiscoveryMode(): GoogleDriveDiscoveryMode {
-  const envMode = String(process.env.EXPO_PUBLIC_GOOGLE_DRIVE_DISCOVERY_MODE || '').trim();
-  if (envMode === 'folder_sandbox_readonly' || envMode === 'zero_click_email') {
-    return 'folder_sandbox_readonly';
-  }
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
     try {
       const saved = String(window.localStorage.getItem(LOCAL_DISCOVERY_MODE_STORAGE_KEY) || '').trim();
-      if (saved === 'folder_sandbox_readonly') return 'folder_sandbox_readonly';
+      if (saved && saved !== 'folder_sandbox_casa_free') {
+        window.localStorage.removeItem(LOCAL_DISCOVERY_MODE_STORAGE_KEY);
+      }
     } catch {
       // ignore storage errors
     }
@@ -312,10 +381,10 @@ export function getConfiguredDriveDiscoveryMode(): GoogleDriveDiscoveryMode {
   return 'folder_sandbox_casa_free';
 }
 
-export function saveLocalDriveDiscoveryMode(mode: GoogleDriveDiscoveryMode): void {
+export function saveLocalDriveDiscoveryMode(_mode: GoogleDriveDiscoveryMode): void {
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
     try {
-      window.localStorage.setItem(LOCAL_DISCOVERY_MODE_STORAGE_KEY, mode);
+      window.localStorage.setItem(LOCAL_DISCOVERY_MODE_STORAGE_KEY, 'folder_sandbox_casa_free');
     } catch {
       // ignore storage quota
     }
@@ -566,10 +635,8 @@ export async function signInWithGoogleDrive(options: {
   }
 
   await loadGoogleIdentityScript();
-  const requestedScope =
-    targetMode === 'folder_sandbox_readonly'
-      ? GOOGLE_DRIVE_READONLY_DISCOVERY_SCOPE
-      : GOOGLE_DRIVE_MINIMAL_SCOPE;
+  // SEC-CRIT-01: ALWAYS request strictly `drive.file openid email profile` — NEVER `drive.readonly` or full `drive`!
+  const requestedScope = GOOGLE_DRIVE_MINIMAL_SCOPE;
   const effectiveHint =
     !options.forceSelectAccount
       ? String(options.loginHint || rememberedAccount?.email || '').trim().toLowerCase()
@@ -589,7 +656,9 @@ export async function signInWithGoogleDrive(options: {
       const tokenClient = oauth2.initTokenClient({
         client_id: clientId,
         scope: requestedScope,
-        include_granted_scopes: true,
+        // SEC-CRIT-01: `include_granted_scopes: false` prevents Google from silently re-attaching
+        // previously granted broad scopes (`drive.readonly` / `drive`) onto new tokens!
+        include_granted_scopes: false,
         ...(effectiveHint ? { hint: effectiveHint } : {}),
         callback: (resp: any) => {
           if (resp?.error) {
@@ -613,24 +682,18 @@ export async function signInWithGoogleDrive(options: {
                   oauth2.hasGrantedAllScopes(resp, 'https://www.googleapis.com/auth/drive.file')
                 )
               : grantedScopeStr.includes('https://www.googleapis.com/auth/drive.file');
-          const hasDriveReadonly =
-            typeof oauth2.hasGrantedAllScopes === 'function'
-              ? Boolean(
-                  oauth2.hasGrantedAllScopes(resp, 'https://www.googleapis.com/auth/drive.readonly')
-                )
-              : grantedScopeStr.includes('https://www.googleapis.com/auth/drive.readonly');
-          if (!hasDriveFile && !hasDriveReadonly) {
+          if (!hasDriveFile) {
             reject(
               new Error(
-                'Marque a caixinha de permissão do Google Drive na tela do Google antes de clicar em Continuar.'
+                'Marque a caixinha de permissão mínima (drive.file) do Google Drive antes de clicar em Continuar.'
               )
             );
             return;
           }
           resolve({
             access_token: String(resp.access_token),
-            expires_in: Number(resp.expires_in || 3500),
-            grantedReadonlyDiscovery: hasDriveReadonly,
+            expires_in: Math.min(Number(resp.expires_in || 3500), 3600),
+            grantedReadonlyDiscovery: false,
           });
         },
         error_callback: (err: any) => {
@@ -661,14 +724,12 @@ export async function signInWithGoogleDrive(options: {
   const profile = await fetchGoogleUserProfile(tokenResp.access_token);
   const session: GoogleDriveSession = {
     accessToken: tokenResp.access_token,
-    expiresAtMs: Date.now() + Math.max(300, tokenResp.expires_in || 3500) * 1000,
+    expiresAtMs: Date.now() + Math.max(300, Math.min(tokenResp.expires_in || 3500, 3600)) * 1000,
     email: profile.email || effectiveHint,
     name: profile.name,
     picture: profile.picture,
-    discoveryMode: tokenResp.grantedReadonlyDiscovery
-      ? 'folder_sandbox_readonly'
-      : 'folder_sandbox_casa_free',
-    grantedReadonlyDiscovery: tokenResp.grantedReadonlyDiscovery,
+    discoveryMode: 'folder_sandbox_casa_free',
+    grantedReadonlyDiscovery: false,
   };
   // HIGH-01 Fix: Switching Google accounts on a shared browser wipes previous account's Drive caches
   if (previousEmail && session.email && previousEmail !== session.email) {

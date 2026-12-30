@@ -41,7 +41,8 @@ import {
 } from '../../sync/googleDriveAuth';
 import {
   assertSafeGoogleDriveUrl,
-  loadAllDriveSpaceBindings,
+  loadAllDriveFileBindings,
+  loadDriveFileBindingById,
   saveDriveSpaceBinding,
   clearDriveSpaceBinding,
   createPrivateSpaceSpreadsheet,
@@ -61,6 +62,7 @@ import {
 import * as localStore from '../../storage/localStorage';
 import {
   buildDriveEventId,
+  inferModulesFromDecodedSpreadsheet,
   upsertDriveLinkedEventFromDecoded,
   hydrateMissingDriveEventsFromStoredSnapshots,
   loadEventScopedParticipants,
@@ -131,10 +133,14 @@ export function GoogleDrivePrivateSharePanel({
     getRememberedGoogleAccount()
   );
 
-  // Drive space bindings & permissions (role & canShare enforced by Google Drive API, never user-chosen)
-  const [bindings, setBindings] = useState<Partial<Record<SekundoSpaceId, DriveSpaceBinding>>>(() =>
-    loadAllDriveSpaceBindings()
+  // Multi-file Drive space bindings & permissions (role & canShare enforced by Google Drive API, never user-chosen)
+  const [allFileBindings, setAllFileBindings] = useState<DriveSpaceBinding[]>(() =>
+    loadAllDriveFileBindings()
   );
+  const [selectedFileIdBySpace, setSelectedFileIdBySpace] = useState<
+    Partial<Record<SekundoSpaceId, string>>
+  >({});
+  const [showAddAnotherSheet, setShowAddAnotherSheet] = useState<boolean>(false);
   const [liveRole, setLiveRole] = useState<'admin' | 'reader' | null>(null);
   const [liveCanShare, setLiveCanShare] = useState<boolean>(false);
   const [permissions, setPermissions] = useState<DrivePermissionEntry[]>([]);
@@ -149,7 +155,11 @@ export function GoogleDrivePrivateSharePanel({
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
 
   const spaceDef = SEKUNDO_WORKSPACE_SPACES[selectedSpace];
-  const activeBinding = bindings[selectedSpace] || null;
+  const spaceBindings = allFileBindings.filter((b) => b.spaceId === selectedSpace);
+  const activeBinding =
+    spaceBindings.find((b) => b.fileId === selectedFileIdBySpace[selectedSpace]) ||
+    spaceBindings[0] ||
+    null;
   const activeDriveEventId = activeBinding
     ? buildDriveEventId(selectedSpace, activeBinding.fileId)
     : null;
@@ -182,10 +192,11 @@ export function GoogleDrivePrivateSharePanel({
 
   useEffect(() => {
     const def = SEKUNDO_WORKSPACE_SPACES[selectedSpace];
-    const existing = bindings[selectedSpace];
-    setSelectedModules(existing?.modules?.length ? [...existing.modules] : [...def.defaultModules]);
-    setCustomTitle(existing?.title || `${def.defaultSpreadsheetPrefix}_${new Date().toISOString().slice(0, 10)}`);
-  }, [selectedSpace, bindings]);
+    setSelectedModules(activeBinding?.modules?.length ? [...activeBinding.modules] : [...def.defaultModules]);
+    setCustomTitle(
+      activeBinding?.title || `${def.defaultSpreadsheetPrefix}_${new Date().toISOString().slice(0, 10)}`
+    );
+  }, [selectedSpace, activeBinding?.fileId, activeBinding?.title]);
 
   const refreshPermissions = useCallback(
     async (tok: string, fileId: string, spaceKey?: SekundoSpaceId) => {
@@ -196,7 +207,7 @@ export function GoogleDrivePrivateSharePanel({
         setLiveCanShare(meta.canShare);
 
         if (spaceKey) {
-          const current = loadAllDriveSpaceBindings()[spaceKey];
+          const current = loadDriveFileBindingById(fileId);
           if (
             current &&
             current.fileId === fileId &&
@@ -207,7 +218,7 @@ export function GoogleDrivePrivateSharePanel({
               role: roleFromGoogle,
               canShare: meta.canShare,
             });
-            setBindings(loadAllDriveSpaceBindings());
+            setAllFileBindings(loadAllDriveFileBindings());
           }
         }
 
@@ -326,7 +337,9 @@ export function GoogleDrivePrivateSharePanel({
         territoryRegistry: selectedModules.includes('territories') ? territoryRegistry : [],
         participants: selectedModules.includes('privilege_matrix') ? participants : [],
       });
-      setBindings(loadAllDriveSpaceBindings());
+      setAllFileBindings(loadAllDriveFileBindings());
+      setSelectedFileIdBySpace((prev) => ({ ...prev, [selectedSpace]: binding.fileId }));
+      setShowAddAnotherSheet(false);
       await onDriveEventsChanged?.();
       await refreshPermissions(session.accessToken, binding.fileId);
       setFeedback({
@@ -376,7 +389,7 @@ export function GoogleDrivePrivateSharePanel({
         fileId: pulled.meta.fileId,
         title: pulled.meta.name,
         webViewLink: pulled.meta.webViewLink,
-        modules: pulled.decoded.modules.length > 0 ? pulled.decoded.modules : selectedModules,
+        modules: inferModulesFromDecodedSpreadsheet(effectiveSpaceId, pulled.decoded),
         role: pulled.effectiveRole,
         canShare: pulled.meta.canShare,
         lastRevisionId: pulled.meta.headRevisionId,
@@ -398,7 +411,9 @@ export function GoogleDrivePrivateSharePanel({
       }
       setLiveRole(pulled.effectiveRole);
       setLiveCanShare(pulled.meta.canShare);
-      setBindings(loadAllDriveSpaceBindings());
+      setAllFileBindings(loadAllDriveFileBindings());
+      setSelectedFileIdBySpace((prev) => ({ ...prev, [effectiveSpaceId]: binding.fileId }));
+      setShowAddAnotherSheet(false);
       setConnectUrlInput('');
       await onDriveEventsChanged?.();
       await refreshPermissions(session.accessToken, binding.fileId, effectiveSpaceId);
@@ -501,7 +516,7 @@ export function GoogleDrivePrivateSharePanel({
           privacySafeMode: true,
         }
       );
-      const updatedBinding = loadAllDriveSpaceBindings()[selectedSpace] || {
+      const updatedBinding = loadDriveFileBindingById(activeBinding.fileId) || {
         ...activeBinding,
         lastRevisionId: res.newRevisionId,
         lastSyncedAtIso: new Date().toISOString(),
@@ -515,7 +530,7 @@ export function GoogleDrivePrivateSharePanel({
           ? res.finalParticipants
           : freshParticipants,
       });
-      setBindings(loadAllDriveSpaceBindings());
+      setAllFileBindings(loadAllDriveFileBindings());
       await onDriveEventsChanged?.();
       if (res.mergedWithRemoteChanges) {
         onWorkspaceHydratedFromDrive?.({
@@ -544,7 +559,18 @@ export function GoogleDrivePrivateSharePanel({
     try {
       setBusyLabel('Puxando do Google Planilhas...');
       setFeedback(null);
-      const pulled = await pullSpaceFromDrive(session.accessToken, activeBinding.fileId);
+      const approvedDigests = loadApprovedHostDigests(session.email).map((h) => h.hostDigest);
+      const pulled = await pullSpaceFromDrive(session.accessToken, activeBinding.fileId, {
+        trustedHostDigests: approvedDigests,
+        enforceHostQuarantine: true,
+      });
+      if (pulled.diagnosis.status === 'quarantined') {
+        setFeedback({
+          tone: 'amber',
+          text: `🔒 Quarentena Anti-Phishing: ${pulled.diagnosis.summaryPtBr} Aprove este anfitrião em /drive antes de puxar.`,
+        });
+        return;
+      }
       const updatedBinding: DriveSpaceBinding = {
         ...activeBinding,
         title: pulled.meta.name,
@@ -559,14 +585,16 @@ export function GoogleDrivePrivateSharePanel({
       saveDriveSpaceBinding(updatedBinding);
       setLiveRole(pulled.effectiveRole);
       setLiveCanShare(pulled.meta.canShare);
+      const safeParticipants =
+        pulled.effectiveRole === 'admin' ? pulled.decoded.participants : [];
       const imported = await upsertDriveLinkedEventFromDecoded({
         binding: updatedBinding,
         role: pulled.effectiveRole,
         scheduleRegistry: pulled.decoded.scheduleRegistry,
         territoryRegistry: pulled.decoded.territoryRegistry,
-        participants: pulled.effectiveRole === 'admin' ? pulled.decoded.participants : [],
+        participants: safeParticipants,
       });
-      setBindings(loadAllDriveSpaceBindings());
+      setAllFileBindings(loadAllDriveFileBindings());
       await onDriveEventsChanged?.();
       onWorkspaceHydratedFromDrive?.({
         eventId: imported.eventId,
@@ -927,7 +955,56 @@ export function GoogleDrivePrivateSharePanel({
           meta="Editável no Sekundo ou direto no Google Planilhas com merge seguro"
         />
 
-        {!activeBinding ? (
+        {spaceBindings.length > 0 && (
+          <View style={{ gap: 8 }}>
+            <View style={styles.rowBetween}>
+              <Text style={[styles.metaText, { color: c.inkSecondary, fontWeight: '700' }]}>
+                Planilhas conectadas simultaneamente neste espaço ({spaceBindings.length}):
+              </Text>
+              <SekundoButton
+                size="sm"
+                variant="secondary"
+                icon={showAddAnotherSheet ? 'close' : 'plus'}
+                label={showAddAnotherSheet ? 'Fechar' : 'Adicionar outra planilha'}
+                onPress={() => setShowAddAnotherSheet((prev) => !prev)}
+                disabled={!session || Boolean(busyLabel)}
+              />
+            </View>
+            <View style={styles.actionsWrap}>
+              {spaceBindings.map((b) => {
+                const isSelected = activeBinding?.fileId === b.fileId;
+                return (
+                  <Pressable
+                    key={b.fileId}
+                    onPress={() =>
+                      setSelectedFileIdBySpace((prev) => ({ ...prev, [selectedSpace]: b.fileId }))
+                    }
+                    style={[
+                      styles.moduleChip,
+                      {
+                        backgroundColor: isSelected ? c.accentSoft : c.surfaceMuted,
+                        borderColor: isSelected ? c.accent : c.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: isSelected ? c.accent : c.inkPrimary,
+                        fontSize: 12,
+                        fontWeight: '700',
+                      }}
+                    >
+                      {isSelected ? '● ' : ''}
+                      {b.title}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        {(!activeBinding || showAddAnotherSheet) && (
           <View style={{ gap: 10 }}>
             <TextInput
               value={customTitle}
@@ -984,7 +1061,9 @@ export function GoogleDrivePrivateSharePanel({
               </View>
             </View>
           </View>
-        ) : (
+        )}
+
+        {activeBinding && (
           <View style={{ gap: 12 }}>
             <View style={[styles.boundBox, { backgroundColor: c.surfaceMuted, borderColor: c.accent }]}>
               <View style={styles.rowBetween}>
@@ -1055,8 +1134,8 @@ export function GoogleDrivePrivateSharePanel({
                   icon="close"
                   label="Desvincular"
                   onPress={() => {
-                    clearDriveSpaceBinding(selectedSpace);
-                    setBindings(loadAllDriveSpaceBindings());
+                    clearDriveSpaceBinding(selectedSpace, activeBinding.fileId);
+                    setAllFileBindings(loadAllDriveFileBindings());
                     void onDriveEventsChanged?.();
                   }}
                 />

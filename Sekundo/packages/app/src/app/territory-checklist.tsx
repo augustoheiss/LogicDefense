@@ -96,6 +96,7 @@ import {
   hydrateMissingDriveEventsFromStoredSnapshots,
   isDriveLinkedEvent,
   getSpaceBadgeLabel,
+  resolvePreferredEventForEngine,
 } from '../sync/driveWorkspaceStore';
 
 interface ChecklistGroup {
@@ -129,22 +130,7 @@ export default function TerritoryChecklistScreen() {
       .catch(() => undefined);
   }, [refreshEvents]);
   const event = useMemo(() => {
-    if (rawEventId) {
-      return events.find((e) => e.config.id === rawEventId) || events[0];
-    }
-    const driveUnit = events.find((e) => e.config.driveSync?.spaceId === 'unit_operations');
-    if (driveUnit) return driveUnit;
-    const territoryEvents = events.filter((e) =>
-      getActiveEngines(e.config).includes('territory_logistics')
-    );
-    const userTerritoryEvents = territoryEvents.filter(
-      (e) => e.config.id !== 'seed-territorios-padrao'
-    );
-    return (
-      userTerritoryEvents[userTerritoryEvents.length - 1] ||
-      territoryEvents[territoryEvents.length - 1] ||
-      events[0]
-    );
+    return resolvePreferredEventForEngine(rawEventId, events, 'territory_logistics') || events[0];
   }, [events, rawEventId]);
   const eventId = event?.config.id || rawEventId;
   const isDriveBase = isDriveLinkedEvent(event);

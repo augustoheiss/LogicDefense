@@ -191,6 +191,11 @@ async def create_room(request: Request):
     if len(_rooms) >= MAX_TOTAL_ROOMS:
         raise HTTPException(status_code=503, detail="Relay room capacity reached.")
 
+    client_ip = _extract_client_ip(request)
+    ip_rooms_count = sum(1 for r in _rooms.values() if r.get("owner_ip") == client_ip)
+    if ip_rooms_count >= MAX_ROOMS_PER_IP:
+        raise HTTPException(status_code=429, detail="Maximum signaling rooms per IP reached.")
+
     room_id = secrets.token_urlsafe(16)
     host_token = secrets.token_urlsafe(24)
     now = time.time()
@@ -198,6 +203,7 @@ async def create_room(request: Request):
         "offer": None,
         "answer": None,
         "host_token_hash": hashlib.sha256(host_token.encode("utf-8")).hexdigest(),
+        "owner_ip": client_ip,
         "candidates_offer": [],
         "candidates_answer": [],
         "encrypted_packets": [],
