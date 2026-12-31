@@ -7,6 +7,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from routers.ascension_pvp_router import router as ascension_pvp_router
 from routers.games_router import router as games_router
 from routers.sekundo_signaling_router import router as sekundo_signaling_router
 
@@ -33,9 +34,10 @@ app.add_middleware(
 
 app.include_router(games_router)
 app.include_router(sekundo_signaling_router, prefix="/signal", tags=["Game Signaling"])
+app.include_router(ascension_pvp_router, prefix="/signal/ascension-pvp", tags=["Logic Ascension PvP"])
 
 
 @app.get("/health")
 @app.get("/api/health")
 async def health():
-    return {"service": "Heiss-Lab Games Stage API", "status": "online", "modules": ["games-arcade", "game-signaling"]}
+    return {"service": "Heiss-Lab Games Stage API", "status": "online", "modules": ["games-arcade", "game-signaling", "ascension-pvp"]}

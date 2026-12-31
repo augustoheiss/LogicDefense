@@ -26,6 +26,7 @@ VALID_MODES: frozenset[str] = frozenset({
     "raid",
     "coop",
     "duel",
+    "pvp",
 })
 
 # Unambiguous uppercase characters (excludes 0/O, 1/I/L)

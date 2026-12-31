@@ -129,8 +129,10 @@ app.include_router(a2a_router)
 
 # 8. Heiss-Lab Arcade Platform (SQLite/Turso Leaderboards, Daily Seeds, Ghosts & Challenges)
 from routers.games_router import router as games_router
+from routers.ascension_pvp_router import router as ascension_pvp_router
 
 app.include_router(games_router)
+app.include_router(ascension_pvp_router, prefix="/signal/ascension-pvp")
 
 
 # ── Health Checks & Root Auto-Discovery ───────────────────────────────────────
@@ -142,7 +144,7 @@ async def health_check():
         "service": "LogicDefense Unified Gateway",
         "status": "online",
         "version": "3.1.0",
-        "modules": ["cv-maker", "assistente-moeda", "ocorrencias", "licenses", "api-keys", "sekundo-signaling", "sekundo-a2a-v1", "games-arcade"],
+        "modules": ["cv-maker", "assistente-moeda", "ocorrencias", "licenses", "api-keys", "sekundo-signaling", "sekundo-a2a-v1", "games-arcade", "ascension-pvp"],
     }
 
 

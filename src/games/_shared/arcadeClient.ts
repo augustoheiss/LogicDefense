@@ -17,7 +17,7 @@ export type ArcadeGameSlug =
   | 'logic-tetris'
   | 'logic-battle';
 
-export type ArcadeMode = 'classic' | 'daily' | 'raid' | 'coop' | 'duel';
+export type ArcadeMode = 'classic' | 'daily' | 'raid' | 'coop' | 'duel' | 'pvp';
 
 export interface ArcadePassport {
   playerId: string;
