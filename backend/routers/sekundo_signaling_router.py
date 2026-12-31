@@ -24,7 +24,7 @@ import secrets
 import time
 from typing import Optional
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 router = APIRouter()
@@ -54,8 +54,14 @@ SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
 _rooms: dict[str, dict] = {}
 _blobs: dict[str, dict] = {}
+_game_room_codes: dict[str, dict] = {}
+_game_ws_clients: dict[str, dict[str, WebSocket]] = {}
+_game_events: dict[str, list[dict]] = {}
 _rate_buckets: dict[str, list[float]] = {}
 _read_rate_buckets: dict[str, list[float]] = {}
+
+GAME_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+GAME_CODE_RE = re.compile(r"^[A-Z0-9-]{4,16}$")
 
 
 def _extract_client_ip(request: Optional[Request]) -> str:
@@ -133,6 +139,13 @@ def _cleanup_expired() -> None:
     ]
     for rid in expired_rooms:
         del _rooms[rid]
+
+    stale_codes = [code for code, meta in _game_room_codes.items() if meta["room_id"] not in _rooms]
+    for code in stale_codes:
+        del _game_room_codes[code]
+    stale_ev = [rid for rid in _game_events if rid not in _rooms]
+    for rid in stale_ev:
+        del _game_events[rid]
 
     expired_blobs = [bid for bid, blob in _blobs.items() if now >= blob["expires_at"]]
     for bid in expired_blobs:
@@ -597,3 +610,214 @@ async def get_capability_blob(blob_id: str, request: Request):
         "created_at": blob["created_at"],
         "expires_at": blob["expires_at"],
     }
+
+
+class CreateGameRoomRequest(BaseModel):
+    game_slug: str = "logic-ascension"
+    seed: Optional[str] = None
+    host_nickname: Optional[str] = "Anfitrião"
+
+
+@router.post("/game-room")
+async def create_game_room(payload: CreateGameRoomRequest, request: Request):
+    """
+    Creates an ephemeral WebRTC/Relay room addressable by a human-friendly 6-char
+    short code (e.g. `HEISS-7K2M`) for classroom/friend duels across all 6 Heiss-Lab games.
+    Reuses the hardened `_rooms` relay store, TTLs, and rate limits from SEC-08.
+    """
+    _cleanup_expired()
+    _check_write_rate_limit(request)
+
+    if len(_rooms) >= MAX_TOTAL_ROOMS:
+        raise HTTPException(status_code=503, detail="Relay room capacity reached.")
+
+    room_id = secrets.token_urlsafe(16)
+    host_token = secrets.token_urlsafe(24)
+    now = time.time()
+
+    short_code = ""
+    for _ in range(12):
+        suffix = "".join(secrets.choice(GAME_CODE_ALPHABET) for _ in range(4))
+        candidate = f"HEISS-{suffix}"
+        if candidate not in _game_room_codes:
+            short_code = candidate
+            break
+    if not short_code:
+        raise HTTPException(status_code=503, detail="Could not allocate unique game room code.")
+
+    clean_slug = re.sub(r"[^a-z0-9-]", "", (payload.game_slug or "logic-ascension").lower())[:32] or "logic-ascension"
+    clean_seed = re.sub(r"[^A-Za-z0-9_.:-]", "", (payload.seed or f"duel-{secrets.token_hex(4)}")[:64])
+    clean_nick = (payload.host_nickname or "Anfitrião").strip()[:20] or "Anfitrião"
+
+    _rooms[room_id] = {
+        "offer": None,
+        "answer": None,
+        "host_token_hash": hashlib.sha256(host_token.encode("utf-8")).hexdigest(),
+        "candidates_offer": [],
+        "candidates_answer": [],
+        "encrypted_packets": [],
+        "next_seq": 1,
+        "peers": {},
+        "created_at": now,
+        "last_active_at": now,
+    }
+    _game_room_codes[short_code] = {
+        "room_id": room_id,
+        "game_slug": clean_slug,
+        "seed": clean_seed,
+        "host_nickname": clean_nick,
+        "created_at": now,
+    }
+
+    return {
+        "short_code": short_code,
+        "room_id": room_id,
+        "host_token": host_token,
+        "game_slug": clean_slug,
+        "seed": clean_seed,
+        "ttl_seconds": ROOM_TTL,
+    }
+
+
+@router.get("/game-room/{short_code}")
+async def resolve_game_room(short_code: str, request: Request):
+    """Resolves a human-friendly room code (`HEISS-XXXX` or `XXXX`) to its active room metadata."""
+    _cleanup_expired()
+    _check_read_rate_limit(request)
+
+    raw = (short_code or "").strip().upper()
+    if len(raw) == 4 and GAME_CODE_RE.match(raw):
+        raw = f"HEISS-{raw}"
+    if not GAME_CODE_RE.match(raw):
+        raise HTTPException(status_code=400, detail="Código de sala inválido.")
+
+    meta = _game_room_codes.get(raw)
+    if not meta or meta["room_id"] not in _rooms:
+        raise HTTPException(status_code=404, detail="Sala de jogo não encontrada ou expirada.")
+
+    _rooms[meta["room_id"]]["last_active_at"] = time.time()
+    return {
+        "short_code": raw,
+        "room_id": meta["room_id"],
+        "game_slug": meta["game_slug"],
+        "seed": meta["seed"],
+        "host_nickname": meta["host_nickname"],
+    }
+
+
+class GameEventPushPayload(BaseModel):
+    peer_id: str
+    packet_json: str
+
+
+@router.post("/game-room/{room_id}/events")
+async def push_game_event(room_id: str, payload: GameEventPushPayload):
+    """
+    Lightweight HTTP fallback relay specifically for Heiss-Lab Arcade game rooms
+    (decoupled from Sekundo's strict AES-256-GCM Zero-Knowledge `/sync-push`).
+    """
+    _cleanup_expired()
+    clean_room_id = _validate_safe_id(room_id, "room_id")
+    if clean_room_id not in _rooms:
+        raise HTTPException(status_code=404, detail="Sala de jogo não encontrada ou expirada.")
+    if len(payload.packet_json or "") > 16_384:
+        raise HTTPException(status_code=413, detail="Pacote de jogo excede 16 KB.")
+
+    room = _rooms[clean_room_id]
+    room["last_active_at"] = time.time()
+    bucket = _game_events.setdefault(clean_room_id, [])
+    seq = room["next_seq"]
+    room["next_seq"] = seq + 1
+    evt = {
+        "seq": seq,
+        "peer_id": (payload.peer_id or "")[:64],
+        "packet_json": payload.packet_json,
+    }
+    bucket.append(evt)
+    if len(bucket) > 250:
+        del bucket[:-250]
+
+    # Also fan out instantly to any connected WebSocket peers in the room
+    ws_map = _game_ws_clients.get(clean_room_id, {})
+    for pid, ws in list(ws_map.items()):
+        if pid == evt["peer_id"]:
+            continue
+        try:
+            await ws.send_text(payload.packet_json)
+        except Exception:
+            ws_map.pop(pid, None)
+
+    return {"status": "ok", "seq": seq}
+
+
+@router.get("/game-room/{room_id}/events")
+async def pull_game_events(room_id: str, since_seq: int = 0):
+    """HTTP fallback poll for game room events when WebSocket is blocked by firewall."""
+    _cleanup_expired()
+    clean_room_id = _validate_safe_id(room_id, "room_id")
+    if clean_room_id not in _rooms:
+        return {"events": [], "latest_seq": 0}
+    _rooms[clean_room_id]["last_active_at"] = time.time()
+    bucket = _game_events.get(clean_room_id, [])
+    out = [e for e in bucket if e["seq"] > since_seq]
+    latest = bucket[-1]["seq"] if bucket else since_seq
+    return {"events": out, "latest_seq": latest}
+
+
+@router.websocket("/game-ws/{room_id}/{peer_id}")
+async def game_room_websocket(websocket: WebSocket, room_id: str, peer_id: str):
+    """
+    Sub-20ms real-time WebSocket relay for 1v1 N64 Split-Screen Duels & Co-op.
+    Automatically replays recent room state on connect so Host & Guest synchronize instantly.
+    """
+    clean_room_id = (room_id or "").strip()
+    clean_peer_id = (peer_id or "").strip()[:64]
+    if not SAFE_ID_RE.match(clean_room_id) or clean_room_id not in _rooms or not clean_peer_id:
+        await websocket.close(code=4404)
+        return
+
+    await websocket.accept()
+    ws_map = _game_ws_clients.setdefault(clean_room_id, {})
+    ws_map[clean_peer_id] = websocket
+
+    # Replay last 12 events from other peers so newly joined guest/host syncs immediately
+    for evt in _game_events.get(clean_room_id, [])[-12:]:
+        if evt["peer_id"] != clean_peer_id:
+            try:
+                await websocket.send_text(evt["packet_json"])
+            except Exception:
+                break
+
+    try:
+        while True:
+            text = await websocket.receive_text()
+            if len(text) > 16_384:
+                continue
+            room = _rooms.get(clean_room_id)
+            if not room:
+                break
+            room["last_active_at"] = time.time()
+
+            # Store in ring buffer for HTTP fallback & late-join replay
+            bucket = _game_events.setdefault(clean_room_id, [])
+            seq = room["next_seq"]
+            room["next_seq"] = seq + 1
+            bucket.append({"seq": seq, "peer_id": clean_peer_id, "packet_json": text})
+            if len(bucket) > 250:
+                del bucket[:-250]
+
+            # Broadcast instantly to other peers in the room
+            for other_id, other_ws in list(ws_map.items()):
+                if other_id == clean_peer_id:
+                    continue
+                try:
+                    await other_ws.send_text(text)
+                except Exception:
+                    ws_map.pop(other_id, None)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        if ws_map.get(clean_peer_id) is websocket:
+            ws_map.pop(clean_peer_id, None)
+        if not ws_map:
+            _game_ws_clients.pop(clean_room_id, None)

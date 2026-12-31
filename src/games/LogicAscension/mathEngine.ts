@@ -46,13 +46,15 @@ function fVal({ n, d }: Frac): number  { return snapVal(n / d); }
 /** "3/4" for answer button labels. */
 function fLbl({ n, d }: Frac): string  { return d === 1 ? `${n}` : `${n}/${d}`; }
 
-// ── Generator utilities ────────────────────────────────────────────────────────
+// ── Generator utilities (injectable RNG for deterministic Daily/1v1 seeds) ────
+let activeQuestionRng: () => number = Math.random;
+
 function r(min: number, max: number): number {
-  return min + Math.floor(Math.random() * (max - min + 1));
+  return min + Math.floor(activeQuestionRng() * (max - min + 1));
 }
 
 function pick<T>(arr: readonly T[]): T {
-  return arr[Math.floor(Math.random() * arr.length)];
+  return arr[Math.floor(activeQuestionRng() * arr.length)];
 }
 
 /** Return exactly 3 distinct wrong answers (none equal to `correct`). */
@@ -866,37 +868,87 @@ function genTier4(cycle: number): Question {
  *   Tier 3 (stages 5–6, 13–14 …): Ordem das Operações (PEMDAS), Fator Comum & Diferença de Quadrados
  *   Tier 4 (stages 7–8, 15–16 …): Sinais Práticos, Frações do Dia a Dia & Máquina do Tempo
  */
-export function generateDynamicQuestion(stage: number): Question {
+export interface QuestionSessionContext {
+  seen: Set<string>;
+  queue: string[];
+  recentLenses: string[];
+  rng: () => number;
+}
+
+export function createQuestionSessionContext(rng: () => number = Math.random): QuestionSessionContext {
+  return {
+    seen: new Set<string>(),
+    queue: [],
+    recentLenses: [],
+    rng,
+  };
+}
+
+export function generateDynamicQuestion(
+  stage: number,
+  session?: QuestionSessionContext,
+): Question {
   const cycle = Math.floor((stage - 1) / 8);
   const tier  = Math.floor(((stage - 1) % 8) / 2) + 1;
 
-  const generateOnce = (): Question => {
-    switch (tier) {
-      case 1:  return genTier1(cycle);
-      case 2:  return genTier2(cycle);
-      case 3:  return genTier3(cycle);
-      default: return genTier4(cycle);
+  const seenSet = session ? session.seen : SEEN_ASCENSION_EXPRESSIONS;
+  const seenQueue = session ? session.queue : SEEN_ASCENSION_QUEUE;
+  const recentLenses = session ? session.recentLenses : RECENT_ASCENSION_LENSES;
+
+  const record = (q: Question) => {
+    if (!session) {
+      recordAscensionQuestion(q);
+      return;
+    }
+    const sig = `${q.expression}=${q.correctAnswer}`;
+    if (!seenSet.has(sig)) {
+      seenSet.add(sig);
+      seenQueue.push(sig);
+      if (seenQueue.length > MAX_SEEN_ASCENSION) {
+        const oldest = seenQueue.shift();
+        if (oldest) seenSet.delete(oldest);
+      }
+    }
+    if (q.lensTitle) {
+      recentLenses.push(q.lensTitle);
+      if (recentLenses.length > 4) recentLenses.shift();
     }
   };
 
-  let fallback: Question | null = null;
-  for (let attempt = 0; attempt < 48; attempt++) {
-    const candidate = generateOnce();
-    fallback = candidate;
-    const sig = `${candidate.expression}=${candidate.correctAnswer}`;
-    const isRecentLens =
-      attempt < 16 &&
-      candidate.lensTitle !== undefined &&
-      RECENT_ASCENSION_LENSES.slice(-2).includes(candidate.lensTitle);
-    if (!SEEN_ASCENSION_EXPRESSIONS.has(sig) && !isRecentLens) {
-      recordAscensionQuestion(candidate);
-      return candidate;
-    }
-  }
+  const prevRng = activeQuestionRng;
+  activeQuestionRng = session ? session.rng : Math.random;
 
-  const chosen = fallback ?? generateOnce();
-  recordAscensionQuestion(chosen);
-  return chosen;
+  try {
+    const generateOnce = (): Question => {
+      switch (tier) {
+        case 1:  return genTier1(cycle);
+        case 2:  return genTier2(cycle);
+        case 3:  return genTier3(cycle);
+        default: return genTier4(cycle);
+      }
+    };
+
+    let fallback: Question | null = null;
+    for (let attempt = 0; attempt < 48; attempt++) {
+      const candidate = generateOnce();
+      fallback = candidate;
+      const sig = `${candidate.expression}=${candidate.correctAnswer}`;
+      const isRecentLens =
+        attempt < 16 &&
+        candidate.lensTitle !== undefined &&
+        recentLenses.slice(-2).includes(candidate.lensTitle);
+      if (!seenSet.has(sig) && !isRecentLens) {
+        record(candidate);
+        return candidate;
+      }
+    }
+
+    const chosen = fallback ?? generateOnce();
+    record(chosen);
+    return chosen;
+  } finally {
+    activeQuestionRng = prevRng;
+  }
 }
 
 // ── Oracle Constants ───────────────────────────────────────────────────────────

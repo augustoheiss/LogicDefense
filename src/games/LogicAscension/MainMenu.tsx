@@ -1,310 +1,431 @@
-import { useState, useEffect, CSSProperties } from 'react';
+import { useState, useEffect } from 'react';
 import { getHighScores, HighScore } from './leaderboard';
 import { formatPower } from './utils';
+import {
+  DailySeedPayload,
+  fetchDailySeed,
+  loadLocalPassport,
+} from '../_shared/arcadeClient';
 
-// ── Keyframes ─────────────────────────────────────────────────────────────────
-const MENU_STYLES = `
-@keyframes title-glow {
-  0%, 100% {
-    text-shadow: 0 0 18px #00d4ff88, 0 0 36px #00d4ff44, 0 0 72px #0080ff22;
-    color: #d4f1ff;
-  }
-  50% {
-    text-shadow: 0 0 36px #00d4ffbb, 0 0 72px #00d4ff66, 0 0 120px #0080ff44;
-    color: #ffffff;
-  }
-}
-@keyframes play-pulse {
-  0%, 100% {
-    box-shadow: 0 0 16px rgba(0,212,255,0.35), 0 0 36px rgba(0,212,255,0.12);
-    border-color: #00d4ff;
-  }
-  50% {
-    box-shadow: 0 0 30px rgba(0,212,255,0.65), 0 0 64px rgba(0,212,255,0.28);
-    border-color: #66e8ff;
-  }
-}
-@keyframes score-enter {
-  from { opacity: 0; transform: translateX(-10px); }
-  to   { opacity: 1; transform: translateX(0);     }
-}
-`;
-
-// ── Reusable style pieces ─────────────────────────────────────────────────────
-const MONO: CSSProperties = { fontFamily: "'Courier New', monospace" };
-
-const RANK_COLORS: string[] = ['#ffd700', '#c0c0c0', '#cd7f32'];
-
-// ── Component ─────────────────────────────────────────────────────────────────
-interface MainMenuProps {
-  onPlay: (fullscreen?: boolean) => void;
+export interface MainMenuProps {
+  onPlayClassic: (fullscreen?: boolean) => void;
+  onPlayDaily: (daily: DailySeedPayload) => void;
+  onHostDuel: () => void;
+  onJoinDuel: (code: string) => void;
+  onOpenForge: () => void;
+  onOpenLeaderboard: () => void;
+  duelBusy?: boolean;
+  duelError?: string | null;
 }
 
-export function MainMenu({ onPlay }: MainMenuProps) {
+export function MainMenu({
+  onPlayClassic,
+  onPlayDaily,
+  onHostDuel,
+  onJoinDuel,
+  onOpenForge,
+  onOpenLeaderboard,
+  duelBusy = false,
+  duelError = null,
+}: MainMenuProps) {
   const [scores, setScores] = useState<HighScore[]>([]);
+  const [daily, setDaily] = useState<DailySeedPayload | null>(null);
+  const [joinCode, setJoinCode] = useState('');
+  const passport = loadLocalPassport();
 
   useEffect(() => {
     setScores(getHighScores());
-  }, []);
+    let alive = true;
+    fetchDailySeed('logic-ascension', passport?.classroomCode).then((d) => {
+      if (alive) setDaily(d);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [passport?.classroomCode]);
 
   return (
-    <div style={{
-      position:       'relative',
-      width:          '100%',
-      minHeight:      620,
-      background:     '#07070f',
-      ...MONO,
-      color:          '#e2e8f0',
-      display:        'flex',
-      flexDirection:  'column',
-      alignItems:     'center',
-      justifyContent: 'center',
-      padding:        '36px 16px 44px',
-      boxSizing:      'border-box',
-      overflow:       'hidden',
-    }}>
-      <style>{MENU_STYLES}</style>
+    <div
+      style={{
+        position: 'relative',
+        width: '100%',
+        minHeight: 640,
+        background:
+          'radial-gradient(ellipse at 25% 15%, rgba(251,191,36,0.12) 0%, transparent 50%), radial-gradient(ellipse at 80% 75%, rgba(56,189,248,0.12) 0%, transparent 55%), #060714',
+        color: '#f1f5f9',
+        fontFamily: "'Inter', system-ui, sans-serif",
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '32px 18px 40px',
+        boxSizing: 'border-box',
+        overflow: 'hidden',
+      }}
+    >
+      {/* Subtle geometric obsidian grid */}
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          backgroundImage:
+            'linear-gradient(rgba(251,191,36,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(56,189,248,0.035) 1px, transparent 1px)',
+          backgroundSize: '42px 42px',
+          pointerEvents: 'none',
+        }}
+      />
 
-      {/* ── Decorative grid overlay (scoped to container) ── */}
-      <div style={{
-        position:   'absolute',
-        inset:       0,
-        backgroundImage:
-          'linear-gradient(rgba(0,212,255,0.03) 1px, transparent 1px), ' +
-          'linear-gradient(90deg, rgba(0,212,255,0.03) 1px, transparent 1px)',
-        backgroundSize: '44px 44px',
-        pointerEvents: 'none',
-        zIndex: 0,
-      }} />
+      {/* Header & Flagship Title */}
+      <div style={{ textAlign: 'center', position: 'relative', zIndex: 1, maxWidth: 680, marginBottom: 24 }}>
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '5px 14px',
+            borderRadius: 999,
+            background: 'rgba(251,191,36,0.1)',
+            border: '1px solid rgba(251,191,36,0.38)',
+            color: '#fde68a',
+            fontSize: 10,
+            fontWeight: 800,
+            letterSpacing: '0.22em',
+            textTransform: 'uppercase',
+            marginBottom: 12,
+          }}
+        >
+          ⚔️ CITADEL OF THE ORACLE · 3D ISOMETRIC EDITION
+        </div>
 
-      {/* ── Title block ── */}
-      <div style={{ textAlign: 'center', marginBottom: 24, position: 'relative', zIndex: 1 }}>
-        <p style={{
-          margin:          '0 0 8px',
-          fontSize:        10,
-          letterSpacing:   '0.35em',
-          color:           '#00d4ff99',
-          textTransform:   'uppercase',
-        }}>
-          ◈ &nbsp; H E I S S - L A B &nbsp; · &nbsp; R O G U E L I K E &nbsp; M A T E M Á T I C O &nbsp; ◈
-        </p>
-
-        <h2 style={{
-          margin:        '0 0 8px',
-          fontSize:      'clamp(34px, 7vw, 60px)',
-          fontWeight:    900,
-          letterSpacing: '0.08em',
-          lineHeight:    1.05,
-          animation:     'title-glow 2.6s ease-in-out infinite',
-          textTransform: 'uppercase',
-          ...MONO,
-        }}>
+        <h2
+          style={{
+            margin: '0 0 8px',
+            fontFamily: "'Cinzel', Georgia, serif",
+            fontSize: 'clamp(30px, 6vw, 52px)',
+            fontWeight: 900,
+            letterSpacing: '0.06em',
+            lineHeight: 1.06,
+            background: 'linear-gradient(135deg, #fde68a 0%, #fbbf24 40%, #38bdf8 100%)',
+            WebkitBackgroundClip: 'text',
+            WebkitTextFillColor: 'transparent',
+          }}
+        >
           LOGIC ASCENSION
         </h2>
 
-        <p style={{
-          margin:        '8px auto 0',
-          fontSize:      12,
-          color:         '#94a3b8',
-          letterSpacing: '0.08em',
-          maxWidth:      520,
-          lineHeight:    1.6,
-        }}>
-          Domine a Matemática Básica do dia a dia por <strong style={{ color: '#00d4ff' }}>3 caminhos diferentes</strong>,
-          consulte o <strong style={{ color: '#ffd700' }}>Oráculo</strong> e acumule poder na Masmorra Infinita!
+        <p style={{ margin: '0 auto', fontSize: 14, color: '#94a3b8', lineHeight: 1.6, maxWidth: 560 }}>
+          Explore a Cidadela 3D iluminada a tocha, enfrente chefes na <strong style={{ color: '#fde68a' }}>Arena de Arco 2.0</strong>,
+          corra contra <strong style={{ color: '#38bdf8' }}>Fantasmas Holográficos</strong> no Desafio Diário ou duele 1v1 ao vivo!
         </p>
 
-        {/* Feature pills */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 14 }}>
-          {[
-            ['🧠', '3 Maneiras de Resolver'],
-            ['🔮', 'Oráculo Estratégico'],
-            ['🔥', 'Combo Streak + Bônus'],
-            ['⌨️', 'WASD + Teclas [1]-[4]'],
-          ].map(([icon, text]) => (
-            <span key={text} style={{
-              fontSize: 11, color: '#cbd5e1',
-              background: 'rgba(0,212,255,0.06)', border: '1px solid rgba(0,212,255,0.2)',
-              borderRadius: 100, padding: '4px 12px',
-            }}>
-              {icon} {text}
-            </span>
+        {/* Passport quick badge */}
+        <div style={{ marginTop: 12, display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={onOpenLeaderboard}
+            style={{
+              background: 'rgba(15,23,42,0.8)',
+              border: '1px solid rgba(56,189,248,0.32)',
+              borderRadius: 999,
+              padding: '5px 14px',
+              color: '#cbd5e1',
+              fontSize: 12,
+              cursor: 'pointer',
+              fontWeight: 600,
+            }}
+          >
+            🪪 {passport?.nickname ?? 'Viajante'}
+            {passport?.classroomCode ? ` · 🏫 ${passport.classroomCode}` : ' · Definir Turma / Placar'}
+          </button>
+        </div>
+      </div>
+
+      {/* Mode Launch Grid */}
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 1,
+          width: '100%',
+          maxWidth: 740,
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+          gap: 12,
+          marginBottom: 18,
+        }}
+      >
+        {/* 1. Classic 3D Citadel */}
+        <div
+          style={{
+            background: 'linear-gradient(155deg, rgba(251,191,36,0.12), rgba(15,23,42,0.9))',
+            border: '1.5px solid rgba(251,191,36,0.5)',
+            borderRadius: 14,
+            padding: 16,
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 11, fontWeight: 800, color: '#fbbf24', letterSpacing: '0.14em' }}>
+              CAMPANHA INFINITA NG+
+            </div>
+            <div style={{ fontSize: 17, fontWeight: 800, marginTop: 4, color: '#f8fafc' }}>
+              ⚔️ Cidadela 3D Clássica
+            </div>
+            <p style={{ fontSize: 12, color: '#94a3b8', margin: '6px 0 0', lineHeight: 1.5 }}>
+              5 Biomas PBR progressivos, Oráculo determinístico, Arena de Arco 2.0 e Áudio 4-Stems.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              onClick={() => onPlayClassic(false)}
+              style={{
+                flex: 1,
+                background: 'linear-gradient(135deg, #fbbf24, #d97706)',
+                color: '#020617',
+                border: 'none',
+                borderRadius: 9,
+                padding: '10px 12px',
+                fontWeight: 900,
+                fontSize: 13,
+                cursor: 'pointer',
+              }}
+            >
+              ▶ Jogar 3D
+            </button>
+            <button
+              type="button"
+              onClick={() => onPlayClassic(true)}
+              title="Abrir em Tela Cheia"
+              style={{
+                background: 'rgba(251,191,36,0.16)',
+                color: '#fde68a',
+                border: '1px solid rgba(251,191,36,0.45)',
+                borderRadius: 9,
+                padding: '10px 12px',
+                fontWeight: 800,
+                fontSize: 12,
+                cursor: 'pointer',
+              }}
+            >
+              ⛶
+            </button>
+          </div>
+        </div>
+
+        {/* 2. Daily Oracle Seed + Live 3D Chrono-Ghosts */}
+        <div
+          style={{
+            background: 'linear-gradient(155deg, rgba(56,189,248,0.12), rgba(15,23,42,0.9))',
+            border: '1.5px solid rgba(56,189,248,0.48)',
+            borderRadius: 14,
+            padding: 16,
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 11, fontWeight: 800, color: '#38bdf8', letterSpacing: '0.14em' }}>
+              MULTIPLAYER ASSÍNCRONO · TURSO
+            </div>
+            <div style={{ fontSize: 17, fontWeight: 800, marginTop: 4, color: '#f8fafc' }}>
+              👻 Oráculo Diário ({daily?.dateBrt ?? 'Hoje'})
+            </div>
+            <p style={{ fontSize: 12, color: '#94a3b8', margin: '6px 0 0', lineHeight: 1.5 }}>
+              Mesma seed para todo o Brasil! Corra lado a lado com{' '}
+              <strong style={{ color: '#7dd3fc' }}>{daily?.ghosts.length ?? 0} Fantasma(s) 3D</strong> ao vivo.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={!daily}
+            onClick={() => daily && onPlayDaily(daily)}
+            style={{
+              background: 'linear-gradient(135deg, #0ea5e9, #2563eb)',
+              color: '#fff',
+              border: 'none',
+              borderRadius: 9,
+              padding: '10px 14px',
+              fontWeight: 800,
+              fontSize: 13,
+              cursor: daily ? 'pointer' : 'wait',
+            }}
+          >
+            🌅 Entrar no Desafio Diário
+          </button>
+        </div>
+
+        {/* 3. Live 1v1 Split-Citadel WebRTC Duel */}
+        <div
+          style={{
+            background: 'linear-gradient(155deg, rgba(168,85,247,0.14), rgba(15,23,42,0.9))',
+            border: '1.5px solid rgba(192,132,252,0.45)',
+            borderRadius: 14,
+            padding: 16,
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            gap: 10,
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 11, fontWeight: 800, color: '#c084fc', letterSpacing: '0.14em' }}>
+              MULTIPLAYER AO VIVO · /SIGNAL
+            </div>
+            <div style={{ fontSize: 17, fontWeight: 800, marginTop: 4, color: '#f8fafc' }}>
+              ⚡ Duelo 1v1 Split-Citadel
+            </div>
+            <p style={{ fontSize: 12, color: '#94a3b8', margin: '6px 0 0', lineHeight: 1.5 }}>
+              Corra na mesma Cidadela contra um amigo, roube relíquias e envie Selos Hex!
+            </p>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <button
+              type="button"
+              disabled={duelBusy}
+              onClick={onHostDuel}
+              style={{
+                background: 'linear-gradient(135deg, #9333ea, #ec4899)',
+                color: '#fff',
+                border: 'none',
+                borderRadius: 8,
+                padding: '8px 12px',
+                fontWeight: 800,
+                fontSize: 12,
+                cursor: 'pointer',
+              }}
+            >
+              {duelBusy ? 'Conectando...' : '➕ Criar Sala (HEISS-XXXX)'}
+            </button>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                type="text"
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                placeholder="Código HEISS-XXXX"
+                maxLength={12}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  background: '#050814',
+                  border: '1px solid #334155',
+                  borderRadius: 7,
+                  padding: '6px 8px',
+                  color: '#fde047',
+                  fontSize: 11,
+                  fontWeight: 800,
+                }}
+              />
+              <button
+                type="button"
+                disabled={duelBusy || !joinCode.trim()}
+                onClick={() => onJoinDuel(joinCode.trim())}
+                style={{
+                  background: 'rgba(192,132,252,0.2)',
+                  border: '1px solid #c084fc',
+                  borderRadius: 7,
+                  padding: '6px 10px',
+                  color: '#e9d5ff',
+                  fontSize: 11,
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                Entrar
+              </button>
+            </div>
+            {duelError && <div style={{ fontSize: 11, color: '#fca5a5' }}>{duelError}</div>}
+          </div>
+        </div>
+      </div>
+
+      {/* Forge-a-Citadel + Leaderboard Action Strip */}
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 1,
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          gap: 10,
+          marginBottom: 22,
+        }}
+      >
+        <button
+          type="button"
+          onClick={onOpenForge}
+          style={{
+            background: 'rgba(16,185,129,0.14)',
+            border: '1px solid rgba(52,211,153,0.45)',
+            color: '#6ee7b7',
+            borderRadius: 10,
+            padding: '9px 18px',
+            fontSize: 13,
+            fontWeight: 800,
+            cursor: 'pointer',
+          }}
+        >
+          🏛️ Forjar ou Invadir Cidadela (?raid=)
+        </button>
+        <button
+          type="button"
+          onClick={onOpenLeaderboard}
+          style={{
+            background: 'rgba(251,191,36,0.12)',
+            border: '1px solid rgba(251,191,36,0.4)',
+            color: '#fde68a',
+            borderRadius: 10,
+            padding: '9px 18px',
+            fontSize: 13,
+            fontWeight: 800,
+            cursor: 'pointer',
+          }}
+        >
+          🏆 Abrir Placar Global / Turma (SQLite · Turso)
+        </button>
+      </div>
+
+      {/* Compact Local Top 5 Preview */}
+      {scores.length > 0 && (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 1,
+            width: '100%',
+            maxWidth: 560,
+            background: 'rgba(10, 14, 28, 0.78)',
+            border: '1px solid rgba(148,163,184,0.18)',
+            borderRadius: 12,
+            padding: '12px 14px',
+          }}
+        >
+          <div style={{ fontSize: 11, fontWeight: 800, color: '#fbbf24', letterSpacing: '0.16em', marginBottom: 8 }}>
+            📜 SEUS MELHORES RECORDES NESTE DISPOSITIVO
+          </div>
+          {scores.slice(0, 5).map((s, idx) => (
+            <div
+              key={`${s.name}-${idx}`}
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '32px 1fr 90px 56px 84px',
+                fontSize: 12,
+                padding: '5px 4px',
+                borderTop: idx > 0 ? '1px solid rgba(148,163,184,0.08)' : undefined,
+              }}
+            >
+              <span style={{ color: idx === 0 ? '#fbbf24' : '#64748b', fontWeight: 800 }}>#{idx + 1}</span>
+              <span style={{ color: '#f1f5f9', fontWeight: 700 }}>{s.name}</span>
+              <span style={{ color: '#38bdf8', fontWeight: 800 }}>{formatPower(s.power)}</span>
+              <span style={{ color: '#94a3b8' }}>Nv.{s.stage}</span>
+              <span style={{ color: '#64748b', textAlign: 'right' }}>{s.date}</span>
+            </div>
           ))}
         </div>
-      </div>
-
-      {/* ── Play buttons ── */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'center', marginBottom: 32, position: 'relative', zIndex: 1 }}>
-        <button
-          onClick={() => onPlay(true)}
-          style={{
-            padding:       '15px 40px',
-            fontSize:      18,
-            fontWeight:    900,
-            letterSpacing: '0.16em',
-            ...MONO,
-            background:    'rgba(0,212,255,0.12)',
-            border:        '2px solid #00d4ff',
-            color:         '#00d4ff',
-            borderRadius:  8,
-            cursor:        'pointer',
-            animation:     'play-pulse 1.8s ease-in-out infinite',
-            transition:    'background 0.18s, transform 0.12s',
-            textTransform: 'uppercase',
-          }}
-          onMouseEnter={e => {
-            e.currentTarget.style.background  = 'rgba(0,212,255,0.24)';
-            e.currentTarget.style.transform   = 'scale(1.04)';
-          }}
-          onMouseLeave={e => {
-            e.currentTarget.style.background  = 'rgba(0,212,255,0.12)';
-            e.currentTarget.style.transform   = 'scale(1)';
-          }}
-        >
-          ▶&nbsp;&nbsp;JOGAR (TELA CHEIA)
-        </button>
-
-        <button
-          onClick={() => onPlay(false)}
-          style={{
-            padding:       '15px 24px',
-            fontSize:      13,
-            fontWeight:    700,
-            letterSpacing: '0.12em',
-            ...MONO,
-            background:    'rgba(255,255,255,0.03)',
-            border:        '1px solid #334155',
-            color:         '#94a3b8',
-            borderRadius:  8,
-            cursor:        'pointer',
-            transition:    'all 0.18s',
-            textTransform: 'uppercase',
-          }}
-          onMouseEnter={e => {
-            e.currentTarget.style.borderColor = '#00d4ff88';
-            e.currentTarget.style.color       = '#e2e8f0';
-          }}
-          onMouseLeave={e => {
-            e.currentTarget.style.borderColor = '#334155';
-            e.currentTarget.style.color       = '#94a3b8';
-          }}
-        >
-          ▶ Jogar na Janela
-        </button>
-      </div>
-
-      {/* ── Leaderboard ── */}
-      <div style={{ width: '100%', maxWidth: 560, position: 'relative', zIndex: 1 }}>
-        <div style={{ textAlign: 'center', marginBottom: 14 }}>
-          <p style={{
-            margin:        0,
-            fontSize:      11,
-            color:         '#ffd700',
-            letterSpacing: '0.3em',
-            textTransform: 'uppercase',
-            fontWeight:    700,
-          }}>
-            🏆&nbsp;&nbsp;TOP 10 LÓGICOS&nbsp;&nbsp;🏆
-          </p>
-          <div style={{
-            height:     1,
-            margin:     '8px 0 0',
-            background: 'linear-gradient(90deg, transparent, #ffd70044, transparent)',
-          }} />
-        </div>
-
-        {scores.length === 0 ? (
-          <div style={{
-            textAlign:     'center',
-            padding:       '24px 20px',
-            color:         '#475569',
-            fontSize:      12,
-            letterSpacing: '0.1em',
-            border:        '1px solid #1e293b',
-            borderRadius:  8,
-            background:    'rgba(0,0,0,0.35)',
-            lineHeight:    1.7,
-          }}>
-            📋 SEM RECORDES SALVOS AINDA<br />
-            <span style={{ fontSize: 10, color: '#64748b' }}>
-              Derrote os monstros, vença o Boss e grave seu nome no Placar!
-            </span>
-          </div>
-        ) : (
-          <div style={{
-            border:       '1px solid #1e3a5a',
-            borderRadius: 10,
-            overflow:     'hidden',
-            background:   'rgba(4,8,18,0.8)',
-          }}>
-            <div style={{
-              display:             'grid',
-              gridTemplateColumns: '36px 1fr 110px 64px 94px',
-              padding:             '8px 16px',
-              background:          'rgba(0,212,255,0.06)',
-              borderBottom:        '1px solid #1e3a5a',
-            }}>
-              {['#', 'NOME', 'PODER', 'NV.', 'DATA'].map(h => (
-                <span key={h} style={{
-                  fontSize:      9,
-                  color:         '#64748b',
-                  letterSpacing: '0.14em',
-                  textTransform: 'uppercase',
-                }}>
-                  {h}
-                </span>
-              ))}
-            </div>
-
-            {scores.map((s, i) => (
-              <div key={i} style={{
-                display:             'grid',
-                gridTemplateColumns: '36px 1fr 110px 64px 94px',
-                padding:             '10px 16px',
-                borderBottom:        i < scores.length - 1 ? '1px solid #0d1a27' : 'none',
-                animation:           `score-enter 0.3s ease ${i * 0.045}s both`,
-                background: i === 0 ? 'rgba(255,215,0,0.05)'
-                          : i === 1 ? 'rgba(192,192,192,0.03)'
-                          : i === 2 ? 'rgba(205,127,50,0.03)'
-                          : 'transparent',
-                alignItems: 'center',
-              }}>
-                <span style={{
-                  fontSize:  14,
-                  fontWeight: 900,
-                  color:     RANK_COLORS[i] ?? '#475569',
-                }}>
-                  {i + 1}
-                </span>
-                <span style={{
-                  fontSize:      14,
-                  fontWeight:    700,
-                  color:         '#e2e8f0',
-                  letterSpacing: '0.06em',
-                  overflow:      'hidden',
-                  textOverflow:  'ellipsis',
-                  whiteSpace:    'nowrap',
-                }}>
-                  {s.name || 'AAA'}
-                </span>
-                <span style={{
-                  fontSize:   14,
-                  fontWeight: 900,
-                  color:      RANK_COLORS[i] ?? '#38bdf8',
-                }}>
-                  {formatPower(s.power)}
-                </span>
-                <span style={{ fontSize: 11, color: '#a855f7', fontWeight: 700 }}>
-                  Nv.{s.stage}
-                </span>
-                <span style={{ fontSize: 10, color: '#475569' }}>
-                  {s.date}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      )}
     </div>
   );
 }

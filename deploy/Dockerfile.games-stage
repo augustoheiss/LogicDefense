@@ -1,0 +1,39 @@
+# LogicDefense (Heiss-Lab) — Lightweight Games Stage API (NO Playwright Chromium)
+# Designed for /srv/logicdefense/games-stage on Hostinger VPS (coexisting safely with openride).
+# Total footprint: ~65 MB RAM (hard cap 192m in docker-compose.games-stage.yml).
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PORT=8000 \
+    GAMES_DB_BACKEND=sqlite \
+    GAMES_SQLITE_PATH=/app/data/games_stage.db \
+    ENVIRONMENT=staging
+
+WORKDIR /app
+
+RUN pip install --no-cache-dir \
+    fastapi==0.115.12 \
+    "uvicorn[standard]==0.34.0" \
+    httpx==0.28.1 \
+    pydantic==2.11.3
+
+COPY backend/db/games_db.py /app/db/games_db.py
+COPY backend/services/games_anticheat.py /app/services/games_anticheat.py
+COPY backend/routers/games_router.py /app/routers/games_router.py
+COPY backend/routers/sekundo_signaling_router.py /app/routers/sekundo_signaling_router.py
+COPY backend/main_games_stage.py /app/main_games_stage.py
+
+RUN mkdir -p /app/db /app/services /app/routers /app/data \
+    && touch /app/db/__init__.py /app/services/__init__.py /app/routers/__init__.py \
+    && useradd --uid 1000 --create-home --shell /bin/sh appuser \
+    && chown -R appuser:appuser /app \
+    && chmod -R a+rX /app
+
+USER 1000:1000
+EXPOSE 8000
+
+HEALTHCHECK --interval=20s --timeout=5s --start-period=10s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+
+CMD ["uvicorn", "main_games_stage:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--proxy-headers"]

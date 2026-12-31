@@ -127,6 +127,11 @@ from routers.a2a_router import router as a2a_router
 
 app.include_router(a2a_router)
 
+# 8. Heiss-Lab Arcade Platform (SQLite/Turso Leaderboards, Daily Seeds, Ghosts & Challenges)
+from routers.games_router import router as games_router
+
+app.include_router(games_router)
+
 
 # ── Health Checks & Root Auto-Discovery ───────────────────────────────────────
 
@@ -137,7 +142,7 @@ async def health_check():
         "service": "LogicDefense Unified Gateway",
         "status": "online",
         "version": "3.1.0",
-        "modules": ["cv-maker", "assistente-moeda", "ocorrencias", "licenses", "api-keys", "sekundo-signaling", "sekundo-a2a-v1"],
+        "modules": ["cv-maker", "assistente-moeda", "ocorrencias", "licenses", "api-keys", "sekundo-signaling", "sekundo-a2a-v1", "games-arcade"],
     }
 
 
