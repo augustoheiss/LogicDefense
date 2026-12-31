@@ -4,7 +4,9 @@ import { Layout } from './components/Layout'
 import { Home } from './pages/Home'
 import { GamesMenu } from './pages/GamesMenu'
 import { LogicDefensePage } from './pages/LogicDefensePage'
-import { LogicAscensionPage } from './pages/LogicAscensionPage'
+const LogicAscensionPage = lazy(() =>
+  import('./pages/LogicAscensionPage').then((m) => ({ default: m.LogicAscensionPage })),
+)
 import { LogicInvadersLanding } from './pages/LogicInvadersLanding'
 import { LogicFrictionPage } from './pages/LogicFrictionPage'
 const LogicTetrisPage = lazy(() => import('./pages/LogicTetrisPage'))
@@ -108,7 +110,14 @@ export default function App() {
           <Route path="/"                          element={<Home />} />
           <Route path="/jogos"                     element={<GamesMenu />} />
           <Route path="/jogos/logic-defense"       element={<LogicDefensePage />} />
-          <Route path="/jogos/logic-ascension"     element={<LogicAscensionPage />} />
+          <Route
+            path="/jogos/logic-ascension"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#060714] flex items-center justify-center text-amber-300 font-mono text-sm">Despertando Cidadela do Oráculo 3D...</div>}>
+                <LogicAscensionPage />
+              </Suspense>
+            }
+          />
           <Route path="/jogos/logic-invaders"      element={<LogicInvadersLanding />} />
           <Route path="/jogos/logic-friction"      element={<LogicFrictionPage />} />
           <Route
