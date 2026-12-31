@@ -28,10 +28,19 @@ export interface PvPRoomSummary {
   team_size: number;
   max_players: number;
   fill_bots: boolean;
+  is_private?: boolean;
+  is_quickplay?: boolean;
   duration_sec: number;
   state: 'lobby' | 'loading' | 'playing' | 'ended';
   human_count: number;
+  bot_count?: number;
   players_count: number;
+  rem_sec?: number;
+  auto_start_rem_sec?: number;
+}
+
+export interface PvPQuickPlayResponse extends PvPRoomSummary {
+  action: 'joined_lobby' | 'joined_live' | 'created_new';
 }
 
 export interface PvPLoadingPlayerStatus {

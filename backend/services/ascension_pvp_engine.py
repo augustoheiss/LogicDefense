@@ -77,6 +77,10 @@ FINAL_ASCENSION_SEC = 60.0
 LOADING_BARRIER_TIMEOUT_SEC = 20.0
 LOADING_GO_COUNTDOWN_SEC = 2.4
 LOADING_BROADCAST_INTERVAL_SEC = 0.25
+QUICKPLAY_AUTOSTART_SEC = 8.0
+QUICKPLAY_MIN_REM_SEC = 45.0
+QUICKPLAY_MIN_CORE_HP = 200
+DROPIN_SPAWN_SHIELD_SEC = 2.5
 
 PRESET_TEAM_SIZE: dict[str, int] = {
     "3v3": 3,
@@ -261,6 +265,8 @@ class PvPRoomInstance:
         host_nickname: str,
         preset: str = "5v5",
         fill_bots: bool = True,
+        is_private: bool = False,
+        is_quickplay: bool = False,
         duration_sec: float = DEFAULT_MATCH_DURATION_SEC,
         seed: Optional[str] = None,
         on_reap: Optional[Callable[[str], None]] = None,
@@ -272,6 +278,8 @@ class PvPRoomInstance:
         self.preset = preset if preset in PRESET_TEAM_SIZE else "5v5"
         self.team_size = PRESET_TEAM_SIZE[self.preset]
         self.fill_bots = bool(fill_bots)
+        self.is_private = bool(is_private)
+        self.is_quickplay = bool(is_quickplay)
         self.duration_sec = max(60.0, min(360.0, float(duration_sec)))
         self.seed = seed or f"pvp-{secrets.token_hex(4)}"
         self._on_reap = on_reap
@@ -283,6 +291,9 @@ class PvPRoomInstance:
         self.state: str = "lobby"  # 'lobby' | 'loading' | 'playing' | 'ended'
         self.created_at: float = time.monotonic()
         self.last_human_seen_at: float = self.created_at
+        self.auto_start_at: float = 0.0
+        self.auto_start_sec: float = QUICKPLAY_AUTOSTART_SEC
+        self.lobby_last_broadcast_at: float = 0.0
         self.loading_started_at: float = 0.0
         self.loading_countdown_until: float = 0.0
         self.loading_countdown_sec: float = LOADING_GO_COUNTDOWN_SEC
@@ -319,10 +330,67 @@ class PvPRoomInstance:
     def human_count(self) -> int:
         return sum(1 for p in self.players.values() if not p.is_bot and p.connected)
 
+    def bot_count(self) -> int:
+        return sum(1 for p in self.players.values() if p.is_bot)
+
     def max_players(self) -> int:
         return self.team_size * 2
 
-    def summary(self) -> dict[str, Any]:
+    def remaining_sec(self, now: Optional[float] = None) -> float:
+        now = time.monotonic() if now is None else now
+        if self.state == "playing":
+            return max(0.0, self.duration_sec - (now - self.match_started_at))
+        if self.state in ("lobby", "loading"):
+            return self.duration_sec
+        return 0.0
+
+    def can_accept_quickplay(
+        self,
+        *,
+        fill_bots: bool,
+        now: Optional[float] = None,
+    ) -> tuple[bool, tuple[int, int, float]]:
+        """
+        Determines whether this room is eligible for random Quick Play matchmaking and returns
+        a priority tuple (higher = better):
+          - Tier 2: Public lobby/loading with human slots -> groups real players together!
+          - Tier 1: Live public match with free slot or replaceable bot, >= 45s remaining, cores > 200 HP!
+        """
+        now = time.monotonic() if now is None else now
+        if self._closed or self.is_private:
+            return (False, (0, 0, 0.0))
+        if self.preset == "classroom_15v15":
+            return (False, (0, 0, 0.0))
+        if self.fill_bots != fill_bots:
+            return (False, (0, 0, 0.0))
+        humans = self.human_count()
+        if humans >= self.max_players():
+            return (False, (0, 0, 0.0))
+
+        if self.state in ("lobby", "loading"):
+            return (True, (2, humans, self.duration_sec))
+
+        if self.state == "playing":
+            rem = self.remaining_sec(now)
+            if rem < QUICKPLAY_MIN_REM_SEC:
+                return (False, (0, 0, 0.0))
+            if self.cores_hp[0] < QUICKPLAY_MIN_CORE_HP or self.cores_hp[1] < QUICKPLAY_MIN_CORE_HP:
+                return (False, (0, 0, 0.0))
+            return (True, (1, humans, rem))
+
+        return (False, (0, 0, 0.0))
+
+    def _maybe_arm_quickplay_autostart(self, now: float) -> None:
+        if self.state != "lobby" or not self.is_quickplay or self.auto_start_at > 0.0:
+            return
+        min_humans = 1 if self.fill_bots else 2
+        if self.human_count() >= min_humans:
+            self.auto_start_at = now + max(0.0, self.auto_start_sec)
+            self.lobby_last_broadcast_at = now
+
+    def summary(self, now: Optional[float] = None) -> dict[str, Any]:
+        now = time.monotonic() if now is None else now
+        auto_rem = max(0.0, round(self.auto_start_at - now, 1)) if (self.state == "lobby" and self.auto_start_at > 0.0) else 0.0
         return {
             "room_id": self.room_id,
             "short_code": self.short_code,
@@ -331,13 +399,19 @@ class PvPRoomInstance:
             "team_size": self.team_size,
             "max_players": self.max_players(),
             "fill_bots": self.fill_bots,
+            "is_private": self.is_private,
+            "is_quickplay": self.is_quickplay,
             "duration_sec": int(self.duration_sec),
             "state": self.state,
             "human_count": self.human_count(),
+            "bot_count": self.bot_count(),
             "players_count": len(self.players),
+            "rem_sec": int(round(self.remaining_sec(now))),
+            "auto_start_rem_sec": auto_rem,
         }
 
-    def lobby_payload(self) -> dict[str, Any]:
+    def lobby_payload(self, now: Optional[float] = None) -> dict[str, Any]:
+        now = time.monotonic() if now is None else now
         roster = [
             {
                 "id": p.peer_id,
@@ -350,7 +424,7 @@ class PvPRoomInstance:
         ]
         return {
             "t": "lobby",
-            "room": self.summary(),
+            "room": self.summary(now),
             "hostPeerId": self.host_peer_id,
             "roster": roster,
         }
@@ -413,18 +487,29 @@ class PvPRoomInstance:
 
         team = self._pick_balanced_team(preferred_team)
 
-        # If match is already loading/playing and a bot occupies a slot on this team, swap it cleanly!
+        # If match is already loading/playing and a bot occupies a slot on this team, hot-swap it cleanly!
+        replaced_bot_nick: Optional[str] = None
+        replaced_bot_power = 0
         if self.state in ("loading", "playing"):
             bot_to_replace = next(
                 (p for p in self.players.values() if p.is_bot and p.team == team),
                 None,
             )
             if bot_to_replace:
+                replaced_bot_nick = bot_to_replace.nickname
+                replaced_bot_power = bot_to_replace.power
                 self._remove_player_from_altars(bot_to_replace.peer_id)
                 del self.players[bot_to_replace.peer_id]
 
         spawn_r, spawn_c = self._spawn_coords(team, len(self.players))
-        start_power = max(10, int(round(self._team_avg_power(team) * 0.7))) if self.state == "playing" else 10
+        if self.state == "playing":
+            fair_team_power = int(round(self._team_avg_power(team) * 0.85))
+            start_power = max(10, replaced_bot_power, fair_team_power)
+            spawn_shield = DROPIN_SPAWN_SHIELD_SEC
+        else:
+            start_power = 10
+            spawn_shield = SPAWN_SHIELD_SEC
+
         player = PvPPlayer(
             peer_id=peer_id,
             nickname=nickname,
@@ -437,23 +522,29 @@ class PvPRoomInstance:
             aim_col=21.0,
             power=start_power,
             peak_recent_power=start_power,
-            invuln_until=now + SPAWN_SHIELD_SEC,
+            invuln_until=now + spawn_shield,
         )
         self.players[peer_id] = player
         if self.host_peer_id is None:
             self.host_peer_id = peer_id
 
+        if self.state == "lobby":
+            self._maybe_arm_quickplay_autostart(now)
+
         await self._send_welcome(peer_id)
         if self.state == "lobby":
-            await self.broadcast(self.lobby_payload())
+            await self.broadcast(self.lobby_payload(now))
         elif self.state == "loading":
             await self.send_to(peer_id, self.build_snapshot(now=now))
             await self.broadcast(self.loading_payload(now))
         else:
+            await self.send_to(peer_id, self.build_snapshot(now=now))
+            team_label = "Solar ☀️" if team == 0 else "Obsidiana 🔮"
+            swap_txt = f" substituindo {replaced_bot_nick}" if replaced_bot_nick else ""
             await self.broadcast({
                 "t": "ev",
                 "ev": "feed",
-                "msg": f"⚔️ {nickname} entrou no Time {'Solar ☀️' if team == 0 else 'Obsidiana 🔮'}!",
+                "msg": f"⚡ {nickname} entrou no Time {team_label}{swap_txt}!",
                 "color": "#38bdf8" if team == 0 else "#c084fc",
             })
         self.ensure_loop_running()
@@ -473,6 +564,9 @@ class PvPRoomInstance:
             if self.host_peer_id == peer_id:
                 next_host = next((p.peer_id for p in self.players.values() if not p.is_bot), None)
                 self.host_peer_id = next_host
+            min_humans = 1 if self.fill_bots else 2
+            if self.human_count() < min_humans:
+                self.auto_start_at = 0.0
             await self.broadcast(self.lobby_payload())
         else:
             player.connected = False
@@ -631,6 +725,7 @@ class PvPRoomInstance:
             return False
 
         now = time.monotonic()
+        self.auto_start_at = 0.0
         self.match_started_at = now
         self.match_ended_at = 0.0
         self.tick_num = 0
@@ -2114,7 +2209,16 @@ class PvPRoomInstance:
                 if self.state == "ended" and self.match_ended_at > 0 and (loop_start - self.match_ended_at) >= POST_MATCH_REAP_SEC:
                     break
 
-                if self.state == "loading":
+                if self.state == "lobby":
+                    # Option A Quick Play mini-lobby: group players for ~8s, then launch synchronized loading barrier!
+                    if self.auto_start_at > 0.0:
+                        if loop_start >= self.auto_start_at or self.human_count() >= self.max_players():
+                            self.auto_start_at = 0.0
+                            await self.start_match(requester_peer_id=None, wait_for_load=True)
+                        elif (loop_start - self.lobby_last_broadcast_at) >= 0.5:
+                            self.lobby_last_broadcast_at = loop_start
+                            await self.broadcast(self.lobby_payload(loop_start))
+                elif self.state == "loading":
                     # Synchronized LoL-style loading barrier: NO bot or monster moves until everyone loads!
                     changed = self._check_loading_barrier(loop_start)
                     if self.loading_countdown_until > 0.0 and loop_start >= self.loading_countdown_until:

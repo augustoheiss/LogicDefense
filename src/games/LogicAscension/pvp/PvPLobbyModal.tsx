@@ -1,5 +1,7 @@
 /**
- * PvPLobbyModal — Create / Join / Team Select / Bots / Classroom 15v15 Lobby
+ * PvPLobbyModal — Random Online Quick Play (Option A: 8s Mini-Lobby / Live Drop-In)
+ *                 + Private Rooms (with/without Bots, 3v3 / 5v5 / Classroom 15v15)
+ *                 + Public Open Room Browser
  */
 
 import { useEffect, useState } from 'react';
@@ -15,7 +17,13 @@ interface PvPLobbyModalProps {
   isHost: boolean;
   busy: boolean;
   error: string | null;
-  onCreateRoom: (opts: { preset: PvPPreset; fillBots: boolean; durationSec: number }) => void;
+  onQuickPlay: (opts: { fillBots: boolean; preset?: PvPPreset }) => void;
+  onCreateRoom: (opts: {
+    preset: PvPPreset;
+    fillBots: boolean;
+    isPrivate: boolean;
+    durationSec: number;
+  }) => void;
   onJoinRoom: (shortCode: string) => void;
   onUpdateLobby: (cfg: {
     team?: PvPTeam;
@@ -36,14 +44,17 @@ export function PvPLobbyModal({
   isHost,
   busy,
   error,
+  onQuickPlay,
   onCreateRoom,
   onJoinRoom,
   onUpdateLobby,
   onStartMatch,
   onLeave,
 }: PvPLobbyModalProps) {
+  const [quickFillBots, setQuickFillBots] = useState(true);
   const [preset, setPreset] = useState<PvPPreset>('5v5');
   const [fillBots, setFillBots] = useState(true);
+  const [isPrivate, setIsPrivate] = useState(true);
   const [durationSec, setDurationSec] = useState(240);
   const [joinCode, setJoinCode] = useState('');
   const [openRooms, setOpenRooms] = useState<PvPRoomSummary[]>([]);
@@ -58,7 +69,7 @@ export function PvPLobbyModal({
       });
     };
     refresh();
-    const id = setInterval(refresh, 4500);
+    const id = setInterval(refresh, 4000);
     return () => {
       alive = false;
       clearInterval(id);
@@ -77,6 +88,10 @@ export function PvPLobbyModal({
   const obsidianMembers = roster.filter((m) => m.team === 1);
   const myMember = roster.find((m) => m.id === myPeerId);
 
+  const matchingPublicRooms = openRooms.filter((r) => r.fill_bots === quickFillBots);
+  const publicHumansOnline = openRooms.reduce((acc, r) => acc + r.human_count, 0);
+  const autoRem = room?.auto_start_rem_sec ?? 0;
+
   return (
     <div
       style={{
@@ -93,9 +108,9 @@ export function PvPLobbyModal({
         fontFamily: "'Inter', system-ui, sans-serif",
       }}
     >
-      <div style={{ width: '100%', maxWidth: 820 }}>
+      <div style={{ width: '100%', maxWidth: 860 }}>
         {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18, flexWrap: 'wrap', gap: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
           <div>
             <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: '0.2em', color: '#38bdf8' }}>
               ⚔️ ARENA COMPARTILHADA · MUNDO VIVO 24/7
@@ -128,7 +143,7 @@ export function PvPLobbyModal({
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
             gap: 8,
-            marginBottom: 18,
+            marginBottom: 16,
           }}
         >
           {[
@@ -169,229 +184,368 @@ export function PvPLobbyModal({
           </div>
         )}
 
-        {/* VIEW 1: Create or Join Room */}
+        {/* VIEW 1: Quick Play Hero + Private/Public Room Cards */}
         {!room ? (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: 16 }}>
-            {/* Create Card */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {/* HERO CARD: RANDOM ONLINE MATCHMAKING ("Partida Rápida") */}
             <div
               style={{
-                background: 'rgba(12, 18, 36, 0.92)',
-                border: '1.5px solid rgba(56,189,248,0.45)',
-                borderRadius: 14,
+                background:
+                  'linear-gradient(135deg, rgba(14, 24, 52, 0.96) 0%, rgba(28, 16, 54, 0.96) 100%)',
+                border: '2px solid rgba(250, 204, 21, 0.58)',
+                borderRadius: 16,
                 padding: 18,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 12,
+                boxShadow: '0 14px 38px rgba(0, 0, 0, 0.45)',
               }}
             >
-              <div style={{ fontSize: 15, fontWeight: 900, color: '#38bdf8' }}>➕ Criar Nova Arena PvP</div>
-
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, fontWeight: 800, color: '#cbd5e1' }}>
-                SEU APELIDO NA ARENA
-                <input
-                  type="text"
-                  value={nickname}
-                  maxLength={20}
-                  onChange={(e) => onChangeNickname(e.target.value)}
-                  placeholder="Ex.: Augusto"
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: '0.14em', color: '#fde047' }}>
+                    ⚡ MATCHMAKING ALEATÓRIO · ENTRA EM QUALQUER SALA ATIVA
+                  </div>
+                  <div style={{ fontSize: 19, fontWeight: 900, color: '#f8fafc', marginTop: 2 }}>
+                    Partida Rápida Online (5v5)
+                  </div>
+                </div>
+                <span
                   style={{
-                    background: '#050814',
-                    border: '1px solid #334155',
-                    borderRadius: 8,
-                    padding: '8px 10px',
-                    color: '#f8fafc',
-                    fontSize: 13,
-                    fontWeight: 700,
+                    background: 'rgba(34, 197, 94, 0.16)',
+                    border: '1px solid rgba(74, 222, 128, 0.5)',
+                    color: '#86efac',
+                    borderRadius: 99,
+                    padding: '4px 11px',
+                    fontSize: 11,
+                    fontWeight: 800,
                   }}
-                />
-              </label>
+                >
+                  🌐 {openRooms.length} {openRooms.length === 1 ? 'arena pública' : 'arenas públicas'} · {publicHumansOnline}{' '}
+                  {publicHumansOnline === 1 ? 'jogador online' : 'jogadores online'}
+                </span>
+              </div>
 
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 800, color: '#cbd5e1', marginBottom: 6 }}>TAMANHO DOS TIMES</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
-                  {(
-                    [
-                      ['3v3', '3v3 Rápido'],
-                      ['5v5', '5v5 Padrão ⭐'],
-                      ['classroom_15v15', 'Turma 15v15'],
-                    ] as const
-                  ).map(([key, label]) => (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, alignItems: 'end' }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, fontWeight: 800, color: '#cbd5e1' }}>
+                  SEU APELIDO NA ARENA
+                  <input
+                    type="text"
+                    value={nickname}
+                    maxLength={20}
+                    onChange={(e) => onChangeNickname(e.target.value)}
+                    placeholder="Ex.: Augusto"
+                    style={{
+                      background: '#050814',
+                      border: '1px solid #334155',
+                      borderRadius: 9,
+                      padding: '9px 11px',
+                      color: '#f8fafc',
+                      fontSize: 13,
+                      fontWeight: 700,
+                    }}
+                  />
+                </label>
+
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: '#cbd5e1', marginBottom: 4 }}>FILA DA PARTIDA RÁPIDA</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                     <button
-                      key={key}
                       type="button"
-                      onClick={() => setPreset(key)}
+                      onClick={() => setQuickFillBots(true)}
                       style={{
-                        background: preset === key ? 'rgba(56,189,248,0.22)' : '#050814',
-                        border: `1.5px solid ${preset === key ? '#38bdf8' : '#334155'}`,
-                        color: preset === key ? '#7dd3fc' : '#94a3b8',
-                        borderRadius: 8,
-                        padding: '8px 6px',
-                        fontSize: 11,
+                        background: quickFillBots ? 'rgba(56,189,248,0.24)' : '#050814',
+                        border: `1.5px solid ${quickFillBots ? '#38bdf8' : '#334155'}`,
+                        color: quickFillBots ? '#7dd3fc' : '#94a3b8',
+                        borderRadius: 9,
+                        padding: '9px 8px',
+                        fontSize: 11.5,
                         fontWeight: 800,
                         cursor: 'pointer',
                       }}
                     >
-                      {label}
+                      🤖 Com Bots (Rápido)
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => setQuickFillBots(false)}
+                      style={{
+                        background: !quickFillBots ? 'rgba(192,132,252,0.24)' : '#050814',
+                        border: `1.5px solid ${!quickFillBots ? '#c084fc' : '#334155'}`,
+                        color: !quickFillBots ? '#e9d5ff' : '#94a3b8',
+                        borderRadius: 9,
+                        padding: '9px 8px',
+                        fontSize: 11.5,
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      👥 Só Humanos
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={fillBots}
-                    onChange={(e) => setFillBots(e.target.checked)}
-                  />
-                  🤖 Preencher vagas com Bots IA
-                </label>
-
-                <select
-                  value={durationSec}
-                  onChange={(e) => setDurationSec(Number(e.target.value))}
-                  style={{
-                    background: '#050814',
-                    border: '1px solid #334155',
-                    color: '#fde047',
-                    borderRadius: 7,
-                    padding: '5px 8px',
-                    fontSize: 12,
-                    fontWeight: 800,
-                  }}
-                >
-                  <option value={180}>⏱ 3 min</option>
-                  <option value={240}>⏱ 4 min</option>
-                  <option value={300}>⏱ 5 min</option>
-                </select>
-              </div>
-
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => onCreateRoom({ preset, fillBots, durationSec })}
-                style={{
-                  marginTop: 4,
-                  background: 'linear-gradient(135deg, #0ea5e9, #8b5cf6)',
-                  color: '#fff',
-                  border: 'none',
-                  borderRadius: 10,
-                  padding: '12px 16px',
-                  fontSize: 14,
-                  fontWeight: 900,
-                  cursor: busy ? 'wait' : 'pointer',
-                }}
-              >
-                {busy ? 'Criando servidor da arena...' : '⚔️ Criar Sala PvP (HEISS-XXXX)'}
-              </button>
-            </div>
-
-            {/* Join Card + Open Rooms */}
-            <div
-              style={{
-                background: 'rgba(12, 18, 36, 0.92)',
-                border: '1.5px solid rgba(192,132,252,0.45)',
-                borderRadius: 14,
-                padding: 18,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 12,
-              }}
-            >
-              <div style={{ fontSize: 15, fontWeight: 900, color: '#c084fc' }}>🚪 Entrar em Sala Existente</div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  type="text"
-                  value={joinCode}
-                  maxLength={12}
-                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                  placeholder="Código HEISS-XXXX"
-                  style={{
-                    flex: 1,
-                    background: '#050814',
-                    border: '1px solid #334155',
-                    borderRadius: 8,
-                    padding: '9px 10px',
-                    color: '#fde047',
-                    fontSize: 14,
-                    fontWeight: 900,
-                  }}
-                />
                 <button
                   type="button"
-                  disabled={busy || !joinCode.trim()}
-                  onClick={() => onJoinRoom(joinCode.trim())}
+                  disabled={busy}
+                  onClick={() => onQuickPlay({ fillBots: quickFillBots, preset: '5v5' })}
                   style={{
-                    background: 'linear-gradient(135deg, #9333ea, #ec4899)',
-                    color: '#fff',
+                    background: 'linear-gradient(135deg, #f59e0b 0%, #ef4444 50%, #ec4899 100%)',
+                    color: '#ffffff',
                     border: 'none',
-                    borderRadius: 8,
-                    padding: '9px 16px',
-                    fontSize: 13,
-                    fontWeight: 900,
-                    cursor: busy || !joinCode.trim() ? 'not-allowed' : 'pointer',
+                    borderRadius: 10,
+                    padding: '11px 16px',
+                    fontSize: 14,
+                    fontWeight: 950,
+                    letterSpacing: '0.02em',
+                    cursor: busy ? 'wait' : 'pointer',
+                    boxShadow: '0 8px 24px rgba(236, 72, 153, 0.35)',
                   }}
                 >
-                  Entrar
+                  {busy
+                    ? 'Procurando arena...'
+                    : matchingPublicRooms.length > 0
+                      ? '⚡ ENTRAR NA ARENA AGORA!'
+                      : '⚡ JOGAR ONLINE AGORA!'}
                 </button>
               </div>
 
-              <div style={{ borderTop: '1px solid rgba(148,163,184,0.16)', paddingTop: 10 }}>
-                <div style={{ fontSize: 11, fontWeight: 800, color: '#94a3b8', marginBottom: 8 }}>
-                  🌐 SALAS ABERTAS NO SERVIDOR ({openRooms.length})
-                </div>
-                {openRooms.length === 0 ? (
-                  <div style={{ fontSize: 12, color: '#64748b', fontStyle: 'italic' }}>
-                    Nenhuma sala pública aberta agora — crie uma ao lado (Bots completam os times na hora!).
-                  </div>
+              <div style={{ fontSize: 11.5, color: '#cbd5e1', marginTop: 10, lineHeight: 1.45 }}>
+                {quickFillBots ? (
+                  <>
+                    Localiza automaticamente qualquer arena pública ativa (vaga livre ou substituindo um Bot ao vivo com Poder justo). Se não houver nenhuma aberta, cria uma nova sala pública e inicia em <strong style={{ color: '#fde047' }}>8 segundos</strong>!
+                  </>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 165, overflowY: 'auto' }}>
-                    {openRooms.map((r) => (
-                      <div
-                        key={r.room_id}
+                  <>
+                    Procura uma arena pública <strong style={{ color: '#e9d5ff' }}>100% sem Bots</strong>. Se não houver nenhuma, cria uma sala pública aberta para outros jogadores entrarem!
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* SECONDARY GRID: Private / Custom Rooms + Join by Code / Public List */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: 16 }}>
+              {/* Create Custom / Private Room Card */}
+              <div
+                style={{
+                  background: 'rgba(12, 18, 36, 0.92)',
+                  border: '1.5px solid rgba(56,189,248,0.4)',
+                  borderRadius: 14,
+                  padding: 18,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div style={{ fontSize: 15, fontWeight: 900, color: '#38bdf8' }}>
+                  {isPrivate ? '🔒 Criar Sala Particular (Amigos / Turma)' : '🌐 Criar Sala Pública Personalizada'}
+                </div>
+
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: '#cbd5e1', marginBottom: 6 }}>TAMANHO DOS TIMES</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                    {(
+                      [
+                        ['3v3', '3v3 Rápido'],
+                        ['5v5', '5v5 Padrão ⭐'],
+                        ['classroom_15v15', 'Turma 15v15'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setPreset(key)}
                         style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#050814',
-                          border: '1px solid #1e293b',
+                          background: preset === key ? 'rgba(56,189,248,0.22)' : '#050814',
+                          border: `1.5px solid ${preset === key ? '#38bdf8' : '#334155'}`,
+                          color: preset === key ? '#7dd3fc' : '#94a3b8',
                           borderRadius: 8,
-                          padding: '7px 10px',
-                          fontSize: 12,
+                          padding: '8px 6px',
+                          fontSize: 11,
+                          fontWeight: 800,
+                          cursor: 'pointer',
                         }}
                       >
-                        <div>
-                          <strong style={{ color: '#fde047' }}>{r.short_code}</strong>{' '}
-                          <span style={{ color: '#94a3b8' }}>· {r.host_nickname}</span>
-                          <div style={{ fontSize: 10, color: '#64748b' }}>
-                            {r.preset} · {r.human_count}/{r.max_players} humanos · {r.state === 'playing' ? '🔥 Em jogo' : '⏳ Lobby'}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onJoinRoom(r.short_code)}
-                          style={{
-                            background: 'rgba(56,189,248,0.18)',
-                            border: '1px solid #38bdf8',
-                            color: '#7dd3fc',
-                            borderRadius: 7,
-                            padding: '5px 10px',
-                            fontSize: 11,
-                            fontWeight: 800,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          Entrar
-                        </button>
-                      </div>
+                        {label}
+                      </button>
                     ))}
                   </div>
-                )}
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={fillBots}
+                        onChange={(e) => setFillBots(e.target.checked)}
+                      />
+                      🤖 Preencher vagas com Bots IA
+                    </label>
+
+                    <select
+                      value={durationSec}
+                      onChange={(e) => setDurationSec(Number(e.target.value))}
+                      style={{
+                        background: '#050814',
+                        border: '1px solid #334155',
+                        color: '#fde047',
+                        borderRadius: 7,
+                        padding: '5px 8px',
+                        fontSize: 12,
+                        fontWeight: 800,
+                      }}
+                    >
+                      <option value={180}>⏱ 3 min</option>
+                      <option value={240}>⏱ 4 min</option>
+                      <option value={300}>⏱ 5 min</option>
+                    </select>
+                  </div>
+
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 700, color: '#cbd5e1', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={isPrivate}
+                      onChange={(e) => setIsPrivate(e.target.checked)}
+                    />
+                    🔒 Sala Particular (só entra por código ou link)
+                  </label>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onCreateRoom({ preset, fillBots, isPrivate, durationSec })}
+                  style={{
+                    marginTop: 4,
+                    background: 'linear-gradient(135deg, #0ea5e9, #8b5cf6)',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: 10,
+                    padding: '11px 16px',
+                    fontSize: 13.5,
+                    fontWeight: 900,
+                    cursor: busy ? 'wait' : 'pointer',
+                  }}
+                >
+                  {busy
+                    ? 'Criando sala...'
+                    : isPrivate
+                      ? '🔒 Criar Sala Particular (HEISS-XXXX)'
+                      : '🌐 Criar Sala Pública (HEISS-XXXX)'}
+                </button>
+              </div>
+
+              {/* Join by Code + Public Open Rooms */}
+              <div
+                style={{
+                  background: 'rgba(12, 18, 36, 0.92)',
+                  border: '1.5px solid rgba(192,132,252,0.4)',
+                  borderRadius: 14,
+                  padding: 18,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div style={{ fontSize: 15, fontWeight: 900, color: '#c084fc' }}>🚪 Entrar com Código de Convite</div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    type="text"
+                    value={joinCode}
+                    maxLength={12}
+                    onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                    placeholder="Código HEISS-XXXX"
+                    style={{
+                      flex: 1,
+                      background: '#050814',
+                      border: '1px solid #334155',
+                      borderRadius: 8,
+                      padding: '9px 10px',
+                      color: '#fde047',
+                      fontSize: 14,
+                      fontWeight: 900,
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || !joinCode.trim()}
+                    onClick={() => onJoinRoom(joinCode.trim())}
+                    style={{
+                      background: 'linear-gradient(135deg, #9333ea, #ec4899)',
+                      color: '#fff',
+                      border: 'none',
+                      borderRadius: 8,
+                      padding: '9px 16px',
+                      fontSize: 13,
+                      fontWeight: 900,
+                      cursor: busy || !joinCode.trim() ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    Entrar
+                  </button>
+                </div>
+
+                <div style={{ borderTop: '1px solid rgba(148,163,184,0.16)', paddingTop: 10 }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: '#94a3b8', marginBottom: 8 }}>
+                    🌐 SALAS PÚBLICAS ABERTAS AGORA ({openRooms.length})
+                  </div>
+                  {openRooms.length === 0 ? (
+                    <div style={{ fontSize: 12, color: '#64748b', fontStyle: 'italic' }}>
+                      Nenhuma sala pública ativa no momento — clique em <strong>⚡ Jogar Online Agora</strong> acima!
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 170, overflowY: 'auto' }}>
+                      {openRooms.map((r) => (
+                        <div
+                          key={r.room_id}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            background: '#050814',
+                            border: '1px solid #1e293b',
+                            borderRadius: 8,
+                            padding: '7px 10px',
+                            fontSize: 12,
+                          }}
+                        >
+                          <div>
+                            <strong style={{ color: '#fde047' }}>{r.short_code}</strong>{' '}
+                            <span style={{ color: '#94a3b8' }}>· {r.host_nickname}</span>
+                            <div style={{ fontSize: 10, color: '#64748b' }}>
+                              {r.preset} · {r.human_count}/{r.max_players} humanos
+                              {r.fill_bots ? ` · ${r.bot_count ?? 0} bots` : ' · Sem bots'} ·{' '}
+                              {r.state === 'playing'
+                                ? `🔥 Em jogo (${Math.floor((r.rem_sec ?? 0) / 60)}:${String((r.rem_sec ?? 0) % 60).padStart(2, '0')})`
+                                : r.state === 'loading'
+                                  ? '⚡ Carregando'
+                                  : '⏳ Lobby'}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onJoinRoom(r.short_code)}
+                            style={{
+                              background: 'rgba(56,189,248,0.18)',
+                              border: '1px solid #38bdf8',
+                              color: '#7dd3fc',
+                              borderRadius: 7,
+                              padding: '5px 10px',
+                              fontSize: 11,
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Entrar
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
         ) : (
-          /* VIEW 2: Active Room Waiting Lobby */
+          /* VIEW 2: Active Room Waiting Lobby (Supports Option A 8s Auto-Start Quick Play Banner!) */
           <div
             style={{
               background: 'rgba(12, 18, 36, 0.94)',
@@ -400,9 +554,86 @@ export function PvPLobbyModal({
               padding: 20,
             }}
           >
+            {/* Option A Quick Play 8s Mini-Lobby Countdown Banner */}
+            {room.is_quickplay && (
+              <div
+                style={{
+                  background: 'linear-gradient(90deg, rgba(245, 158, 11, 0.18), rgba(236, 72, 153, 0.16))',
+                  border: '1.5px solid rgba(250, 204, 21, 0.55)',
+                  borderRadius: 12,
+                  padding: '12px 14px',
+                  marginBottom: 16,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                  <div>
+                    <div style={{ fontSize: 11, fontWeight: 900, color: '#fde047', letterSpacing: '0.1em' }}>
+                      ⚡ PARTIDA RÁPIDA PÚBLICA · AGRUPAMENTO AUTOMÁTICO
+                    </div>
+                    <div style={{ fontSize: 14, fontWeight: 800, color: '#f8fafc', marginTop: 2 }}>
+                      {autoRem > 0 ? (
+                        <>
+                          Iniciando automaticamente em <strong style={{ color: '#fde047', fontSize: 16 }}>{Math.ceil(autoRem)}s</strong>… (outros jogadores online podem cair nesta sala agora!)
+                        </>
+                      ) : !room.fill_bots ? (
+                        <>Aguardando pelo menos 2 jogadores humanos (Sem Bots) para iniciar a contagem…</>
+                      ) : (
+                        <>Preparando início sincronizado…</>
+                      )}
+                    </div>
+                  </div>
+                  {isHost && (
+                    <button
+                      type="button"
+                      onClick={onStartMatch}
+                      style={{
+                        background: 'linear-gradient(135deg, #22c55e, #0ea5e9)',
+                        color: '#020617',
+                        border: 'none',
+                        borderRadius: 9,
+                        padding: '8px 16px',
+                        fontSize: 12.5,
+                        fontWeight: 950,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ▶ INICIAR JÁ!
+                    </button>
+                  )}
+                </div>
+                {autoRem > 0 && (
+                  <div style={{ height: 6, borderRadius: 99, background: 'rgba(15, 23, 42, 0.85)', marginTop: 8, overflow: 'hidden' }}>
+                    <div
+                      style={{
+                        height: '100%',
+                        width: `${Math.min(100, Math.max(4, ((8 - autoRem) / 8) * 100))}%`,
+                        background: 'linear-gradient(90deg, #38bdf8, #fde047)',
+                        transition: 'width 400ms linear',
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
               <div>
-                <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 700 }}>CÓDIGO DA SALA PVP</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 700 }}>CÓDIGO DA SALA PVP</span>
+                  <span
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 900,
+                      padding: '2px 8px',
+                      borderRadius: 99,
+                      background: room.is_private ? 'rgba(192,132,252,0.18)' : 'rgba(56,189,248,0.18)',
+                      border: `1px solid ${room.is_private ? '#c084fc66' : '#38bdf866'}`,
+                      color: room.is_private ? '#e9d5ff' : '#7dd3fc',
+                    }}
+                  >
+                    {room.is_private ? '🔒 Particular' : '🌐 Pública'}
+                  </span>
+                </div>
                 <div style={{ fontSize: 28, fontWeight: 900, color: '#fde047', letterSpacing: '0.08em' }}>
                   {room.short_code}
                 </div>
@@ -424,7 +655,7 @@ export function PvPLobbyModal({
                 >
                   {copied ? '✅ Link Copiado!' : '🔗 Copiar Link de Convite'}
                 </button>
-                {isHost && (
+                {isHost && !room.is_quickplay && (
                   <button
                     type="button"
                     onClick={onStartMatch}
@@ -533,7 +764,9 @@ export function PvPLobbyModal({
               </div>
             ) : (
               <div style={{ fontSize: 12, color: '#94a3b8' }}>
-                ⏳ Aguardando o anfitrião iniciar a partida...
+                {room.is_quickplay && autoRem > 0
+                  ? `⏳ Partida rápida iniciando em ${Math.ceil(autoRem)}s…`
+                  : '⏳ Aguardando o anfitrião iniciar a partida...'}
               </div>
             )}
           </div>
