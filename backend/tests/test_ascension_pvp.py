@@ -126,7 +126,7 @@ def test_contested_altar_race_sacrifice_and_anti_spam():
 
         p1 = await room.add_human("p1", "Solar1", send1, preferred_team="solar")
         p2 = await room.add_human("p2", "Obs1", send2, preferred_team="obsidian")
-        await room.start_match(requester_peer_id="p1")
+        await room.start_match(requester_peer_id="p1", wait_for_load=False)
 
         # Move both players next to the central Oracle Tier 4 altar and make it ready
         t0 = room.match_started_at + 25.0
@@ -206,7 +206,7 @@ def test_bots_fill_and_hot_swap_plus_30_player_benchmark():
         assert sum(1 for p in room.players.values() if p.team == 0) == 15
         assert sum(1 for p in room.players.values() if p.team == 1) == 15
 
-        await room.start_match(requester_peer_id="u_00")
+        await room.start_match(requester_peer_id="u_00", wait_for_load=False)
 
         # Give everyone movement & fire inputs to simulate worst-case chaotic teamfight!
         now = room.match_started_at + 1.0
@@ -264,16 +264,79 @@ def test_fastapi_rest_and_websocket_pvp_flow():
             assert len(lobby["roster"]) == 1
 
             ws.send_json({"op": "start_match"})
-            got_start = False
-            got_snap = False
+            got_loading = False
+            got_frozen_snap = False
             for _ in range(10):
                 pkt = ws.receive_json()
-                if pkt.get("t") == "match_start":
-                    got_start = True
+                if pkt.get("t") == "match_loading":
+                    got_loading = True
+                    assert pkt["loading"]["totalHumans"] == 1
+                    assert pkt["loading"]["loadedHumans"] == 0
                 if pkt.get("t") == "snap":
-                    got_snap = True
-                    # 3v3 with fill_bots=True -> 6 total players (1 human + 5 bots)
+                    got_frozen_snap = True
                     assert len(pkt["pl"]) == 6
                     assert pkt["cores"][0][0] == CORE_MAX_HP
                     break
-            assert got_start and got_snap
+            assert got_loading and got_frozen_snap
+
+            # Client finishes rendering Frame 1 and signals scene_ready -> barrier releases!
+            ws.send_json({"op": "scene_ready"})
+            got_start = False
+            got_live_snap = False
+            for _ in range(30):
+                pkt = ws.receive_json()
+                if pkt.get("t") == "match_start":
+                    got_start = True
+                elif got_start and pkt.get("t") == "snap":
+                    got_live_snap = True
+                    assert len(pkt["pl"]) == 6
+                    break
+            assert got_start and got_live_snap
+
+
+def test_loading_barrier_waits_for_slowest_player_and_freezes_bots():
+    """League-of-Legends-style loading barrier: bots MUST stay frozen until slowest PC signals scene_ready."""
+    async def _run():
+        room = PvPRoomInstance(
+            room_id="pvp_test_barrier",
+            short_code="HEISS-SYNC",
+            host_token="tok",
+            host_nickname="FastPC",
+            preset="3v3",
+            fill_bots=True,
+            duration_sec=180.0,
+            seed="barrier-seed",
+        )
+        room.loading_countdown_sec = 0.0  # Immediate release after last player loads for deterministic test
+        inbox_fast: list[dict] = []
+        inbox_slow: list[dict] = []
+
+        async def send_fast(msg: str):
+            inbox_fast.append(json.loads(msg))
+
+        async def send_slow(msg: str):
+            inbox_slow.append(json.loads(msg))
+
+        await room.add_human("fast_pc", "FastPC", send_fast, preferred_team="solar")
+        await room.add_human("slow_pc", "SlowPC", send_slow, preferred_team="obsidian")
+        await room.start_match(requester_peer_id="fast_pc", wait_for_load=True)
+
+        assert room.state == "loading"
+        bot_initial_pos = {p.peer_id: (p.row, p.col) for p in room.players.values() if p.is_bot}
+        assert len(bot_initial_pos) == 4  # 3v3 minus 2 humans
+
+        # Fast PC loads first -> bots MUST remain completely frozen at spawn!
+        await room.mark_human_loaded("fast_pc")
+        assert room.state == "loading"
+        await asyncio.sleep(0.2)
+        for bid, (r0, c0) in bot_initial_pos.items():
+            assert (room.players[bid].row, room.players[bid].col) == (r0, c0), "Bot moved while slow PC was loading!"
+
+        # Slow PC finishes loading -> barrier releases cleanly and match starts for everyone together!
+        await room.mark_human_loaded("slow_pc")
+        assert room.state == "playing"
+        assert any(m.get("t") == "match_start" for m in inbox_fast)
+        assert any(m.get("t") == "match_start" for m in inbox_slow)
+        room.close()
+
+    asyncio.run(_run())

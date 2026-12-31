@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 
+export type BiomePCGStyle = 'crypt' | 'observatory' | 'forge' | 'emerald' | 'void142857';
+
 export interface CitadelBiome {
   id: number;
   name: string;
   subtitle: string;
+  pcgStyle: BiomePCGStyle;
   voidBg: string;
   fogColor: string;
   floorBase: string;
@@ -19,6 +22,16 @@ export interface CitadelBiome {
   fogMistPrimary: string;
   fogMistSecondary: string;
   dustColor: string;
+  // Next-Gen UE5-Grade Lighting, IBL & Volumetric Tuning
+  envZenith: string;
+  envHorizon: string;
+  envGround: string;
+  godrayColor: string;
+  nebulaCore: string;
+  nebulaAccent: string;
+  rimLightColor: string;
+  cliffColor: string;
+  emissiveBoost: number;
 }
 
 export const CITADEL_BIOMES: readonly CitadelBiome[] = [
@@ -26,8 +39,9 @@ export const CITADEL_BIOMES: readonly CitadelBiome[] = [
     id: 0,
     name: 'Cripta de Obsidiana & Ouro',
     subtitle: 'Santuário Primordial do Oráculo',
+    pcgStyle: 'crypt',
     voidBg: '#060714',
-    fogColor: '#090b1e',
+    fogColor: '#0c1026',
     floorBase: '#23283d',
     floorAccent: '#363f5e',
     buffWingTint: '#3e392a',
@@ -41,13 +55,23 @@ export const CITADEL_BIOMES: readonly CitadelBiome[] = [
     fogMistPrimary: '#1d1f48',
     fogMistSecondary: '#4c3a8a',
     dustColor: '#fbbf24',
+    envZenith: '#1e2756',
+    envHorizon: '#56396b',
+    envGround: '#1a1528',
+    godrayColor: '#fde68a',
+    nebulaCore: '#312e81',
+    nebulaAccent: '#7e22ce',
+    rimLightColor: '#38bdf8',
+    cliffColor: '#151929',
+    emissiveBoost: 1.35,
   },
   {
     id: 1,
     name: 'Observatório Astral',
     subtitle: 'Cúpula das Constelações Racionais',
+    pcgStyle: 'observatory',
     voidBg: '#05081a',
-    fogColor: '#0a102e',
+    fogColor: '#0b1438',
     floorBase: '#1e2b4a',
     floorAccent: '#2f4573',
     buffWingTint: '#24455d',
@@ -61,13 +85,23 @@ export const CITADEL_BIOMES: readonly CitadelBiome[] = [
     fogMistPrimary: '#151c45',
     fogMistSecondary: '#3b82f6',
     dustColor: '#67e8f9',
+    envZenith: '#172554',
+    envHorizon: '#1d4ed8',
+    envGround: '#0f172a',
+    godrayColor: '#93c5fd',
+    nebulaCore: '#1e3a8a',
+    nebulaAccent: '#6366f1',
+    rimLightColor: '#67e8f9',
+    cliffColor: '#121c33',
+    emissiveBoost: 1.45,
   },
   {
     id: 2,
     name: 'Forja do Cálculo',
     subtitle: 'Fornalha das Potências & Frações',
+    pcgStyle: 'forge',
     voidBg: '#100709',
-    fogColor: '#1a0c0f',
+    fogColor: '#210e12',
     floorBase: '#2c2224',
     floorAccent: '#4a3235',
     buffWingTint: '#4f3822',
@@ -81,13 +115,23 @@ export const CITADEL_BIOMES: readonly CitadelBiome[] = [
     fogMistPrimary: '#2b1318',
     fogMistSecondary: '#9a3412',
     dustColor: '#fb923c',
+    envZenith: '#3b1518',
+    envHorizon: '#9a3412',
+    envGround: '#240c0a',
+    godrayColor: '#fdba74',
+    nebulaCore: '#7c2d12',
+    nebulaAccent: '#dc2626',
+    rimLightColor: '#fb923c',
+    cliffColor: '#1f1416',
+    emissiveBoost: 1.5,
   },
   {
     id: 3,
     name: 'Labirinto Esmeralda',
     subtitle: 'Ruínas Bioluminescentes do MDC',
+    pcgStyle: 'emerald',
     voidBg: '#04100d',
-    fogColor: '#081c17',
+    fogColor: '#09221b',
     floorBase: '#1c302b',
     floorAccent: '#2c4c43',
     buffWingTint: '#264734',
@@ -101,13 +145,23 @@ export const CITADEL_BIOMES: readonly CitadelBiome[] = [
     fogMistPrimary: '#0d2922',
     fogMistSecondary: '#0d9488',
     dustColor: '#34d399',
+    envZenith: '#064e3b',
+    envHorizon: '#0f766e',
+    envGround: '#071c16',
+    godrayColor: '#6ee7b7',
+    nebulaCore: '#115e59',
+    nebulaAccent: '#10b981',
+    rimLightColor: '#34d399',
+    cliffColor: '#101f1b',
+    emissiveBoost: 1.42,
   },
   {
     id: 4,
     name: 'Santuário do Vazio 142857',
     subtitle: 'Cidadela Cíclica Infinita',
+    pcgStyle: 'void142857',
     voidBg: '#0b0517',
-    fogColor: '#140928',
+    fogColor: '#180b32',
     floorBase: '#281d3d',
     floorAccent: '#432f66',
     buffWingTint: '#4b3754',
@@ -121,6 +175,15 @@ export const CITADEL_BIOMES: readonly CitadelBiome[] = [
     fogMistPrimary: '#220f42',
     fogMistSecondary: '#db2777',
     dustColor: '#f472b6',
+    envZenith: '#3b0764',
+    envHorizon: '#9d174d',
+    envGround: '#160926',
+    godrayColor: '#f9a8d4',
+    nebulaCore: '#581c87',
+    nebulaAccent: '#ec4899',
+    rimLightColor: '#f472b6',
+    cliffColor: '#160e26',
+    emissiveBoost: 1.55,
   },
 ];
 
@@ -142,14 +205,13 @@ export interface BiomeTexturePack {
 const textureCache = new Map<number, BiomeTexturePack>();
 
 /**
- * Generates crisp procedural carved-stone + inlaid mathematical rune textures
- * in an offscreen HTML5 Canvas (0 KB external image downloads, cached per biome).
+ * Legacy-compatible lightweight procedural texture pack (preserved for 2D/fallback consumers).
+ * For UE5-grade PBR (_D, _N Sobel, _ORM, _E), use `getBiomePBRPack` in `materials/pbrTextureForge.ts`.
  */
 export function getBiomeTextures(biome: CitadelBiome): BiomeTexturePack {
   const cached = textureCache.get(biome.id);
   if (cached) return cached;
 
-  // 1. Carved obsidian/stone floor slab with inlaid golden/cyan mathematical glyph frame
   const floorCanvas = document.createElement('canvas');
   floorCanvas.width = 256;
   floorCanvas.height = 256;
@@ -158,7 +220,6 @@ export function getBiomeTextures(biome: CitadelBiome): BiomeTexturePack {
   fctx.fillStyle = biome.floorBase;
   fctx.fillRect(0, 0, 256, 256);
 
-  // Subtle stone grain patches
   for (let i = 0; i < 140; i++) {
     const x = ((i * 73) % 240) + 4;
     const y = ((i * 137) % 240) + 4;
@@ -168,7 +229,6 @@ export function getBiomeTextures(biome: CitadelBiome): BiomeTexturePack {
     fctx.fillRect(x, y, w, h);
   }
 
-  // Outer carved bevel border
   fctx.strokeStyle = 'rgba(0,0,0,0.72)';
   fctx.lineWidth = 10;
   fctx.strokeRect(5, 5, 246, 246);
@@ -177,13 +237,11 @@ export function getBiomeTextures(biome: CitadelBiome): BiomeTexturePack {
   fctx.lineWidth = 5;
   fctx.strokeRect(14, 14, 228, 228);
 
-  // Inlaid golden filigree corners
   fctx.strokeStyle = biome.wallTrim;
   fctx.globalAlpha = 0.82;
   fctx.lineWidth = 3.5;
   fctx.strokeRect(24, 24, 208, 208);
 
-  // Subtle geometric diamond + math rune in center
   fctx.beginPath();
   fctx.moveTo(128, 48);
   fctx.lineTo(208, 128);
@@ -208,7 +266,6 @@ export function getBiomeTextures(biome: CitadelBiome): BiomeTexturePack {
   floorMap.colorSpace = THREE.SRGBColorSpace;
   floorMap.anisotropy = 4;
 
-  // 1b. Dedicated glowing emissive rune map (illuminates inlaid runes & filigree in dark crypt!)
   const emCanvas = document.createElement('canvas');
   emCanvas.width = 256;
   emCanvas.height = 256;
@@ -239,7 +296,6 @@ export function getBiomeTextures(biome: CitadelBiome): BiomeTexturePack {
   const floorEmissiveMap = new THREE.CanvasTexture(emCanvas);
   floorEmissiveMap.colorSpace = THREE.SRGBColorSpace;
 
-  // 2. Sculpted masonry wall with golden top cornice band
   const wallCanvas = document.createElement('canvas');
   wallCanvas.width = 256;
   wallCanvas.height = 256;
@@ -252,7 +308,6 @@ export function getBiomeTextures(biome: CitadelBiome): BiomeTexturePack {
   wctx.fillStyle = grad;
   wctx.fillRect(0, 0, 256, 256);
 
-  // Brick courses
   wctx.strokeStyle = 'rgba(0,0,0,0.45)';
   wctx.lineWidth = 3;
   for (let row = 0; row < 4; row++) {
@@ -270,7 +325,6 @@ export function getBiomeTextures(biome: CitadelBiome): BiomeTexturePack {
     }
   }
 
-  // Golden cornice trim near top
   wctx.fillStyle = biome.wallTrim;
   wctx.globalAlpha = 0.72;
   wctx.fillRect(0, 12, 256, 10);
@@ -282,7 +336,6 @@ export function getBiomeTextures(biome: CitadelBiome): BiomeTexturePack {
   wallMap.colorSpace = THREE.SRGBColorSpace;
   wallMap.anisotropy = 4;
 
-  // 3. Stone relief bump map
   const bumpCanvas = document.createElement('canvas');
   bumpCanvas.width = 128;
   bumpCanvas.height = 128;

@@ -42,6 +42,15 @@ import { soundEngine } from './soundEngine';
 import { CitadelScene3D, LiveRivalPose } from './scene3d/CitadelScene3D';
 import { CitadelCanvas2D } from './scene2d/CitadelCanvas2D';
 import { getBiomeForStage } from './scene3d/biomes';
+import { prewarmCitadelTextures } from './scene3d/materials/pbrTextureForge';
+import {
+  cycleGraphicsPreference,
+  GRAPHICS_PRESETS,
+  type GraphicsPreference,
+  loadGraphicsPreference,
+  resolveGraphicsTier,
+  saveGraphicsPreference,
+} from './scene3d/core/graphicsQuality';
 import { ForgeCitadelModal, ForgedCitadelConfig } from './editor/ForgeCitadelModal';
 import { createSeededRng, rngShuffle } from '../_shared/seededRng';
 import { ChronoGhost, GhostRecorder } from '../_shared/ghostEngine';
@@ -233,6 +242,10 @@ export function LogicAscension({ onGoToMenu }: LogicAscensionProps = {}) {
   const [gameState, setGameState] = useState<'MENU' | 'PLAYING' | 'PVP'>('MENU');
   const [pvpDeepLinkCode, setPvpDeepLinkCode] = useState<string | null>(null);
   const [renderMode, setRenderMode] = useState<'3d' | '2d'>('3d');
+  const [sceneReady, setSceneReady] = useState<boolean>(false);
+  const sceneReadyRef = useRef<boolean>(false);
+  sceneReadyRef.current = renderMode === '2d' ? true : sceneReady;
+  const [graphicsPref, setGraphicsPref] = useState<GraphicsPreference>(() => loadGraphicsPreference());
   const [arcadeMode, setArcadeMode] = useState<ArcadeMode>('classic');
   const [activeSeed, setActiveSeed] = useState<string>('classic');
   const [forcedBiome, setForcedBiome] = useState<number | null>(null);
@@ -248,6 +261,22 @@ export function LogicAscension({ onGoToMenu }: LogicAscensionProps = {}) {
     const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  // Pre-warm Biome 0 PBR maps & Astral Nebula sky texture during idle time on the menu
+  // so clicking "▶ Jogar 3D" hits 100% warm caches with 0ms texture synthesis delay!
+  useEffect(() => {
+    const run = () => prewarmCitadelTextures(getBiomeForStage(1, 0));
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (win.requestIdleCallback) {
+      const id = win.requestIdleCallback(run, { timeout: 600 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(run, 180);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const toggleFullscreen = useCallback(() => {
@@ -551,6 +580,7 @@ export function LogicAscension({ onGoToMenu }: LogicAscensionProps = {}) {
       setLastExplanation(null);
       setFloatingTexts([]);
       setScoreSavedMsg(null);
+      setSceneReady(renderMode === '2d');
       setGameState('PLAYING');
 
       // Blur clicked menu buttons so pressing Space immediately fires the 3D bow & never scrolls!
@@ -1276,7 +1306,7 @@ export function LogicAscension({ onGoToMenu }: LogicAscensionProps = {}) {
       const dtMs = Math.min(48, Math.max(0, now - lastTs));
       lastTs = now;
 
-      if (!combatRef.current && !pendingCurseRef.current && gamePhaseRef.current === 'playing') {
+      if (sceneReadyRef.current && !combatRef.current && !pendingCurseRef.current && gamePhaseRef.current === 'playing') {
         const dtSec = dtMs / 1000;
         const auraOn = now < auraUntilRef.current;
         let workingGrid = gridRef.current;
@@ -2496,6 +2526,33 @@ export function LogicAscension({ onGoToMenu }: LogicAscensionProps = {}) {
                 >
                   {renderMode === '3d' ? '🧊 3D Ativo' : '🗺️ 2D Leve'}
                 </button>
+                {renderMode === '3d' && (() => {
+                  const resolvedPreset = GRAPHICS_PRESETS[resolveGraphicsTier(graphicsPref)];
+                  return (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        const next = cycleGraphicsPreference(graphicsPref);
+                        setGraphicsPref(next);
+                        saveGraphicsPreference(next);
+                      }}
+                      title="Qualidade Gráfica UE5 (Auto → Épico → Alto → Médio → Baixo)"
+                      style={{
+                        background: `${resolvedPreset.badgeColor}1c`,
+                        border: `1px solid ${resolvedPreset.badgeColor}77`,
+                        color: resolvedPreset.badgeColor,
+                        borderRadius: 8,
+                        padding: '6px 10px',
+                        fontSize: 11,
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ✨ {graphicsPref === 'auto' ? `Auto (${resolvedPreset.shortLabel})` : resolvedPreset.shortLabel}
+                    </button>
+                  );
+                })()}
                 <button
                   type="button"
                   onClick={() => setShowLeaderboard(true)}
@@ -2665,6 +2722,7 @@ export function LogicAscension({ onGoToMenu }: LogicAscensionProps = {}) {
                     biome={biome}
                     paused={combat !== null || gamePhase !== 'playing'}
                     auraActive={auraRemainingSec > 0}
+                    graphicsPref={graphicsPref}
                     monsters={monsters}
                     liveMonstersRef={liveMonstersRef}
                     projectilesRef={projectilesRef}
@@ -2678,7 +2736,14 @@ export function LogicAscension({ onGoToMenu }: LogicAscensionProps = {}) {
                     floatingTexts={floatingTexts}
                     onShootAt={(r, c) => fireWorldArrow({ row: r, col: c })}
                     onTileClick={handleTileClick}
-                    onWebGLFailed={() => setRenderMode('2d')}
+                    onSceneReady={() => {
+                      setSceneReady(true);
+                      setRunStartPerfMs(performance.now());
+                    }}
+                    onWebGLFailed={() => {
+                      setRenderMode('2d');
+                      setSceneReady(true);
+                    }}
                   />
                 ) : (
                   <CitadelCanvas2D

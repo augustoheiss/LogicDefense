@@ -29,9 +29,26 @@ export interface PvPRoomSummary {
   max_players: number;
   fill_bots: boolean;
   duration_sec: number;
-  state: 'lobby' | 'playing' | 'ended';
+  state: 'lobby' | 'loading' | 'playing' | 'ended';
   human_count: number;
   players_count: number;
+}
+
+export interface PvPLoadingPlayerStatus {
+  id: string;
+  nick: string;
+  team: PvPTeam;
+  isBot: boolean;
+  loaded: boolean;
+}
+
+export interface PvPLoadingStatusPayload {
+  loadedHumans: number;
+  totalHumans: number;
+  allLoaded: boolean;
+  timeoutRemSec: number;
+  countdownSec: number;
+  players: PvPLoadingPlayerStatus[];
 }
 
 export interface PvPRosterMember {

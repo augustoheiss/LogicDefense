@@ -1,16 +1,47 @@
 /**
- * PvPArenaScene3D — Shared Single-Screen 3D WebGL Arena for Logic Ascension PvP (25×43)
- * Reuses the Obsidian/Gold PBR biome pipeline from `scene3d/biomes.ts`, InstancedMesh
- * architecture (≤ 4 draw calls for 1,075 tiles), cached Canvas sprite badges, and
- * 60fps ref-driven interpolation for up to 30 concurrent players without React re-renders.
+ * PvPArenaScene3D — Unreal Next-Gen Single-Screen 3D Arena for Logic Ascension PvP (25×43)
+ * Shares the unified `scene3d/core/` WebGPU/TSL engine with CitadelScene3D:
+ * - Substrate PBR 512² Beveled Architecture + Floating Obsidian Cliffs + Astral Nebula Dome
+ * - UE5 MegaLights Dynamic Light Pool (Solar/Obsidian Cores, Contested Altars, Flying Arrows, Players)
+ * - Lumen (SSGI/GTAO/SSR + PMREM IBL), Contact Shadows, Volumetric Godrays, Selective HDR Bloom & TRAA
+ * - Sculpted Team Archetypes & Niagara GPU Motes/Ribbon Trails for up to 30 concurrent players!
  */
 
-import React, { Component, useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
-import { getBiomeForStage, getBiomeTextures } from '../scene3d/biomes';
+import { getBiomeForStage, type CitadelBiome } from '../scene3d/biomes';
 import { formatPower } from '../utils';
 import type { AimPoint, PlayerPos } from '../types';
+import {
+  GRAPHICS_PRESETS,
+  type GraphicsPreference,
+  type GraphicsTier,
+  type RenderBackendKind,
+} from '../scene3d/core/graphicsQuality';
+import { WebGPUCanvasBridge } from '../scene3d/core/WebGPUCanvasBridge';
+import { MegaLightsRig, type DynamicLightSlotInput } from '../scene3d/core/MegaLightsRig';
+import { getBiomePBRPack } from '../scene3d/materials/pbrTextureForge';
+import {
+  createBossSanctumTSLMaterial,
+  createSubstrateCrystalMaterial,
+  createSubstrateFloorMaterial,
+  createSubstrateWallMaterial,
+  sharedHeroWorldPos,
+  tickCitadelShaderTime,
+} from '../scene3d/materials/tslMaterialFunctions';
+import { createChiseledSlabGeometry } from '../scene3d/architecture/chiseledGeometry';
+import { generateCitadelPCG } from '../scene3d/architecture/citadelPCG';
+import { BiomePCGEnvironment } from '../scene3d/architecture/BiomePCGEnvironment';
+import {
+  SculptedHeroArcherVisual,
+  SculptedMonsterVisual,
+} from '../scene3d/entities/StylizedEntities3D';
+import {
+  NiagaraAmbientMotes,
+  NiagaraRibbonTrails,
+  type RibbonEmitterSample,
+} from '../scene3d/vfx/CitadelNiagaraVFX';
 import {
   PVP_FLAG_ALIVE,
   PVP_FLAG_AURA,
@@ -32,24 +63,23 @@ export interface PvPArenaScene3DProps {
   myPeerId: string | null;
   cameraPosRef: React.MutableRefObject<PlayerPos>;
   aimPointRef: React.MutableRefObject<AimPoint>;
+  graphicsPref?: GraphicsPreference;
   onPointerFireChange: (firing: boolean) => void;
   onAltarInteract: (altarId: string) => void;
   onWebGLFailed: () => void;
+  onSceneReady?: () => void;
 }
 
 const TILE_STEP = 1.65;
-const FLOOR_H = 0.42;
-const WALL_H = 1.18;
+const FLOOR_H = 0.44;
+const WALL_H = 1.22;
 const MAX_PROJ_POOL = 96;
 const MAX_ORB_POOL = 50;
-const CANVAS_DPR: [number, number] = [1, 1.25];
-const CANVAS_GL_CONFIG = {
-  antialias: false,
-  powerPreference: 'high-performance' as const,
-  stencil: false,
-  depth: true,
-  toneMapping: THREE.ACESFilmicToneMapping,
-  toneMappingExposure: 1.18,
+const PVP_CAMERA_CONFIG = {
+  fov: 44,
+  near: 0.5,
+  far: 190,
+  position: [0, 16, 14] as [number, number, number],
 };
 
 function gridToWorld(row: number, col: number, rows: number, cols: number): [number, number] {
@@ -60,7 +90,6 @@ function worldToGrid(x: number, z: number, rows: number, cols: number): [number,
   return [z / TILE_STEP + rows / 2, x / TILE_STEP + cols / 2];
 }
 
-// Cached obsidian-pill 3D sprites (zero Troika ReadPixels / zero memory leak)
 const pvpBadgeCache = new Map<string, { tex: THREE.CanvasTexture; aspect: number }>();
 
 function getPvPBadgeTex(text: string, borderColor: string): { tex: THREE.CanvasTexture; aspect: number } {
@@ -77,7 +106,7 @@ function getPvPBadgeTex(text: string, borderColor: string): { tex: THREE.CanvasT
   canvas.width = w;
   canvas.height = h;
 
-  ctx.fillStyle = 'rgba(4, 8, 22, 0.9)';
+  ctx.fillStyle = 'rgba(4, 8, 22, 0.92)';
   ctx.strokeStyle = borderColor;
   ctx.lineWidth = 4;
   ctx.beginPath();
@@ -126,26 +155,35 @@ function PvPBadgeSprite({
   );
 }
 
-class PvPWebGLErrorBoundary extends Component<
-  { onFallback: () => void; children: React.ReactNode },
-  { hasError: boolean }
-> {
-  state = { hasError: false };
-  static getDerivedStateFromError() {
-    return { hasError: true };
-  }
-  componentDidCatch() {
-    this.props.onFallback();
-  }
-  render() {
-    return this.state.hasError ? null : this.props.children;
-  }
-}
+// ── Beveled Substrate 25×43 Symmetric Arena + Floating Cliffs & PCG ──────────
+const PvPArchitecture3D = React.memo(function PvPArchitecture3D({
+  map,
+  biome,
+  tier,
+}: {
+  map: PvPStaticMap;
+  biome: CitadelBiome;
+  tier: GraphicsTier;
+}) {
+  const preset = GRAPHICS_PRESETS[tier];
+  const pbr = useMemo(() => getBiomePBRPack(biome, preset.pbrResolution), [biome, preset.pbrResolution]);
+  const floorMat = useMemo(() => createSubstrateFloorMaterial(biome, pbr, 'high'), [biome, pbr]);
+  const wallMat = useMemo(() => createSubstrateWallMaterial(biome, pbr, 'high'), [biome, pbr]);
 
-// ── Instanced 25×43 Symmetric Arena Floor & Walls (≤ 3 draw calls!) ──────────
-const PvPArchitecture3D = React.memo(function PvPArchitecture3D({ map }: { map: PvPStaticMap }) {
-  const biome = useMemo(() => getBiomeForStage(1, 0), []);
-  const textures = useMemo(() => getBiomeTextures(biome), [biome]);
+  const { floorGeo, wallGeo } = useMemo(() => {
+    return {
+      floorGeo: createChiseledSlabGeometry(TILE_STEP * 0.96, FLOOR_H, TILE_STEP * 0.96, 0.055),
+      wallGeo: createChiseledSlabGeometry(TILE_STEP * 0.96, WALL_H, TILE_STEP * 0.96, 0.072),
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      floorMat.dispose();
+      wallMat.dispose();
+    };
+  }, [floorMat, wallMat]);
+
   const floorRef = useRef<THREE.InstancedMesh>(null);
   const wallRef = useRef<THREE.InstancedMesh>(null);
   const maxInstances = map.rows * map.cols;
@@ -157,15 +195,28 @@ const PvPArchitecture3D = React.memo(function PvPArchitecture3D({ map }: { map: 
     for (let r = 0; r < map.rows; r++) {
       for (let c = 0; c < map.cols; c++) {
         const code = map.grid[r][c];
-        if (code === TILE_WALL) {
-          w.push({ row: r, col: c });
-        } else {
-          f.push({ row: r, col: c, code });
-        }
+        if (code === TILE_WALL) w.push({ row: r, col: c });
+        else f.push({ row: r, col: c, code });
       }
     }
     return { floors: f, walls: w };
   }, [map]);
+
+  const pcg = useMemo(
+    () =>
+      generateCitadelPCG({
+        rows: map.rows,
+        cols: map.cols,
+        tileStep: TILE_STEP,
+        floorH: FLOOR_H,
+        wallH: WALL_H,
+        isWallAt: (r, c) => map.grid[r]?.[c] === TILE_WALL,
+        isVisibleCell: (r, c) => r >= 0 && r < map.rows && c >= 0 && c < map.cols,
+        biomeId: biome.id,
+        density: preset.pcgDensity * 0.85,
+      }),
+    [map, biome.id, preset.pcgDensity],
+  );
 
   useEffect(() => {
     const dummy = new THREE.Object3D();
@@ -177,13 +228,14 @@ const PvPArchitecture3D = React.memo(function PvPArchitecture3D({ map }: { map: 
         const [x, z] = gridToWorld(cell.row, cell.col, map.rows, map.cols);
         dummy.position.set(x, -FLOOR_H / 2, z);
         dummy.scale.set(1, 1, 1);
+        dummy.rotation.set(0, 0, 0);
         dummy.updateMatrix();
         floorRef.current!.setMatrixAt(i, dummy.matrix);
 
-        if (cell.code === TILE_SOLAR_BASE) col.set('#134e6f');
-        else if (cell.code === TILE_OBSIDIAN_BASE) col.set('#4c1d6e');
-        else if (cell.code === TILE_ORACLE_SANCTUM) col.set('#5c4813');
-        else col.set(cell.col < map.cols / 2 ? '#1e293b' : '#231f38');
+        if (cell.code === TILE_SOLAR_BASE) col.set('#1b6e98');
+        else if (cell.code === TILE_OBSIDIAN_BASE) col.set('#6a2c9c');
+        else if (cell.code === TILE_ORACLE_SANCTUM) col.set('#7c6018');
+        else col.set(cell.col < map.cols / 2 ? '#2b3b54' : '#342c54');
         floorRef.current!.setColorAt(i, col);
       });
       floorRef.current.instanceMatrix.needsUpdate = true;
@@ -192,43 +244,53 @@ const PvPArchitecture3D = React.memo(function PvPArchitecture3D({ map }: { map: 
 
     if (wallRef.current) {
       wallRef.current.count = walls.length;
+      const wWhite = new THREE.Color('#ffffff');
       walls.forEach((cell, i) => {
         const [x, z] = gridToWorld(cell.row, cell.col, map.rows, map.cols);
         dummy.position.set(x, WALL_H / 2 - FLOOR_H, z);
         dummy.scale.set(1, 1, 1);
+        dummy.rotation.set(0, 0, 0);
         dummy.updateMatrix();
         wallRef.current!.setMatrixAt(i, dummy.matrix);
+        wallRef.current!.setColorAt(i, wWhite);
       });
       wallRef.current.instanceMatrix.needsUpdate = true;
+      if (wallRef.current.instanceColor) wallRef.current.instanceColor.needsUpdate = true;
     }
   }, [floors, walls, map.rows, map.cols]);
 
   return (
     <group>
-      <instancedMesh ref={floorRef} args={instArgs} frustumCulled={false}>
-        <boxGeometry args={[TILE_STEP * 0.96, FLOOR_H, TILE_STEP * 0.96]} />
-        <meshStandardMaterial
-          map={textures.floorMap}
-          emissiveMap={textures.floorEmissiveMap}
-          emissive="#ffffff"
-          emissiveIntensity={0.48}
-          roughness={0.62}
-          metalness={0.28}
-        />
-      </instancedMesh>
-      <instancedMesh ref={wallRef} args={instArgs} frustumCulled={false}>
-        <boxGeometry args={[TILE_STEP * 0.96, WALL_H, TILE_STEP * 0.96]} />
-        <meshStandardMaterial
-          map={textures.wallMap}
-          roughness={0.68}
-          metalness={0.26}
-        />
-      </instancedMesh>
+      <BiomePCGEnvironment
+        biome={biome}
+        pbr={pbr}
+        pcg={pcg}
+        arenaSpanX={map.cols * TILE_STEP}
+        arenaSpanZ={map.rows * TILE_STEP}
+      />
+
+      <instancedMesh
+        ref={floorRef}
+        args={instArgs}
+        geometry={floorGeo}
+        material={floorMat}
+        frustumCulled={false}
+        receiveShadow
+      />
+      <instancedMesh
+        ref={wallRef}
+        args={instArgs}
+        geometry={wallGeo}
+        material={wallMat}
+        frustumCulled={false}
+        castShadow={preset.wallCastShadow}
+        receiveShadow
+      />
     </group>
   );
 });
 
-// ── Both Citadel Cores (Solar ☀️ Left & Obsidian 🔮 Right) ───────────────────
+// ── Sculpted Citadel Cores (Solar ☀️ Left & Obsidian 🔮 Right) ───────────────
 function CitadelCores3D({
   map,
   worldRef,
@@ -242,12 +304,29 @@ function CitadelCores3D({
   ]);
   const mesh0Ref = useRef<THREE.Mesh>(null);
   const mesh1Ref = useRef<THREE.Mesh>(null);
+  const ring0Ref = useRef<THREE.Mesh>(null);
+  const ring1Ref = useRef<THREE.Mesh>(null);
   const lastSyncRef = useRef(0);
+
+  // Globally cached materials — do NOT dispose on unmount!
+  const solarMat = useMemo(() => createSubstrateCrystalMaterial('#38bdf8', 1.75), []);
+  const obsidianMat = useMemo(() => createSubstrateCrystalMaterial('#c084fc', 1.75), []);
+  const sanctumSolarMat = useMemo(() => createBossSanctumTSLMaterial(true), []);
+  const sanctumObsMat = useMemo(() => createBossSanctumTSLMaterial(false), []);
 
   useFrame((state, delta) => {
     const t = state.clock.elapsedTime;
-    if (mesh0Ref.current) mesh0Ref.current.rotation.y += delta * 0.9;
-    if (mesh1Ref.current) mesh1Ref.current.rotation.y -= delta * 0.9;
+    if (mesh0Ref.current) {
+      mesh0Ref.current.rotation.y += delta * 0.9;
+      mesh0Ref.current.position.y = 1.6 + Math.sin(t * 2.5) * 0.12;
+    }
+    if (mesh1Ref.current) {
+      mesh1Ref.current.rotation.y -= delta * 0.9;
+      mesh1Ref.current.position.y = 1.6 + Math.cos(t * 2.5) * 0.12;
+    }
+    if (ring0Ref.current) ring0Ref.current.rotation.z = t * 1.1;
+    if (ring1Ref.current) ring1Ref.current.rotation.z = -t * 1.1;
+
     if (t - lastSyncRef.current > 0.2) {
       lastSyncRef.current = t;
       const c = worldRef.current.cores;
@@ -270,33 +349,61 @@ function CitadelCores3D({
         const color = core.team === 0 ? '#38bdf8' : '#c084fc';
         return (
           <group key={core.team} position={[x, 0, z]}>
-            <mesh position={[0, 0.35, 0]}>
-              <cylinderGeometry args={[1.1, 1.35, 0.7, 8]} />
-              <meshStandardMaterial color="#1e293b" metalness={0.7} roughness={0.35} />
+            {/* Glowing Sanctum Mandala under each Citadel Core */}
+            <mesh
+              position={[0, 0.05, 0]}
+              rotation={[-Math.PI / 2, 0, 0]}
+              material={core.team === 0 ? sanctumSolarMat : sanctumObsMat}
+              renderOrder={2}
+            >
+              <planeGeometry args={[5.2, 5.2]} />
+            </mesh>
+            {/* Octagonal Stepped Obsidian-Gold Plinth */}
+            <mesh position={[0, 0.2, 0]} castShadow receiveShadow>
+              <cylinderGeometry args={[1.38, 1.62, 0.4, 8]} />
+              <meshStandardMaterial color="#181f33" metalness={0.55} roughness={0.42} />
+            </mesh>
+            <mesh position={[0, 0.52, 0]} castShadow receiveShadow>
+              <cylinderGeometry args={[1.05, 1.24, 0.28, 8]} />
+              <meshStandardMaterial color="#d9a441" metalness={0.9} roughness={0.22} />
             </mesh>
             {hp > 0 && (
-              <mesh ref={core.team === 0 ? mesh0Ref : mesh1Ref} position={[0, 1.45, 0]}>
-                <octahedronGeometry args={[0.85, 0]} />
-                <meshStandardMaterial
-                  color={color}
-                  emissive={color}
-                  emissiveIntensity={0.85}
-                  metalness={0.3}
-                  roughness={0.2}
-                />
-              </mesh>
+              <>
+                <mesh
+                  ref={core.team === 0 ? mesh0Ref : mesh1Ref}
+                  position={[0, 1.6, 0]}
+                  material={core.team === 0 ? solarMat : obsidianMat}
+                  castShadow
+                >
+                  <octahedronGeometry args={[0.92, 0]} />
+                </mesh>
+                <mesh
+                  ref={core.team === 0 ? ring0Ref : ring1Ref}
+                  position={[0, 1.6, 0]}
+                  rotation={[Math.PI / 2.6, 0, 0]}
+                >
+                  <torusGeometry args={[1.32, 0.06, 8, 28]} />
+                  <meshStandardMaterial
+                    color={color}
+                    emissive={color}
+                    emissiveIntensity={2.0}
+                    metalness={0.85}
+                    roughness={0.2}
+                  />
+                </mesh>
+              </>
             )}
             {hp > 0 && shielded && (
-              <mesh position={[0, 1.45, 0]}>
-                <sphereGeometry args={[1.45, 16, 12]} />
-                <meshBasicMaterial color="#fde047" transparent opacity={0.18} wireframe />
+              <mesh position={[0, 1.6, 0]}>
+                <icosahedronGeometry args={[1.58, 1]} />
+                <meshBasicMaterial color="#fde047" transparent opacity={0.2} wireframe depthWrite={false} />
               </mesh>
             )}
             <PvPBadgeSprite
               text={`${core.team === 0 ? '☀️' : '🔮'} ${hp}${shielded ? ' 🛡️' : ''}`}
               color={shielded ? '#fde047' : color}
-              position={[0, 3.05, 0]}
-              height={0.6}
+              position={[0, 3.35, 0]}
+              height={0.62}
             />
           </group>
         );
@@ -305,7 +412,7 @@ function CitadelCores3D({
   );
 }
 
-// ── All 4 Tiers of Math Altars + Sacrifice Obelisks + Contested Buff Relics ──
+// ── 4 Tiers of Math Altars + Sacrifice Obelisks + Contested Buff Relics ──────
 function AltarsAndBuffs3D({
   map,
   worldRef,
@@ -317,6 +424,8 @@ function AltarsAndBuffs3D({
 }) {
   const [snapTick, setSnapTick] = useState(0);
   const lastSyncRef = useRef(0);
+  // Globally cached material — do NOT dispose on unmount!
+  const oracleFloorMat = useMemo(() => createBossSanctumTSLMaterial(false), []);
 
   useFrame((state) => {
     const t = state.clock.elapsedTime;
@@ -326,7 +435,6 @@ function AltarsAndBuffs3D({
     }
   });
 
-  // Reference snapTick so component re-reads low-frequency altar cooldown changes
   void snapTick;
   const altars = worldRef.current.altars;
   const buffs = worldRef.current.buffs;
@@ -346,13 +454,7 @@ function AltarsAndBuffs3D({
         const isSac = a.kind === 'sacrifice';
         const isOracle = a.kind === 'oracle';
         const color = isSac ? '#fb7185' : (tierColors[a.tier] ?? '#34d399');
-        const label = !ready
-          ? `${a.cdSec}s`
-          : isSac
-            ? '💀 ×½→×3'
-            : isOracle
-              ? '🟡 ORÁCULO T4'
-              : `T${a.tier}`;
+        const label = !ready ? `${a.cdSec}s` : isSac ? '💀 ×½→×3' : isOracle ? '🟡 ORÁCULO T4' : `T${a.tier}`;
 
         return (
           <group
@@ -363,60 +465,64 @@ function AltarsAndBuffs3D({
               if (ready) onAltarInteract(a.id);
             }}
           >
-            {/* Glowing Floor Rune Ring */}
+            {isOracle && (
+              <mesh position={[0, 0.05, 0]} rotation={[-Math.PI / 2, 0, 0]} material={oracleFloorMat} renderOrder={2}>
+                <planeGeometry args={[4.4, 4.4]} />
+              </mesh>
+            )}
             <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 0]}>
-              <ringGeometry args={[isOracle ? 1.1 : 0.62, isOracle ? 1.45 : 0.88, 24]} />
-              <meshBasicMaterial
+              <ringGeometry args={[isOracle ? 1.15 : 0.62, isOracle ? 1.5 : 0.9, 24]} />
+              <meshStandardMaterial
                 color={a.contestants > 1 ? '#f97316' : color}
+                emissive={a.contestants > 1 ? '#f97316' : color}
+                emissiveIntensity={ready ? 2.1 : 0.2}
                 transparent
-                opacity={ready ? 0.82 : 0.18}
+                opacity={ready ? 0.85 : 0.22}
                 side={THREE.DoubleSide}
-                toneMapped={false}
               />
             </mesh>
-            {/* Floating Rune Crystal / Sacrifice Obelisk / Oracle Beacon */}
             {ready && (
-              <mesh position={[0, isOracle ? 1.1 : 0.65, 0]}>
+              <mesh position={[0, isOracle ? 1.15 : 0.72, 0]} castShadow>
                 {isSac ? (
-                  <coneGeometry args={[0.42, 1.15, 5]} />
+                  <coneGeometry args={[0.44, 1.24, 5]} />
                 ) : isOracle ? (
-                  <dodecahedronGeometry args={[0.68, 0]} />
+                  <dodecahedronGeometry args={[0.72, 0]} />
                 ) : (
-                  <octahedronGeometry args={[0.38, 0]} />
+                  <octahedronGeometry args={[0.4, 0]} />
                 )}
                 <meshStandardMaterial
                   color={color}
                   emissive={color}
-                  emissiveIntensity={0.85}
-                  roughness={0.2}
-                  metalness={0.35}
+                  emissiveIntensity={1.65}
+                  roughness={0.18}
+                  metalness={0.45}
                 />
               </mesh>
             )}
-            {/* Vertical light column when active Oracle or contested */}
             {ready && (isOracle || a.contestants > 0) && (
-              <mesh position={[0, 3.8, 0]}>
-                <cylinderGeometry args={[0.12, 0.48, 7.6, 10, 1, true]} />
-                <meshBasicMaterial
+              <mesh position={[0, 4.2, 0]}>
+                <cylinderGeometry args={[0.14, 0.55, 8.4, 12, 1, true]} />
+                <meshStandardMaterial
                   color={a.contestants > 1 ? '#f97316' : color}
+                  emissive={a.contestants > 1 ? '#f97316' : color}
+                  emissiveIntensity={2.2}
                   transparent
-                  opacity={0.26}
+                  opacity={0.28}
                   side={THREE.DoubleSide}
-                  toneMapped={false}
+                  depthWrite={false}
                 />
               </mesh>
             )}
             <PvPBadgeSprite
               text={label}
               color={ready ? color : '#64748b'}
-              position={[0, isOracle ? 2.25 : 1.55, 0]}
+              position={[0, isOracle ? 2.4 : 1.62, 0]}
               height={isOracle || isSac ? 0.52 : 0.4}
             />
           </group>
         );
       })}
 
-      {/* Contested Buff Relics (×1.5) */}
       {buffs.map((b) => {
         const [x, z] = gridToWorld(b.row, b.col, map.rows, map.cols);
         const ready = b.cdSec <= 0;
@@ -424,11 +530,21 @@ function AltarsAndBuffs3D({
           <group key={b.id} position={[x, 0, z]}>
             {ready ? (
               <>
-                <mesh position={[0, 0.72, 0]} rotation={[0.4, 0.6, 0]}>
-                  <octahedronGeometry args={[0.42, 0]} />
-                  <meshStandardMaterial color="#facc15" emissive="#facc15" emissiveIntensity={0.9} />
+                <mesh position={[0, 0.14, 0]} castShadow receiveShadow>
+                  <cylinderGeometry args={[0.42, 0.5, 0.24, 8]} />
+                  <meshStandardMaterial color="#1f2937" roughness={0.5} metalness={0.65} />
                 </mesh>
-                <PvPBadgeSprite text={`💎 ${b.label}`} color="#fde047" position={[0, 1.55, 0]} height={0.44} />
+                <mesh position={[0, 0.82, 0]} rotation={[0.4, 0.6, 0]} castShadow>
+                  <octahedronGeometry args={[0.44, 0]} />
+                  <meshStandardMaterial
+                    color="#facc15"
+                    emissive="#facc15"
+                    emissiveIntensity={1.95}
+                    roughness={0.14}
+                    metalness={0.4}
+                  />
+                </mesh>
+                <PvPBadgeSprite text={`💎 ${b.label}`} color="#fde047" position={[0, 1.65, 0]} height={0.44} />
               </>
             ) : (
               <PvPBadgeSprite text={`💎 ${b.cdSec}s`} color="#64748b" position={[0, 0.9, 0]} height={0.34} />
@@ -440,24 +556,28 @@ function AltarsAndBuffs3D({
   );
 }
 
-// ── Dynamic Live Players (Smooth 60fps Interpolation for 1..30 Players!) ─────
+// ── Sculpted Dynamic Live Players (Smooth 60fps Interpolation for 1..30 Players!) ──
 function DynamicPlayerMesh3D({
   playerId,
   map,
   worldRef,
   isMe,
+  biome,
+  tier,
 }: {
   playerId: string;
   map: PvPStaticMap;
   worldRef: React.MutableRefObject<PvPWorldRefState>;
   isMe: boolean;
+  biome: CitadelBiome;
+  tier: GraphicsTier;
 }) {
   const groupRef = useRef<THREE.Group>(null);
-  const auraRef = useRef<THREE.Mesh>(null);
   const beamRef = useRef<THREE.Mesh>(null);
   const [badgeText, setBadgeText] = useState('');
   const [badgeColor, setBadgeColor] = useState('#38bdf8');
   const [team, setTeam] = useState<0 | 1>(0);
+  const [hasAura, setHasAura] = useState(false);
   const lastUiSyncRef = useRef(0);
 
   useFrame((state, delta) => {
@@ -467,21 +587,28 @@ function DynamicPlayerMesh3D({
     groupRef.current.visible = alive;
     if (!alive) return;
 
-    // Exponential smooth interpolation to server authoritative coords
     const alpha = 1 - Math.exp(-15 * Math.min(delta, 0.05));
+    const prevR = p.renderRow;
+    const prevC = p.renderCol;
     p.renderRow += (p.row - p.renderRow) * alpha;
     p.renderCol += (p.col - p.renderCol) * alpha;
 
     const [x, z] = gridToWorld(p.renderRow, p.renderCol, map.rows, map.cols);
     groupRef.current.position.set(x, 0, z);
 
-    const hasAura = Boolean(p.flags & PVP_FLAG_AURA);
+    const dc = p.renderCol - prevC;
+    const dr = p.renderRow - prevR;
+    if (Math.hypot(dc, dr) > 0.004) {
+      groupRef.current.rotation.y = Math.atan2(dc, dr);
+    }
+
+    if (isMe) {
+      sharedHeroWorldPos.value.set(x, 0.75, z);
+    }
+
+    const auraNow = Boolean(p.flags & PVP_FLAG_AURA);
     const hasSac = Boolean(p.flags & PVP_FLAG_SACRIFICE);
     const isHeavyChan = Boolean(p.flags & PVP_FLAG_CHANNELING) && p.channelTier >= 3;
-    if (auraRef.current) {
-      auraRef.current.visible = hasAura || hasSac;
-      auraRef.current.rotation.z += delta * 2.5;
-    }
     if (beamRef.current) {
       beamRef.current.visible = isHeavyChan || hasSac;
     }
@@ -490,6 +617,7 @@ function DynamicPlayerMesh3D({
     if (t - lastUiSyncRef.current > 0.16) {
       lastUiSyncRef.current = t;
       setTeam(p.team);
+      setHasAura(auraNow || hasSac);
       const crown = p.flags & PVP_FLAG_BOUNTY ? '👑 ' : '';
       const sac = hasSac ? '💀 ' : '';
       const chan = p.flags & PVP_FLAG_CHANNELING ? '🧠 ' : '';
@@ -499,43 +627,52 @@ function DynamicPlayerMesh3D({
     }
   });
 
-  const bodyColor = isMe ? '#22c55e' : team === 0 ? '#0ea5e9' : '#c026d3';
+  const cloakColor = isMe ? '#15803d' : team === 0 ? '#0369a1' : '#86198f';
+  const rimColor = isMe ? '#4ade80' : team === 0 ? '#38bdf8' : '#f472b6';
 
   return (
     <group ref={groupRef}>
       {/* Team Base Ring */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.05, 0]}>
-        <ringGeometry args={[0.42, 0.56, 20]} />
-        <meshBasicMaterial color={isMe ? '#4ade80' : team === 0 ? '#38bdf8' : '#f472b6'} side={THREE.DoubleSide} toneMapped={false} />
+        <ringGeometry args={[0.44, 0.6, 20]} />
+        <meshStandardMaterial
+          color={rimColor}
+          emissive={rimColor}
+          emissiveIntensity={1.65}
+          side={THREE.DoubleSide}
+        />
       </mesh>
-      {/* Cloak / Torso */}
-      <mesh position={[0, 0.55, 0]}>
-        <coneGeometry args={[0.4, 1.0, 8]} />
-        <meshStandardMaterial color={bodyColor} roughness={0.35} metalness={0.35} />
-      </mesh>
-      {/* Head / Hood */}
-      <mesh position={[0, 1.15, 0]}>
-        <sphereGeometry args={[0.25, 10, 10]} />
-        <meshStandardMaterial color="#f8fafc" emissive={bodyColor} emissiveIntensity={0.28} />
-      </mesh>
-      {/* Overdrive / Sacrifice Halo */}
-      <mesh ref={auraRef} visible={false} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.14, 0]}>
-        <ringGeometry args={[0.68, 0.88, 24]} />
-        <meshBasicMaterial color="#fde047" transparent opacity={0.85} side={THREE.DoubleSide} toneMapped={false} />
-      </mesh>
+
+      {/* Sculpted Arcane Archer Silhouette */}
+      <SculptedHeroArcherVisual
+        biome={biome}
+        tier={tier}
+        auraActive={hasAura}
+        baseCloakColor={cloakColor}
+        accentColor={rimColor}
+      />
+
       {/* Heavy Channeling Sky Beam */}
-      <mesh ref={beamRef} visible={false} position={[0, 3.6, 0]}>
-        <cylinderGeometry args={[0.14, 0.52, 7.2, 10, 1, true]} />
-        <meshBasicMaterial color="#fde047" transparent opacity={0.28} side={THREE.DoubleSide} toneMapped={false} />
+      <mesh ref={beamRef} visible={false} position={[0, 3.8, 0]}>
+        <cylinderGeometry args={[0.14, 0.56, 7.6, 12, 1, true]} />
+        <meshStandardMaterial
+          color="#fde047"
+          emissive="#fde047"
+          emissiveIntensity={2.5}
+          transparent
+          opacity={0.32}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+        />
       </mesh>
       {badgeText && (
-        <PvPBadgeSprite text={badgeText} color={badgeColor} position={[0, 1.85, 0]} height={0.44} />
+        <PvPBadgeSprite text={badgeText} color={badgeColor} position={[0, 2.02, 0]} height={0.44} />
       )}
     </group>
   );
 }
 
-// ── Dynamic Monsters & Allied Void Guardian Bosses ───────────────────────────
+// ── Sculpted Dynamic Monsters & Allied Void Guardian Bosses ──────────────────
 function DynamicMonsterMesh3D({
   monsterId,
   map,
@@ -546,6 +683,7 @@ function DynamicMonsterMesh3D({
   worldRef: React.MutableRefObject<PvPWorldRefState>;
 }) {
   const groupRef = useRef<THREE.Group>(null);
+  const hitFlashRef = useRef(0);
   const m = worldRef.current.monsters.get(monsterId);
   const isBoss = Boolean(m?.isBoss);
   const shielded = Boolean(m?.shielded);
@@ -572,35 +710,37 @@ function DynamicMonsterMesh3D({
 
   return (
     <group ref={groupRef}>
-      <mesh position={[0, isBoss ? 1.1 : 0.65, 0]}>
-        <dodecahedronGeometry args={[isBoss ? 0.9 : 0.48, 0]} />
-        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.45} roughness={0.35} />
-      </mesh>
-      {shielded && (
-        <mesh position={[0, 0.65, 0]}>
-          <sphereGeometry args={[0.78, 12, 10]} />
-          <meshBasicMaterial color="#fde047" transparent opacity={0.28} wireframe />
-        </mesh>
-      )}
+      <SculptedMonsterVisual
+        isBoss={isBoss}
+        shielded={shielded}
+        isStronger={shielded || isBoss}
+        baseTint={isBoss ? '#1c0928' : '#1b142c'}
+        accentColor={color}
+        hitFlashRef={hitFlashRef}
+      />
       <PvPBadgeSprite
         text={`${isBoss ? '👑 GUARDIÃO' : shielded ? '🛡️' : '👹'} ${m.hp}/${m.maxHp}`}
         color={color}
-        position={[0, isBoss ? 2.45 : 1.55, 0]}
+        position={[0, isBoss ? 3.2 : 1.65, 0]}
         height={isBoss ? 0.56 : 0.4}
       />
     </group>
   );
 }
 
-// ── Roster + Monster Registry Sync (low-frequency key list only!) ────────────
+// ── Roster + Monster Registry Sync ───────────────────────────────────────────
 function DynamicEntitiesLayer3D({
   map,
   worldRef,
   myPeerId,
+  biome,
+  tier,
 }: {
   map: PvPStaticMap;
   worldRef: React.MutableRefObject<PvPWorldRefState>;
   myPeerId: string | null;
+  biome: CitadelBiome;
+  tier: GraphicsTier;
 }) {
   const [playerIds, setPlayerIds] = useState<string[]>(() => Array.from(worldRef.current.players.keys()));
   const [monsterIds, setMonsterIds] = useState<string[]>(() => Array.from(worldRef.current.monsters.keys()));
@@ -619,7 +759,15 @@ function DynamicEntitiesLayer3D({
   return (
     <group>
       {playerIds.map((id) => (
-        <DynamicPlayerMesh3D key={id} playerId={id} map={map} worldRef={worldRef} isMe={id === myPeerId} />
+        <DynamicPlayerMesh3D
+          key={id}
+          playerId={id}
+          map={map}
+          worldRef={worldRef}
+          isMe={id === myPeerId}
+          biome={biome}
+          tier={tier}
+        />
       ))}
       {monsterIds.map((id) => (
         <DynamicMonsterMesh3D key={id} monsterId={id} map={map} worldRef={worldRef} />
@@ -628,7 +776,7 @@ function DynamicEntitiesLayer3D({
   );
 }
 
-// ── Pooled Instanced Arrows + Enemy Plasma Orbs (2 draw calls total!) ────────
+// ── Bloom-Ready Pooled Instanced Arrows + Enemy Plasma Orbs (2 Draw Calls!) ──
 function PooledProjectiles3D({
   map,
   worldRef,
@@ -654,9 +802,9 @@ function PooledProjectiles3D({
         const er = pr.row + pr.vr * dtExtrap;
         const ec = pr.col + pr.vc * dtExtrap;
         const [x, z] = gridToWorld(er, ec, map.rows, map.cols);
-        dummy.position.set(x, 0.72, z);
+        dummy.position.set(x, 0.78, z);
         dummy.rotation.set(0, -Math.atan2(pr.vr, pr.vc), 0);
-        dummy.scale.set(pr.isGolden ? 1.5 : 1.0, pr.isGolden ? 1.4 : 1.0, pr.isGolden ? 1.4 : 1.0);
+        dummy.scale.set(pr.isGolden ? 1.55 : 1.08, pr.isGolden ? 1.45 : 1.05, pr.isGolden ? 1.45 : 1.05);
         dummy.updateMatrix();
         arrowRef.current.setMatrixAt(i, dummy.matrix);
         color.set(pr.isGolden ? '#fde047' : pr.team === 0 ? '#38bdf8' : '#f472b6');
@@ -673,7 +821,7 @@ function PooledProjectiles3D({
       for (let i = 0; i < count; i++) {
         const o = orbs[i];
         const [x, z] = gridToWorld(o.row + o.vr * dtExtrap, o.col + o.vc * dtExtrap, map.rows, map.cols);
-        dummy.position.set(x, 0.7, z);
+        dummy.position.set(x, 0.72, z);
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
@@ -686,12 +834,12 @@ function PooledProjectiles3D({
   return (
     <group>
       <instancedMesh ref={arrowRef} args={[undefined, undefined, MAX_PROJ_POOL]} frustumCulled={false}>
-        <boxGeometry args={[0.72, 0.14, 0.14]} />
-        <meshBasicMaterial color="#ffffff" toneMapped={false} />
+        <boxGeometry args={[0.85, 0.14, 0.14]} />
+        <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={3.0} />
       </instancedMesh>
       <instancedMesh ref={orbRef} args={[undefined, undefined, MAX_ORB_POOL]} frustumCulled={false}>
-        <sphereGeometry args={[0.24, 8, 8]} />
-        <meshBasicMaterial color="#fb7185" toneMapped={false} />
+        <octahedronGeometry args={[0.26, 0]} />
+        <meshStandardMaterial color="#fb7185" emissive="#fb7185" emissiveIntensity={3.0} />
       </instancedMesh>
     </group>
   );
@@ -705,6 +853,7 @@ function PvPCameraAndAim3D({
   cameraPosRef,
   aimPointRef,
   zoomRef,
+  focusWorldRef,
   onPointerFireChange,
 }: {
   map: PvPStaticMap;
@@ -713,6 +862,7 @@ function PvPCameraAndAim3D({
   cameraPosRef: React.MutableRefObject<PlayerPos>;
   aimPointRef: React.MutableRefObject<AimPoint>;
   zoomRef: React.MutableRefObject<number>;
+  focusWorldRef: React.MutableRefObject<THREE.Vector3>;
   onPointerFireChange: (firing: boolean) => void;
 }) {
   const { camera } = useThree();
@@ -721,14 +871,14 @@ function PvPCameraAndAim3D({
   const snappedToHeroRef = useRef(false);
   const reticleRef = useRef<THREE.Mesh>(null);
 
-  useFrame((_state, delta) => {
+  useFrame((state, delta) => {
+    tickCitadelShaderTime(state.clock.getElapsedTime());
     const me = myPeerId ? worldRef.current.players.get(myPeerId) : undefined;
     const focusRow = me ? me.renderRow : cameraPosRef.current.row;
     const focusCol = me ? me.renderCol : cameraPosRef.current.col;
     const [tx, tz] = gridToWorld(focusRow, focusCol, map.rows, map.cols);
 
     if (me && !snappedToHeroRef.current) {
-      // Instant snap to hero's real spawn on the very first snapshot (zero center-to-base swoop!)
       targetRef.current.set(tx, 0, tz);
       snappedToHeroRef.current = true;
     } else {
@@ -736,6 +886,7 @@ function PvPCameraAndAim3D({
       targetRef.current.x += (tx - targetRef.current.x) * k;
       targetRef.current.z += (tz - targetRef.current.z) * k;
     }
+    focusWorldRef.current.copy(targetRef.current);
 
     const zoom = Math.max(0.75, Math.min(1.85, zoomRef.current));
     camera.position.set(targetRef.current.x - 4.4 * zoom, 14.0 * zoom, targetRef.current.z + 11.8 * zoom);
@@ -778,8 +929,15 @@ function PvPCameraAndAim3D({
 }
 
 export function PvPArenaScene3D(props: PvPArenaScene3DProps) {
-  const zoomRef = useRef(1.22);
+  const biome = useMemo(() => getBiomeForStage(1, 0), []);
+  const zoomRef = useRef(1.2);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const focusWorldRef = useRef(new THREE.Vector3(0, 0, 0));
+  const despairIntensityRef = useRef(0);
+  const [resolvedInfo, setResolvedInfo] = useState<{ tier: GraphicsTier; backend: RenderBackendKind }>({
+    tier: 'high',
+    backend: 'webgl2',
+  });
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -793,58 +951,188 @@ export function PvPArenaScene3D(props: PvPArenaScene3DProps) {
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
+  // MegaLights Dynamic Light Pool for the 25×43 PvP Arena!
+  const collectPvPLights = useCallback(
+    (out: DynamicLightSlotInput[], elapsedSec: number) => {
+      const world = props.worldRef.current;
+      const me = props.myPeerId ? world.players.get(props.myPeerId) : undefined;
+      if (me) {
+        despairIntensityRef.current = me.flags & PVP_FLAG_SACRIFICE ? 0.85 : 0;
+        const [mx, mz] = gridToWorld(me.renderRow, me.renderCol, props.map.rows, props.map.cols);
+        out.push({
+          x: mx,
+          y: 2.0,
+          z: mz,
+          color: me.flags & PVP_FLAG_AURA ? '#fde047' : me.team === 0 ? '#38bdf8' : '#f472b6',
+          intensity: me.flags & PVP_FLAG_AURA ? 9.5 : 6.2,
+          distance: 14,
+          priority: 10,
+        });
+      }
+
+      // Solar & Obsidian Citadel Cores
+      for (const core of props.map.cores) {
+        const [cx, cz] = gridToWorld(core.row, core.col, props.map.rows, props.map.cols);
+        out.push({
+          x: cx,
+          y: 2.3,
+          z: cz,
+          color: core.team === 0 ? '#38bdf8' : '#c084fc',
+          intensity: 8.5 + Math.sin(elapsedSec * 3.4 + core.team) * 1.1,
+          distance: 15,
+          priority: 9,
+        });
+      }
+
+      // Ready Altars (especially Oracle T4 & Sacrifice!)
+      for (const a of world.altars) {
+        if (a.cdSec > 0) continue;
+        const [ax, az] = gridToWorld(a.row, a.col, props.map.rows, props.map.cols);
+        const col = a.kind === 'sacrifice' ? '#fb7185' : a.kind === 'oracle' ? '#fde047' : a.tier === 3 ? '#c084fc' : '#38bdf8';
+        out.push({
+          x: ax,
+          y: 1.5,
+          z: az,
+          color: col,
+          intensity: a.kind === 'oracle' ? 8.2 : a.kind === 'sacrifice' ? 5.8 : 3.6,
+          distance: a.kind === 'oracle' ? 14 : 9,
+          priority: a.kind === 'oracle' ? 9 : a.kind === 'sacrifice' ? 7 : 4,
+        });
+      }
+
+      // Flying Golden Arrows illuminating the arena!
+      const projs = world.projectiles;
+      for (let i = 0; i < projs.length && i < 10; i++) {
+        const pr = projs[i];
+        const [px, pz] = gridToWorld(pr.row, pr.col, props.map.rows, props.map.cols);
+        out.push({
+          x: px,
+          y: 0.9,
+          z: pz,
+          color: pr.isGolden ? '#fde047' : pr.team === 0 ? '#38bdf8' : '#f472b6',
+          intensity: pr.isGolden ? 5.8 : 3.2,
+          distance: 8,
+          priority: pr.isGolden ? 7 : 4,
+        });
+      }
+    },
+    [props.map, props.worldRef, props.myPeerId],
+  );
+
+  const samplePvPRibbons = useCallback(
+    (out: RibbonEmitterSample[]) => {
+      const projs = props.worldRef.current.projectiles;
+      for (let i = 0; i < projs.length && i < 24; i++) {
+        const pr = projs[i];
+        const [x, z] = gridToWorld(pr.row, pr.col, props.map.rows, props.map.cols);
+        out.push({
+          x,
+          y: 0.78,
+          z,
+          vx: pr.vc,
+          vz: pr.vr,
+          color: pr.isGolden ? '#fde047' : pr.team === 0 ? '#38bdf8' : '#f472b6',
+          scale: pr.isGolden ? 1.55 : 0.95,
+        });
+      }
+    },
+    [props.map, props.worldRef],
+  );
+
+  const handleTierResolved = useCallback((tier: GraphicsTier, backend: RenderBackendKind) => {
+    setResolvedInfo((prev) => (prev.tier === tier && prev.backend === backend ? prev : { tier, backend }));
+  }, []);
+
+  const tierPreset = GRAPHICS_PRESETS[resolvedInfo.tier];
+
   return (
-    <PvPWebGLErrorBoundary onFallback={props.onWebGLFailed}>
+    <div
+      ref={wrapRef}
+      onContextMenu={(e) => e.preventDefault()}
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        background: 'radial-gradient(ellipse at 50% 40%, #101730 0%, #040610 80%)',
+        cursor: 'crosshair',
+        overflow: 'hidden',
+        touchAction: 'none',
+      }}
+    >
+      <div style={{ position: 'absolute', inset: 0 }}>
+        <WebGPUCanvasBridge
+          sceneKind="pvp"
+          biome={biome}
+          graphicsPref={props.graphicsPref ?? 'auto'}
+          cameraConfig={PVP_CAMERA_CONFIG}
+          focusWorldRef={focusWorldRef}
+          despairIntensityRef={despairIntensityRef}
+          onWebGLFailed={props.onWebGLFailed}
+          onSceneReady={props.onSceneReady}
+          onTierResolved={handleTierResolved}
+        >
+          {({ tier, preset }) => (
+            <>
+              <MegaLightsRig
+                maxLights={preset.maxDynamicLights}
+                maxLightPools={preset.maxLightPools}
+                focusWorldRef={focusWorldRef}
+                collectLights={collectPvPLights}
+              />
+              <NiagaraAmbientMotes
+                colorHex="#fbbf24"
+                emberHex="#38bdf8"
+                count={Math.min(360, preset.particleBudget)}
+                spanX={props.map.cols * TILE_STEP * 1.1}
+                spanZ={props.map.rows * TILE_STEP * 1.1}
+              />
+              {tier !== 'low' && <NiagaraRibbonTrails sampleEmitters={samplePvPRibbons} />}
+
+              <PvPArchitecture3D map={props.map} biome={biome} tier={tier} />
+              <CitadelCores3D map={props.map} worldRef={props.worldRef} />
+              <AltarsAndBuffs3D map={props.map} worldRef={props.worldRef} onAltarInteract={props.onAltarInteract} />
+              <DynamicEntitiesLayer3D
+                map={props.map}
+                worldRef={props.worldRef}
+                myPeerId={props.myPeerId}
+                biome={biome}
+                tier={tier}
+              />
+              <PooledProjectiles3D map={props.map} worldRef={props.worldRef} />
+              <PvPCameraAndAim3D
+                map={props.map}
+                worldRef={props.worldRef}
+                myPeerId={props.myPeerId}
+                cameraPosRef={props.cameraPosRef}
+                aimPointRef={props.aimPointRef}
+                zoomRef={zoomRef}
+                focusWorldRef={focusWorldRef}
+                onPointerFireChange={props.onPointerFireChange}
+              />
+            </>
+          )}
+        </WebGPUCanvasBridge>
+      </div>
+
+      {/* Subtle Live Backend/Tier Pill */}
       <div
-        ref={wrapRef}
-        onContextMenu={(e) => e.preventDefault()}
         style={{
-          position: 'relative',
-          width: '100%',
-          height: '100%',
-          background: 'radial-gradient(ellipse at 50% 40%, #101730 0%, #040610 80%)',
-          cursor: 'crosshair',
-          overflow: 'hidden',
-          touchAction: 'none',
+          position: 'absolute',
+          right: 12,
+          bottom: 10,
+          pointerEvents: 'none',
+          background: 'rgba(6, 9, 20, 0.78)',
+          border: `1px solid ${tierPreset.badgeColor}55`,
+          color: tierPreset.badgeColor,
+          borderRadius: 999,
+          padding: '3px 9px',
+          fontSize: 9.5,
+          fontWeight: 900,
+          letterSpacing: '0.06em',
         }}
       >
-        <div style={{ position: 'absolute', inset: 0 }}>
-          <Canvas
-            shadows={false}
-            dpr={CANVAS_DPR}
-            gl={CANVAS_GL_CONFIG}
-            camera={{ fov: 44, near: 0.5, far: 160, position: [0, 16, 14] }}
-            onCreated={({ gl }) => {
-              gl.domElement.addEventListener('webglcontextlost', (ev) => {
-                ev.preventDefault();
-                setTimeout(() => props.onWebGLFailed(), 1800);
-              });
-            }}
-          >
-            <color attach="background" args={['#040610']} />
-            <fog attach="fog" args={['#090f24', 32, 92]} />
-            <ambientLight intensity={1.35} />
-            <hemisphereLight args={['#fde68a', '#1e1b4b', 0.85]} />
-            <directionalLight position={[18, 28, 16]} intensity={1.9} color="#fef3c7" />
-            <directionalLight position={[-18, 14, -16]} intensity={0.95} color="#38bdf8" />
-
-            <PvPArchitecture3D map={props.map} />
-            <CitadelCores3D map={props.map} worldRef={props.worldRef} />
-            <AltarsAndBuffs3D map={props.map} worldRef={props.worldRef} onAltarInteract={props.onAltarInteract} />
-            <DynamicEntitiesLayer3D map={props.map} worldRef={props.worldRef} myPeerId={props.myPeerId} />
-            <PooledProjectiles3D map={props.map} worldRef={props.worldRef} />
-            <PvPCameraAndAim3D
-              map={props.map}
-              worldRef={props.worldRef}
-              myPeerId={props.myPeerId}
-              cameraPosRef={props.cameraPosRef}
-              aimPointRef={props.aimPointRef}
-              zoomRef={zoomRef}
-              onPointerFireChange={props.onPointerFireChange}
-            />
-          </Canvas>
-        </div>
+        UE5 · {resolvedInfo.backend.toUpperCase()} · {tierPreset.shortLabel}
       </div>
-    </PvPWebGLErrorBoundary>
+    </div>
   );
 }

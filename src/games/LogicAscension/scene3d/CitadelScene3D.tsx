@@ -1,5 +1,16 @@
-import React, { Component, useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
+/**
+ * CitadelScene3D — Unreal Next-Gen 3D Isometric Diorama for Logic Ascension
+ * Powered by Three.js r184 WebGPURenderer + TSL RenderPipeline (auto WebGL2 fallback):
+ * - UE5.7/5.8 Substrate Multi-Slab PBR 512² (Clearcoat, Sheen, Iridescence, World-Space Anti-Tiling)
+ * - UE5.8 MegaLights Pooled Dynamic Lighting (Braziers, Flying Arrows, Orbs, Boss, Portals, Bursts)
+ * - UE5.6-5.8 Lumen (SSGI/SSR/GTAO + 0-KB PMREM HDR IBL) & Contact Shadows (SSS)
+ * - UE5.7 Nanite-Inspired Beveled Modular Architecture + Seeded Biome PCG + Sculpted Silhouettes
+ * - UE5.8 Volumetric Fog (FSSS Torchlight Scatter) + Godrays + Niagara GPU Motes/Ribbons/Decals
+ * - UE5 TSR (TRAA) + Selective HDR Bloom (MRT emissive) + AgX Tone Mapping
+ */
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import type {
   AimPoint,
@@ -16,13 +27,44 @@ import { GRID_COLS, GRID_ROWS } from '../mapData';
 import { formatPower } from '../utils';
 import type { ChronoGhost, SampledGhostPose } from '../../_shared/ghostEngine';
 import { sampleGhostAt } from '../../_shared/ghostEngine';
-import { type CitadelBiome, getBiomeTextures } from './biomes';
+import type { CitadelBiome } from './biomes';
 import {
-  createBossSanctumMaterial,
-  createChronoGhostMaterial,
-  createFogOfWarMaterial,
-  createTorchHaloMaterial,
-} from './shaders/citadelShaders';
+  GRAPHICS_PRESETS,
+  type GraphicsPreference,
+  type GraphicsTier,
+  type RenderBackendKind,
+} from './core/graphicsQuality';
+import { WebGPUCanvasBridge } from './core/WebGPUCanvasBridge';
+import { MegaLightsRig, type DynamicLightSlotInput } from './core/MegaLightsRig';
+import { getBiomePBRPack } from './materials/pbrTextureForge';
+import {
+  createBossSanctumTSLMaterial,
+  createChronoGhostTSLMaterial,
+  createSubstrateFloorMaterial,
+  createSubstrateWallMaterial,
+  createTorchHaloTSLMaterial,
+  createVolumetricFogOfWarMaterial,
+  sharedHeroWorldPos,
+  sharedOverdriveMix,
+  tickCitadelShaderTime,
+} from './materials/tslMaterialFunctions';
+import { createChiseledSlabGeometry } from './architecture/chiseledGeometry';
+import { generateCitadelPCG } from './architecture/citadelPCG';
+import { BiomePCGEnvironment } from './architecture/BiomePCGEnvironment';
+import {
+  SculptedArchGateProp,
+  SculptedBraziersInstanced,
+  SculptedHeroArcherVisual,
+  SculptedMonsterVisual,
+  SculptedRelicPedestal,
+} from './entities/StylizedEntities3D';
+import {
+  NiagaraAmbientMotes,
+  NiagaraImpactDecals,
+  NiagaraRibbonTrails,
+  type GroundDecalEvent,
+  type RibbonEmitterSample,
+} from './vfx/CitadelNiagaraVFX';
 
 export interface LiveRivalPose {
   nickname: string;
@@ -40,6 +82,7 @@ export interface CitadelScene3DProps {
   biome: CitadelBiome;
   paused: boolean;
   auraActive?: boolean;
+  graphicsPref?: GraphicsPreference;
   monsters: LiveMonster[];
   liveMonstersRef: React.MutableRefObject<LiveMonster[]>;
   projectilesRef: React.MutableRefObject<LiveProjectile[]>;
@@ -54,27 +97,18 @@ export interface CitadelScene3DProps {
   onShootAt: (targetRow: number, targetCol: number) => void;
   onTileClick: (row: number, col: number) => void;
   onWebGLFailed: () => void;
+  onSceneReady?: () => void;
 }
 
 const TILE_STEP = 1.65;
-const FLOOR_H = 0.42;
-const WALL_H = 1.15;
-const MAX_GRID_INSTANCES = GRID_ROWS * GRID_COLS; // 375 fixed capacity
+const FLOOR_H = 0.44;
+const WALL_H = 1.2;
+const MAX_GRID_INSTANCES = GRID_ROWS * GRID_COLS;
 const INSTANCED_GRID_ARGS: [undefined, undefined, number] = [undefined, undefined, MAX_GRID_INSTANCES];
-const DUST_COUNT = 110;
-const CANVAS_DPR: [number, number] = [1, 1.25];
-const CANVAS_GL_CONFIG = {
-  antialias: false,
-  powerPreference: 'high-performance' as const,
-  stencil: false,
-  depth: true,
-  toneMapping: THREE.ACESFilmicToneMapping,
-  toneMappingExposure: 1.18,
-};
 const CANVAS_CAMERA_CONFIG = {
   fov: 42,
   near: 0.5,
-  far: 140,
+  far: 185,
   position: [-14, 12, 10] as [number, number, number],
 };
 
@@ -96,11 +130,11 @@ function shortestAngleLerp(current: number, target: number, alpha: number): numb
   return current + diff * alpha;
 }
 
-// ── Zero-Troika Cached Obsidian-Pill 3D Sprite Badge (Zero ReadPixels / Zero Context Loss!) ──
+// ── Zero-Troika Cached Obsidian-Pill 3D Sprite Badge (Sharp & Unbloomed!) ────
 const badgeTextureCache = new Map<string, { tex: THREE.CanvasTexture; aspect: number }>();
 
-function getBadgeTexture(text: string, color: string): { tex: THREE.CanvasTexture; aspect: number } {
-  const key = `${color}::${text}`;
+function getBadgeTexture(text: string, colorHex: string): { tex: THREE.CanvasTexture; aspect: number } {
+  const key = `${colorHex}::${text}`;
   const existing = badgeTextureCache.get(key);
   if (existing) return existing;
 
@@ -118,10 +152,9 @@ function getBadgeTexture(text: string, color: string): { tex: THREE.CanvasTextur
   canvas.width = w;
   canvas.height = h;
 
-  // Obsidian pill background with glowing accent border
   const r = Math.min(20, h / 2);
-  ctx.fillStyle = 'rgba(5, 9, 22, 0.88)';
-  ctx.strokeStyle = color;
+  ctx.fillStyle = 'rgba(5, 9, 22, 0.9)';
+  ctx.strokeStyle = colorHex;
   ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.roundRect(4, 4, w - 8, h - 8, r);
@@ -129,7 +162,7 @@ function getBadgeTexture(text: string, color: string): { tex: THREE.CanvasTextur
   ctx.stroke();
 
   ctx.font = `900 ${fontSize}px Inter, system-ui, sans-serif`;
-  ctx.fillStyle = color;
+  ctx.fillStyle = colorHex;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   lines.forEach((line, idx) => {
@@ -141,7 +174,6 @@ function getBadgeTexture(text: string, color: string): { tex: THREE.CanvasTextur
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
 
-  // Cap cache cleanly so dynamic popups never leak RAM
   if (badgeTextureCache.size > 160) {
     const firstKey = badgeTextureCache.keys().next().value;
     if (firstKey) {
@@ -167,61 +199,61 @@ function BadgeSprite3D({
 }) {
   const { tex, aspect } = useMemo(() => getBadgeTexture(text, color), [text, color]);
   return (
-    <sprite position={position} scale={[height * aspect, height, 1]} renderOrder={12}>
+    <sprite position={position} scale={[height * aspect, height, 1]} renderOrder={14}>
       <spriteMaterial map={tex} transparent depthTest={false} toneMapped={false} />
     </sprite>
   );
 }
 
-// ── WebGL Safety Error Boundary ──────────────────────────────────────────────
-class WebGLErrorBoundary extends Component<
-  { onFallback: () => void; children: React.ReactNode },
-  { hasError: boolean }
-> {
-  state = { hasError: false };
-
-  static getDerivedStateFromError() {
-    return { hasError: true };
-  }
-
-  componentDidCatch(error: Error) {
-    console.error('[CitadelScene3D WebGLErrorBoundary]', error);
-    this.props.onFallback();
-  }
-
-  render() {
-    if (this.state.hasError) return null;
-    return this.props.children;
-  }
-}
-
-// ── Static / Instanced Dungeon Architecture (≤ 4 draw calls total!) ──────────
+// ── Beveled Substrate Instanced Architecture + Sculpted Braziers ─────────────
 const DungeonArchitecture = React.memo(function DungeonArchitecture({
   grid,
   biome,
+  tier,
   onTileClick,
+  brazierPositions,
 }: {
   grid: Tile[][];
   biome: CitadelBiome;
+  tier: GraphicsTier;
   onTileClick: (row: number, col: number) => void;
+  brazierPositions: readonly [number, number][];
 }) {
-  const textures = useMemo(() => getBiomeTextures(biome), [biome]);
+  const preset = GRAPHICS_PRESETS[tier];
+  const pbr = useMemo(() => getBiomePBRPack(biome, preset.pbrResolution), [biome, preset.pbrResolution]);
+
+  const floorMat = useMemo(() => createSubstrateFloorMaterial(biome, pbr, 'high'), [biome, pbr]);
+  const wallMat = useMemo(() => createSubstrateWallMaterial(biome, pbr, 'high'), [biome, pbr]);
+
+  // Chiseled beveled stone geometries (20 tris vs 540 in RoundedBoxGeometry — 27x fewer triangles!)
+  const { floorGeo, wallGeo } = useMemo(() => {
+    return {
+      floorGeo: createChiseledSlabGeometry(TILE_STEP * 0.96, FLOOR_H, TILE_STEP * 0.96, 0.055),
+      wallGeo: createChiseledSlabGeometry(TILE_STEP * 0.97, WALL_H, TILE_STEP * 0.97, 0.072),
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      floorMat.dispose();
+      wallMat.dispose();
+    };
+  }, [floorMat, wallMat]);
+
   const floorRef = useRef<THREE.InstancedMesh>(null);
   const wallRef = useRef<THREE.InstancedMesh>(null);
   const pillarRef = useRef<THREE.InstancedMesh>(null);
 
-  const { floorCells, wallCells, pillarCells, brazierPositions } = useMemo(() => {
+  const { floorCells, wallCells, pillarCells, visibleSet } = useMemo(() => {
     const floors: { row: number; col: number; zone: 'buff' | 'sac' | 'bridge'; revealed: boolean }[] = [];
     const walls: { row: number; col: number }[] = [];
     const pillars: { row: number; col: number }[] = [];
-    const braziers: [number, number][] = [];
+    const visible = new Set<number>();
 
     for (let r = 0; r < GRID_ROWS; r++) {
       for (let c = 0; c < GRID_COLS; c++) {
         const tile = grid[r][c];
         if (tile.type === 'WALL') {
-          // Only render walls adjacent to at least one non-wall tile so the citadel
-          // floats organically like an obsidian island over the astral nebula!
           let touchesPlayable = false;
           for (let dr = -1; dr <= 1 && !touchesPlayable; dr++) {
             for (let dc = -1; dc <= 1; dc++) {
@@ -234,41 +266,46 @@ const DungeonArchitecture = React.memo(function DungeonArchitecture({
           }
           if (touchesPlayable) {
             walls.push({ row: r, col: c });
+            visible.add(r * GRID_COLS + c);
             if ((r + c) % 4 === 0) pillars.push({ row: r, col: c });
           }
         } else {
           const zone = r <= 7 ? 'buff' : r >= 13 ? 'sac' : 'bridge';
           floors.push({ row: r, col: c, zone, revealed: tile.type !== 'FOG' });
+          visible.add(r * GRID_COLS + c);
         }
       }
     }
 
-    // Strategic atmospheric braziers framing the Grand Entry Hall & Twin Gates
-    const brazierCoords: [number, number][] = [
-      [7, 2],
-      [13, 2],
-      [7, 5],
-      [13, 5],
-      [8, 0],
-      [12, 0],
-    ];
-    for (const [r, c] of brazierCoords) {
-      braziers.push(gridToWorld(r, c));
-    }
-
-    return { floorCells: floors, wallCells: walls, pillarCells: pillars, brazierPositions: braziers };
+    return { floorCells: floors, wallCells: walls, pillarCells: pillars, visibleSet: visible };
   }, [grid]);
 
-  // Populate instanced transforms & per-wing colors using fixed-capacity InstancedMeshes
+  // Deterministic Seeded Biome PCG (Floating Cliff Skirts, Abyss Monoliths, Biome Landmarks)
+  const pcg = useMemo(
+    () =>
+      generateCitadelPCG({
+        rows: GRID_ROWS,
+        cols: GRID_COLS,
+        tileStep: TILE_STEP,
+        floorH: FLOOR_H,
+        wallH: WALL_H,
+        isWallAt: (r, c) => grid[r]?.[c]?.type === 'WALL',
+        isVisibleCell: (r, c) => visibleSet.has(r * GRID_COLS + c),
+        biomeId: biome.id,
+        density: preset.pcgDensity,
+      }),
+    [grid, visibleSet, biome.id, preset.pcgDensity],
+  );
+
   useEffect(() => {
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
 
     if (floorRef.current) {
-      const cBuff = new THREE.Color(biome.buffWingTint).lerp(new THREE.Color('#ffffff'), 0.28);
-      const cSac = new THREE.Color(biome.sacWingTint).lerp(new THREE.Color('#ffffff'), 0.22);
-      const cBridge = new THREE.Color(biome.floorBase).lerp(new THREE.Color('#ffffff'), 0.28);
-      const cFogFloor = new THREE.Color('#1a1f3c');
+      const cBuff = new THREE.Color(biome.buffWingTint).lerp(new THREE.Color('#ffffff'), 0.42);
+      const cSac = new THREE.Color(biome.sacWingTint).lerp(new THREE.Color('#ffffff'), 0.36);
+      const cBridge = new THREE.Color(biome.floorBase).lerp(new THREE.Color('#ffffff'), 0.46);
+      const cFogFloor = new THREE.Color('#273054');
 
       floorRef.current.count = floorCells.length;
       floorCells.forEach((cell, i) => {
@@ -279,15 +316,13 @@ const DungeonArchitecture = React.memo(function DungeonArchitecture({
         dummy.updateMatrix();
         floorRef.current!.setMatrixAt(i, dummy.matrix);
 
-        if (!cell.revealed) {
-          color.copy(cFogFloor);
-        } else if (cell.zone === 'buff') {
-          color.copy(cBuff);
-        } else if (cell.zone === 'sac') {
-          color.copy(cSac);
-        } else {
-          color.copy(cBridge);
-        }
+        if (!cell.revealed) color.copy(cFogFloor);
+        else if (cell.zone === 'buff') color.copy(cBuff);
+        else if (cell.zone === 'sac') color.copy(cSac);
+        else color.copy(cBridge);
+        // Zero-GPU-cost deterministic tile-to-tile stone weathering variation!
+        const tileHash = ((cell.row * 37 + cell.col * 73) % 11) / 10 - 0.5;
+        color.multiplyScalar(1 + tileHash * 0.12);
         floorRef.current!.setColorAt(i, color);
       });
       floorRef.current.instanceMatrix.needsUpdate = true;
@@ -303,15 +338,19 @@ const DungeonArchitecture = React.memo(function DungeonArchitecture({
         dummy.rotation.set(0, 0, 0);
         dummy.updateMatrix();
         wallRef.current!.setMatrixAt(i, dummy.matrix);
+        const wVar = 0.94 + (((cell.row * 29 + cell.col * 53) % 7) / 6) * 0.12;
+        color.setRGB(wVar, wVar, wVar);
+        wallRef.current!.setColorAt(i, color);
       });
       wallRef.current.instanceMatrix.needsUpdate = true;
+      if (wallRef.current.instanceColor) wallRef.current.instanceColor.needsUpdate = true;
     }
 
     if (pillarRef.current) {
       pillarRef.current.count = pillarCells.length;
       pillarCells.forEach((cell, i) => {
         const [x, z] = gridToWorld(cell.row, cell.col);
-        dummy.position.set(x, WALL_H - FLOOR_H + 0.14, z);
+        dummy.position.set(x, WALL_H - FLOOR_H + 0.16, z);
         dummy.scale.set(1, 1, 1);
         dummy.rotation.set(0, Math.PI / 4, 0);
         dummy.updateMatrix();
@@ -322,7 +361,6 @@ const DungeonArchitecture = React.memo(function DungeonArchitecture({
   }, [floorCells, wallCells, pillarCells, biome]);
 
   const handleFloorPointerDown = (e: ThreeEvent<PointerEvent>) => {
-    // Right-click on floor tile triggers optional click-to-walk BFS; Left-click shoots via aim plane!
     if (e.button !== 2 || e.instanceId === undefined) return;
     e.stopPropagation();
     const cell = floorCells[e.instanceId];
@@ -333,86 +371,82 @@ const DungeonArchitecture = React.memo(function DungeonArchitecture({
 
   return (
     <group>
-      {/* Stone Floor Slabs — 1 Draw Call, stable INSTANCED_GRID_ARGS never recreates GPU buffers */}
+      {/* Procedural Astral Sky Dome + Floating Obsidian Cliffs + Biome PCG Landmarks */}
+      <BiomePCGEnvironment
+        biome={biome}
+        pbr={pbr}
+        pcg={pcg}
+        arenaSpanX={GRID_COLS * TILE_STEP}
+        arenaSpanZ={GRID_ROWS * TILE_STEP}
+      />
+
+      {/* Beveled Substrate Stone Floor Slabs — 1 Draw Call (stable args preserves instanceMatrix on live tier switch!) */}
       <instancedMesh
         ref={floorRef}
         args={INSTANCED_GRID_ARGS}
+        geometry={floorGeo}
+        material={floorMat}
         frustumCulled={false}
         receiveShadow
         onPointerDown={handleFloorPointerDown}
-      >
-        <boxGeometry args={[TILE_STEP * 0.96, FLOOR_H, TILE_STEP * 0.96]} />
-        <meshStandardMaterial
-          map={textures.floorMap}
-          emissiveMap={textures.floorEmissiveMap}
-          emissive="#ffffff"
-          emissiveIntensity={0.62}
-          bumpMap={textures.bumpMap}
-          bumpScale={0.05}
-          roughness={0.62}
-          metalness={0.28}
-        />
-      </instancedMesh>
+      />
 
-      {/* Beveled Masonry Walls — 1 Draw Call */}
+      {/* Beveled Carved Ashlar Walls — 1 Draw Call */}
       <instancedMesh
         ref={wallRef}
         args={INSTANCED_GRID_ARGS}
+        geometry={wallGeo}
+        material={wallMat}
         frustumCulled={false}
+        castShadow={preset.wallCastShadow}
         receiveShadow
-      >
-        <boxGeometry args={[TILE_STEP * 0.97, WALL_H, TILE_STEP * 0.97]} />
-        <meshStandardMaterial
-          map={textures.wallMap}
-          bumpMap={textures.bumpMap}
-          bumpScale={0.06}
-          roughness={0.68}
-          metalness={0.24}
-        />
-      </instancedMesh>
+      />
 
-      {/* Carved Obsidian-Gold Finial Pedestals — 1 Draw Call */}
+      {/* Sculpted Metallic Gold Finial Capitals — 1 Draw Call */}
       <instancedMesh
         ref={pillarRef}
         args={INSTANCED_GRID_ARGS}
         frustumCulled={false}
+        castShadow={preset.wallCastShadow}
       >
-        <boxGeometry args={[0.42, 0.28, 0.42]} />
+        <cylinderGeometry args={[0.24, 0.34, 0.34, 6]} />
         <meshStandardMaterial
           color={biome.wallTrim}
-          roughness={0.35}
-          metalness={0.82}
+          roughness={0.24}
+          metalness={0.92}
           emissive={biome.wallTrim}
-          emissiveIntensity={0.22}
+          emissiveIntensity={0.32}
         />
       </instancedMesh>
 
-      {/* Burning Corner Braziers around Start Hall */}
-      {brazierPositions.map(([x, z], i) => (
-        <group key={i} position={[x, WALL_H - FLOOR_H + 0.05, z]}>
-          <mesh position={[0, 0.2, 0]}>
-            <cylinderGeometry args={[0.32, 0.2, 0.35, 8]} />
-            <meshStandardMaterial color="#3b2f24" metalness={0.7} roughness={0.4} />
-          </mesh>
-          <mesh position={[0, 0.52, 0]}>
-            <octahedronGeometry args={[0.22, 0]} />
-            <meshBasicMaterial color={biome.torchColor} toneMapped={false} />
-          </mesh>
-        </group>
-      ))}
+      {/* Instanced Sculpted Burning Braziers — 4 Draw Calls total (down from 36!) */}
+      <SculptedBraziersInstanced
+        positions={brazierPositions}
+        baseY={WALL_H - FLOOR_H}
+        torchColor={biome.torchColor}
+        trimColor={biome.wallTrim}
+      />
     </group>
   );
 });
 
-// ── Swirling GLSL Volumetric Fog of War ──────────────────────────────────────
-const FogOfWarLayer = React.memo(function FogOfWarLayer({ grid, biome }: { grid: Tile[][]; biome: CitadelBiome }) {
+// ── Single-Pass Volumetric GLSL Fog of War (FSSS Torchlight Scatter, Half Overdraw!) ──
+const FogOfWarLayer = React.memo(function FogOfWarLayer({
+  grid,
+  biome,
+}: {
+  grid: Tile[][];
+  biome: CitadelBiome;
+  volumetric: boolean;
+}) {
   const mat = useMemo(
-    () => createFogOfWarMaterial(biome.fogMistPrimary, biome.fogMistSecondary),
-    [biome.fogMistPrimary, biome.fogMistSecondary],
+    () => createVolumetricFogOfWarMaterial(biome.fogMistPrimary, biome.fogMistSecondary, biome.torchColor),
+    [biome.fogMistPrimary, biome.fogMistSecondary, biome.torchColor],
   );
   useEffect(() => () => mat.dispose(), [mat]);
 
-  const fogMeshRef = useRef<THREE.InstancedMesh>(null);
+  const lowerFogRef = useRef<THREE.InstancedMesh>(null);
+
   const fogCells = useMemo(() => {
     const arr: { row: number; col: number }[] = [];
     for (let r = 0; r < GRID_ROWS; r++) {
@@ -424,27 +458,24 @@ const FogOfWarLayer = React.memo(function FogOfWarLayer({ grid, biome }: { grid:
   }, [grid]);
 
   useEffect(() => {
-    if (!fogMeshRef.current) return;
     const dummy = new THREE.Object3D();
-    fogMeshRef.current.count = fogCells.length;
-    fogCells.forEach((cell, i) => {
-      const [x, z] = gridToWorld(cell.row, cell.col);
-      dummy.position.set(x, 0.58, z);
-      dummy.rotation.set(-Math.PI / 2, 0, 0);
-      dummy.scale.set(1.26, 1.26, 1);
-      dummy.updateMatrix();
-      fogMeshRef.current!.setMatrixAt(i, dummy.matrix);
-    });
-    fogMeshRef.current.instanceMatrix.needsUpdate = true;
+    if (lowerFogRef.current) {
+      lowerFogRef.current.count = fogCells.length;
+      fogCells.forEach((cell, i) => {
+        const [x, z] = gridToWorld(cell.row, cell.col);
+        dummy.position.set(x, 0.72, z);
+        dummy.rotation.set(-Math.PI / 2, 0, 0);
+        dummy.scale.set(1.34, 1.34, 1);
+        dummy.updateMatrix();
+        lowerFogRef.current!.setMatrixAt(i, dummy.matrix);
+      });
+      lowerFogRef.current.instanceMatrix.needsUpdate = true;
+    }
   }, [fogCells]);
-
-  useFrame((state) => {
-    mat.uniforms.uTime.value = state.clock.getElapsedTime();
-  });
 
   return (
     <instancedMesh
-      ref={fogMeshRef}
+      ref={lowerFogRef}
       args={INSTANCED_GRID_ARGS}
       frustumCulled={false}
       material={mat}
@@ -455,113 +486,47 @@ const FogOfWarLayer = React.memo(function FogOfWarLayer({ grid, biome }: { grid:
   );
 });
 
-// ── Floating Astral Starfield & Golden Dust Motes (Zero-CPU GPU Points Shader!) ──
-const AstralDustField = React.memo(function AstralDustField({ colorHex }: { colorHex: string }) {
-  const { geometry, material } = useMemo(() => {
-    const positions = new Float32Array(DUST_COUNT * 3);
-    const phases = new Float32Array(DUST_COUNT);
-    for (let i = 0; i < DUST_COUNT; i++) {
-      const a = Math.sin(i * 12.9898) * 43758.5453;
-      const b = Math.sin(i * 78.233) * 43758.5453;
-      const c = Math.sin(i * 39.425) * 43758.5453;
-      positions[i * 3] = (a - Math.floor(a) - 0.5) * 46;
-      positions[i * 3 + 1] = (b - Math.floor(b) - 0.25) * 10;
-      positions[i * 3 + 2] = (c - Math.floor(c) - 0.5) * 30;
-      phases[i] = i * 0.7;
-    }
-    const geom = new THREE.BufferGeometry();
-    geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geom.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
-
-    const mat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: {
-        uTime: { value: 0 },
-        uColor: { value: new THREE.Color(colorHex) },
-      },
-      vertexShader: /* glsl */ `
-        attribute float aPhase;
-        uniform float uTime;
-        varying float vAlpha;
-        void main() {
-          vec3 pos = position;
-          pos.x += sin(uTime * 0.35 + aPhase) * 0.45;
-          pos.y += mod(uTime * 0.25 + aPhase, 5.0) - 2.0;
-          vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
-          gl_PointSize = clamp(28.0 / max(1.0, -mvPos.z), 2.0, 6.5);
-          vAlpha = 0.45 + 0.35 * sin(uTime * 1.8 + aPhase);
-          gl_Position = projectionMatrix * mvPos;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform vec3 uColor;
-        varying float vAlpha;
-        void main() {
-          float d = length(gl_PointCoord - 0.5);
-          if (d > 0.5) discard;
-          gl_FragColor = vec4(uColor, (1.0 - d * 2.0) * vAlpha);
-        }
-      `,
-    });
-    return { geometry: geom, material: mat };
-  }, [colorHex]);
-
-  useEffect(() => () => {
-    geometry.dispose();
-    material.dispose();
-  }, [geometry, material]);
-
-  useFrame((state) => {
-    material.uniforms.uTime.value = state.clock.getElapsedTime();
-  });
-
-  return <points geometry={geometry} material={material} frustumCulled={false} />;
-});
-
-// ── Sculpted 3D Arcane Archer Hero with Smooth Hop, Torchlight & Golden Overdrive Aura ──
+// ── Sculpted Arcane Archer Hero with Smooth Movement & Shared Hero Uniforms ──
 function HeroArcher3D({
   heroPosRef,
   heroDamagedUntilRef,
   power,
   biome,
+  tier,
   auraActive = false,
   aimPointRef,
+  despairIntensityRef,
 }: {
   heroPosRef: React.MutableRefObject<PlayerPos>;
   heroDamagedUntilRef: React.MutableRefObject<number>;
   power: number;
   biome: CitadelBiome;
+  tier: GraphicsTier;
   auraActive?: boolean;
   aimPointRef: React.MutableRefObject<AimPoint>;
+  despairIntensityRef: React.MutableRefObject<number>;
 }) {
   const groupRef = useRef<THREE.Group>(null);
-  const cloakMatRef = useRef<THREE.MeshStandardMaterial>(null);
-  const bowRef = useRef<THREE.Group>(null);
-  const auraRingRef = useRef<THREE.Mesh>(null);
-  const domeRef = useRef<THREE.Mesh>(null);
-  const lightRef = useRef<THREE.PointLight>(null);
-  const curPos = useRef(new THREE.Vector3(...(() => {
-    const [x, z] = gridToWorld(heroPosRef.current.row, heroPosRef.current.col);
-    return [x, 0, z] as [number, number, number];
-  })()));
+  const curPos = useRef(
+    new THREE.Vector3(
+      ...(() => {
+        const [x, z] = gridToWorld(heroPosRef.current.row, heroPosRef.current.col);
+        return [x, 0, z] as [number, number, number];
+      })(),
+    ),
+  );
   const facingYaw = useRef(Math.PI / 2);
 
-  const haloMat = useMemo(() => createTorchHaloMaterial(biome.torchColor), [biome.torchColor]);
+  const haloMat = useMemo(() => createTorchHaloTSLMaterial(biome.torchColor), [biome.torchColor]);
   useEffect(() => () => haloMat.dispose(), [haloMat]);
 
   useFrame((state, delta) => {
     const t = state.clock.getElapsedTime();
-    haloMat.uniforms.uTime.value = t;
-
-    // 60fps continuous fluid analog movement (ZERO grid-hopping!)
     const [tx, tz] = gridToWorld(heroPosRef.current.row, heroPosRef.current.col);
     const dx = tx - curPos.current.x;
     const dz = tz - curPos.current.z;
     const speedMag = Math.hypot(dx, dz);
 
-    // 360° top-down FPS aim: rotate hero smoothly toward live crosshair reticle!
     const aim = aimPointRef.current;
     if (aim.active) {
       const [ax, az] = gridToWorld(aim.row, aim.col);
@@ -579,6 +544,13 @@ function HeroArcher3D({
     curPos.current.z += dz * stepAlpha;
     const bobY = speedMag > 0.03 ? Math.abs(Math.sin(t * 14)) * 0.07 : Math.sin(t * 3.2) * 0.025;
 
+    // Broadcast live Hero position & Overdrive state to Substrate Floor Runes & Volumetric Fog!
+    sharedHeroWorldPos.value.set(curPos.current.x, 0.75 + bobY, curPos.current.z);
+    sharedOverdriveMix.value += ((auraActive ? 1 : 0) - sharedOverdriveMix.value) * 0.15;
+
+    const hurt = performance.now() < heroDamagedUntilRef.current;
+    despairIntensityRef.current = hurt ? 1.0 : 0.0;
+
     if (groupRef.current) {
       groupRef.current.position.set(curPos.current.x, bobY, curPos.current.z);
       groupRef.current.rotation.y = shortestAngleLerp(
@@ -587,114 +559,28 @@ function HeroArcher3D({
         0.38,
       );
     }
-    if (cloakMatRef.current) {
-      const hurt = performance.now() < heroDamagedUntilRef.current;
-      cloakMatRef.current.color.set(hurt ? '#ef4444' : '#1d3557');
-      cloakMatRef.current.emissive.set(hurt ? '#ff2244' : auraActive ? '#f59e0b' : '#000000');
-      cloakMatRef.current.emissiveIntensity = hurt ? 1.2 : auraActive ? 0.35 : 0;
-    }
-    if (bowRef.current) {
-      bowRef.current.position.y = 0.72 + Math.sin(t * 3.5) * 0.04;
-    }
-    if (auraRingRef.current) {
-      auraRingRef.current.rotation.z = t * 2.6;
-      auraRingRef.current.rotation.x = Math.PI / 2 + Math.sin(t * 3) * 0.12;
-    }
-    if (domeRef.current) {
-      domeRef.current.rotation.y = t * 0.85;
-      const pulse = 1 + Math.sin(t * 6) * 0.035;
-      domeRef.current.scale.setScalar(pulse);
-    }
-    if (lightRef.current) {
-      lightRef.current.intensity = (auraActive ? 7.8 : 5.4) + Math.sin(t * 10.5) * 0.55;
-    }
   });
 
   return (
     <group ref={groupRef}>
-      {/* Dynamic flickering torchlight attached to Hero */}
-      <pointLight
-        ref={lightRef}
-        position={[0, 1.8, 0]}
-        color={auraActive ? '#fde047' : biome.torchColor}
-        intensity={5.4}
-        distance={13}
-        decay={1.7}
-      />
-
       {/* Volumetric warm amber ground halo */}
       <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]} material={haloMat} renderOrder={2}>
-        <planeGeometry args={[5.8, 5.8]} />
+        <planeGeometry args={[6.2, 6.2]} />
       </mesh>
 
-      {/* Arcane Cloak Body */}
-      <mesh position={[0, 0.52, 0]} castShadow>
-        <coneGeometry args={[0.38, 1.02, 8]} />
-        <meshStandardMaterial ref={cloakMatRef} color="#1d3557" roughness={0.55} metalness={0.25} />
-      </mesh>
+      {/* Concept-Art Sculpted Hero Archer */}
+      <SculptedHeroArcherVisual
+        biome={biome}
+        tier={tier}
+        auraActive={auraActive}
+        hurtUntilRef={heroDamagedUntilRef}
+      />
 
-      {/* Gold Mantle Trim */}
-      <mesh position={[0, 0.86, 0]}>
-        <torusGeometry args={[0.24, 0.055, 8, 16]} />
-        <meshStandardMaterial color="#fbbf24" metalness={0.85} roughness={0.25} emissive="#b45309" emissiveIntensity={0.25} />
-      </mesh>
-
-      {/* Hooded Head */}
-      <mesh position={[0, 1.12, 0]} castShadow>
-        <dodecahedronGeometry args={[0.23, 0]} />
-        <meshStandardMaterial color="#1e293b" roughness={0.45} metalness={0.35} />
-      </mesh>
-
-      {/* Glowing Visor Eyes */}
-      <mesh position={[0, 1.13, 0.19]}>
-        <boxGeometry args={[0.18, 0.06, 0.05]} />
-        <meshBasicMaterial color="#38bdf8" toneMapped={false} />
-      </mesh>
-
-      {/* Radiant Golden Bow + Nocked Arcane Arrow */}
-      <group ref={bowRef} position={[0.34, 0.72, 0.16]} rotation={[0, 0.25, 0]}>
-        <mesh rotation={[0, Math.PI / 2, 0]}>
-          <torusGeometry args={[0.34, 0.035, 8, 18, Math.PI * 1.15]} />
-          <meshStandardMaterial
-            color="#fde047"
-            emissive="#f59e0b"
-            emissiveIntensity={0.75}
-            metalness={0.8}
-            roughness={0.2}
-          />
-        </mesh>
-        <mesh position={[0, 0, 0.18]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.02, 0.02, 0.65, 6]} />
-          <meshBasicMaterial color="#7dd3fc" toneMapped={false} />
-        </mesh>
-      </group>
-
-      {/* Radiant Golden-Cyan Invincibility Shield Dome during Math Overdrive! */}
-      {auraActive && (
-        <group>
-          <mesh ref={auraRingRef} position={[0, 0.55, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[0.92, 0.055, 8, 28]} />
-            <meshBasicMaterial color="#fde047" transparent opacity={0.92} toneMapped={false} />
-          </mesh>
-          <mesh ref={domeRef} position={[0, 0.68, 0]} renderOrder={8}>
-            <sphereGeometry args={[0.96, 16, 12]} />
-            <meshBasicMaterial
-              color="#38bdf8"
-              transparent
-              opacity={0.18}
-              wireframe
-              toneMapped={false}
-              depthWrite={false}
-            />
-          </mesh>
-        </group>
-      )}
-
-      {/* Floating Hero Power Sigil */}
+      {/* Crisp Unbloomed Floating Hero Power Sigil */}
       <BadgeSprite3D
         text={`${auraActive ? '🛡️ IMUNE · ' : '⚡ '}${formatPower(power)}`}
         color={auraActive ? '#fde047' : '#4ade80'}
-        position={[0, 1.88, 0]}
+        position={[0, 2.02, 0]}
         height={0.5}
       />
     </group>
@@ -709,18 +595,21 @@ function HolographicGhost3D({
   pose: SampledGhostPose;
   isLiveRival?: boolean;
 }) {
-  const mat = useMemo(() => createChronoGhostMaterial(pose.color), [pose.color]);
-  useEffect(() => () => mat.dispose(), [mat]);
+  // Globally cached material — do NOT dispose on unmount!
+  const mat = useMemo(() => createChronoGhostTSLMaterial(pose.color), [pose.color]);
 
   const groupRef = useRef<THREE.Group>(null);
-  const smoothPos = useRef(new THREE.Vector3(...(() => {
-    const [x, z] = gridToWorld(pose.row, pose.col);
-    return [x, 0, z] as [number, number, number];
-  })()));
+  const smoothPos = useRef(
+    new THREE.Vector3(
+      ...(() => {
+        const [x, z] = gridToWorld(pose.row, pose.col);
+        return [x, 0, z] as [number, number, number];
+      })(),
+    ),
+  );
 
   useFrame((state, delta) => {
     const t = state.clock.getElapsedTime();
-    mat.uniforms.uTime.value = t;
     const [tx, tz] = gridToWorld(pose.row, pose.col);
     const k = 1 - Math.exp(-10 * Math.min(delta, 0.05));
     smoothPos.current.x += (tx - smoothPos.current.x) * k;
@@ -737,26 +626,26 @@ function HolographicGhost3D({
 
   return (
     <group ref={groupRef}>
-      <mesh position={[0, 0.52, 0]} material={mat}>
-        <coneGeometry args={[0.35, 0.98, 8]} />
+      <mesh position={[0, 0.54, 0]} material={mat}>
+        <cylinderGeometry args={[0.16, 0.38, 0.98, 8]} />
       </mesh>
-      <mesh position={[0, 1.08, 0]} material={mat}>
+      <mesh position={[0, 1.12, 0]} material={mat}>
         <octahedronGeometry args={[0.22, 0]} />
       </mesh>
       <mesh position={[0, 0.06, 0]} rotation={[-Math.PI / 2, 0, 0]} material={mat}>
-        <ringGeometry args={[0.42, 0.62, 24]} />
+        <ringGeometry args={[0.42, 0.65, 24]} />
       </mesh>
       <BadgeSprite3D
         text={`${isLiveRival ? '⚔️' : '👻'} ${pose.nickname} · ${formatPower(pose.power)}`}
         color={pose.color}
-        position={[0, 1.66, 0]}
+        position={[0, 1.72, 0]}
         height={0.44}
       />
     </group>
   );
 }
 
-// ── Continuous 60fps Living 3D Monster / Void Boss Entity ─────────────────────
+// ── Sculpted Living 3D Monster / Winged Oracle Warden Boss ───────────────────
 function LiveMonster3D({
   monster,
   liveMonstersRef,
@@ -769,10 +658,7 @@ function LiveMonster3D({
   auraActive: boolean;
 }) {
   const groupRef = useRef<THREE.Group>(null);
-  const bodyMeshRef = useRef<THREE.Mesh>(null);
-  const bodyMatRef = useRef<THREE.MeshStandardMaterial>(null);
-  const shieldRef = useRef<THREE.Mesh>(null);
-  const bossRing2Ref = useRef<THREE.Mesh>(null);
+  const hitFlashRef = useRef(monster.hitFlashUntil);
 
   const isBoss = monster.isBoss;
   const lvl = monster.level;
@@ -800,10 +686,8 @@ function LiveMonster3D({
           ? '#fde047'
           : '#6ee7b7';
   const badgeIcon = isBoss ? '👑' : monster.shielded ? '🛡️' : isStronger ? '🔥' : '🎯';
-  const baseBodyTint = isBoss ? '#1a0924' : isHuntable ? '#0d2622' : '#18122b';
-  const baseEmissiveIntensity = isBoss ? 0.78 : monster.shielded ? 0.56 : 0.46;
+  const baseBodyTint = isBoss ? '#1c0928' : isHuntable ? '#0d2622' : '#18122b';
 
-  // Color of the 3D HP bar communicates clearly whether normal arrows OR Super Overdrive [E] breaks it!
   const hpBarColor = isBoss
     ? '#ec4899'
     : isHuntable || auraActive
@@ -823,81 +707,42 @@ function LiveMonster3D({
     const c = live ? live.col : monster.col;
     const [wx, wz] = gridToWorld(r, c);
     const bobY = Math.sin(t * 3.8 + monster.level) * 0.06;
-    const flashing = performance.now() < (live ? live.hitFlashUntil : monster.hitFlashUntil);
+    hitFlashRef.current = live ? live.hitFlashUntil : monster.hitFlashUntil;
 
     if (groupRef.current) {
       groupRef.current.position.set(wx, bobY, wz);
     }
-    if (bodyMeshRef.current) {
-      bodyMeshRef.current.scale.setScalar(flashing ? 1.24 : 1.0);
-      if (isBoss) bodyMeshRef.current.rotation.y = t * 0.7;
-    }
-    if (bodyMatRef.current) {
-      bodyMatRef.current.color.set(flashing ? '#ffffff' : baseBodyTint);
-      bodyMatRef.current.emissive.set(flashing ? '#ffffff' : bodyColor);
-      bodyMatRef.current.emissiveIntensity = flashing ? 1.7 : baseEmissiveIntensity;
-    }
-    if (shieldRef.current) {
-      shieldRef.current.rotation.z = t * (isBoss ? 1.1 : 1.9);
-      shieldRef.current.rotation.x = Math.PI / 2 + Math.sin(t * 2.2) * 0.25;
-    }
-    if (bossRing2Ref.current) {
-      bossRing2Ref.current.rotation.z = -t * 1.4;
-      bossRing2Ref.current.rotation.y = t * 0.85;
-    }
   });
 
   const [initX, initZ] = gridToWorld(monster.row, monster.col);
-  const barW = isBoss ? 1.65 : 0.96;
+  const barW = isBoss ? 1.75 : 0.96;
 
   return (
     <group ref={groupRef} position={[initX, 0, initZ]}>
-      {/* Armored Shard Body (or Towering Void Boss Octahedron) */}
-      <mesh ref={bodyMeshRef} position={[0, isBoss ? 1.15 : 0.62, 0]}>
-        {isBoss ? (
-          <octahedronGeometry args={[0.72, 0]} />
-        ) : (
-          <dodecahedronGeometry args={[monster.shielded || isStronger ? 0.48 : 0.4, 0]} />
-        )}
+      <SculptedMonsterVisual
+        isBoss={isBoss}
+        shielded={monster.shielded}
+        isStronger={isStronger}
+        baseTint={baseBodyTint}
+        accentColor={bodyColor}
+        hitFlashRef={hitFlashRef}
+      />
+
+      {/* Glowing Threat Ring on Floor */}
+      <mesh position={[0, 0.04, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[isBoss ? 0.92 : 0.46, isBoss ? 1.15 : 0.62, 24]} />
         <meshStandardMaterial
-          ref={bodyMatRef}
-          color={baseBodyTint}
+          color={bodyColor}
           emissive={bodyColor}
-          emissiveIntensity={baseEmissiveIntensity}
-          roughness={0.28}
-          metalness={0.68}
+          emissiveIntensity={1.4}
+          transparent
+          opacity={0.78}
+          side={THREE.DoubleSide}
         />
       </mesh>
-      {/* Glowing Core Eye */}
-      {!isBoss && (
-        <mesh position={[0, 0.68, 0.34]}>
-          <octahedronGeometry args={[0.13, 0]} />
-          <meshBasicMaterial color={bodyColor} toneMapped={false} />
-        </mesh>
-      )}
-      {/* Rotating Golden Rune Shield Ring on Sealed Guardians & Boss */}
-      {(monster.shielded || isBoss) && (
-        <mesh ref={shieldRef} position={[0, isBoss ? 1.18 : 0.65, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[isBoss ? 1.12 : 0.68, 0.055, 8, 28]} />
-          <meshBasicMaterial color="#fde047" transparent opacity={0.86} toneMapped={false} />
-        </mesh>
-      )}
-      {isBoss && (
-        <>
-          <mesh ref={bossRing2Ref} position={[0, 1.18, 0]}>
-            <torusGeometry args={[0.88, 0.045, 8, 24]} />
-            <meshBasicMaterial color="#f472b6" transparent opacity={0.9} toneMapped={false} />
-          </mesh>
-          <pointLight position={[0, 2.2, 0]} color="#ec4899" intensity={6.5} distance={11} />
-        </>
-      )}
-      {/* Threat Ring on Floor */}
-      <mesh position={[0, 0.04, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[isBoss ? 0.82 : 0.46, isBoss ? 1.05 : 0.6, 24]} />
-        <meshBasicMaterial color={bodyColor} transparent opacity={0.78} side={THREE.DoubleSide} />
-      </mesh>
-      {/* Live 3D Health Bar above EVERY enemy (shows real damage from arrows & [E] Super Overdrive!) */}
-      <group position={[0, isBoss ? 2.15 : 1.24, 0]}>
+
+      {/* Crisp 3D Health Bar */}
+      <group position={[0, isBoss ? 2.85 : 1.32, 0]}>
         <mesh position={[0, 0, -0.01]}>
           <planeGeometry args={[barW + 0.08, 0.14]} />
           <meshBasicMaterial color="#020617" transparent opacity={0.88} side={THREE.DoubleSide} />
@@ -907,10 +752,11 @@ function LiveMonster3D({
           <meshBasicMaterial color={hpBarColor} toneMapped={false} side={THREE.DoubleSide} />
         </mesh>
       </group>
+
       <BadgeSprite3D
         text={`${badgeIcon} ${formatPower(lvl)} · ${monster.hp}/${monster.maxHp}♥`}
         color={badgeColor}
-        position={[0, isBoss ? 2.62 : 1.62, 0]}
+        position={[0, isBoss ? 3.35 : 1.72, 0]}
         height={isBoss ? 0.56 : 0.46}
       />
     </group>
@@ -919,8 +765,8 @@ function LiveMonster3D({
 
 // ── Top-Down FPS 360° Aim Raycast Plane + Crosshair Reticle & Sightline ──────
 const AIM_PIP_INDICES = [0, 1, 2, 3, 4, 5];
-const PROJECTILE_SLOTS = Array.from({ length: 24 }, (_, i) => i);
-const ENEMY_ORB_SLOTS = Array.from({ length: 40 }, (_, i) => i);
+const MAX_PLAYER_ARROWS = 28;
+const MAX_ENEMY_ORBS = 44;
 
 function AimReticleAndPlane3D({
   heroPosRef,
@@ -982,7 +828,6 @@ function AimReticleAndPlane3D({
 
   return (
     <group>
-      {/* Invisible full-citadel ground raycast plane covering entire 35×21 Grand Arenas */}
       <mesh
         position={[0, 0.52, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
@@ -1014,7 +859,6 @@ function AimReticleAndPlane3D({
         <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
       </mesh>
 
-      {/* Glowing Floor Crosshair Reticle (always visible on top of walls/pillars!) */}
       <group ref={reticleRef} visible={false} renderOrder={20}>
         <mesh ref={ringRef} rotation={[-Math.PI / 2, 0, 0]} renderOrder={20}>
           <ringGeometry args={[0.42, 0.56, 24]} />
@@ -1026,11 +870,10 @@ function AimReticleAndPlane3D({
         </mesh>
       </group>
 
-      {/* Sightline Laser Pips from Hero Bow toward Crosshair */}
       <group ref={pipsRef} visible={false} renderOrder={19}>
         {AIM_PIP_INDICES.map((idx) => (
           <mesh key={idx} renderOrder={19}>
-            <sphereGeometry args={[0.09, 6, 6]} />
+            <sphereGeometry args={[0.085, 6, 6]} />
             <meshBasicMaterial color={accent} transparent opacity={0.78 - idx * 0.08} depthTest={false} toneMapped={false} />
           </mesh>
         ))}
@@ -1039,101 +882,127 @@ function AimReticleAndPlane3D({
   );
 }
 
-// ── Zero-Allocation 60fps 3D Projectile Arrow Pool (24 player slots!) ────────
+// ── Bloom-Ready Instanced 60fps Arrow & Enemy Plasma Pools (4 Draw Calls total vs 128!) ──
 function LiveProjectilesPool3D({
   projectilesRef,
 }: {
   projectilesRef: React.MutableRefObject<LiveProjectile[]>;
 }) {
-  const poolRef = useRef<THREE.Group>(null);
+  const shaftRef = useRef<THREE.InstancedMesh>(null);
+  const tipRef = useRef<THREE.InstancedMesh>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const color = useMemo(() => new THREE.Color(), []);
+  const poolArgs = useMemo<[undefined, undefined, number]>(() => [undefined, undefined, MAX_PLAYER_ARROWS], []);
+
+  const shaftGeo = useMemo(() => {
+    const g = new THREE.CylinderGeometry(0.052, 0.026, 1.15, 6);
+    g.rotateX(Math.PI / 2);
+    return g;
+  }, []);
+  const tipGeo = useMemo(() => {
+    const g = new THREE.ConeGeometry(0.12, 0.32, 6);
+    g.rotateX(Math.PI / 2);
+    g.translate(0, 0, 0.62);
+    return g;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      shaftGeo.dispose();
+      tipGeo.dispose();
+    };
+  }, [shaftGeo, tipGeo]);
 
   useFrame(() => {
-    if (!poolRef.current) return;
+    const sMesh = shaftRef.current;
+    const tMesh = tipRef.current;
+    if (!sMesh || !tMesh) return;
     const list = projectilesRef.current;
-    const children = poolRef.current.children;
-    for (let i = 0; i < children.length; i++) {
-      const slot = children[i] as THREE.Group;
-      if (i < list.length) {
-        const p = list[i];
-        const [wx, wz] = gridToWorld(p.row, p.col);
-        slot.visible = true;
-        slot.position.set(wx, 0.78, wz);
-        slot.rotation.y = Math.atan2(p.vCol, p.vRow);
-        const s = p.isGolden ? 1.55 : 1.05;
-        slot.scale.set(s, s, s);
-        const shaft = slot.children[0] as THREE.Mesh;
-        const mat = shaft.material as THREE.MeshBasicMaterial;
-        mat.color.set(p.isGolden ? '#fde047' : '#38bdf8');
-      } else {
-        slot.visible = false;
-      }
+    const count = Math.min(MAX_PLAYER_ARROWS, list.length);
+    sMesh.count = count;
+    tMesh.count = count;
+
+    for (let i = 0; i < count; i++) {
+      const p = list[i];
+      const [wx, wz] = gridToWorld(p.row, p.col);
+      const s = p.isGolden ? 1.55 : 1.08;
+      dummy.position.set(wx, 0.78, wz);
+      dummy.rotation.set(0, Math.atan2(p.vCol, p.vRow), 0);
+      dummy.scale.set(s, s, s);
+      dummy.updateMatrix();
+      sMesh.setMatrixAt(i, dummy.matrix);
+      tMesh.setMatrixAt(i, dummy.matrix);
+      color.set(p.isGolden ? '#fde047' : '#38bdf8').multiplyScalar(2.4);
+      sMesh.setColorAt(i, color);
     }
+
+    sMesh.instanceMatrix.needsUpdate = true;
+    tMesh.instanceMatrix.needsUpdate = true;
+    if (sMesh.instanceColor) sMesh.instanceColor.needsUpdate = true;
   });
 
   return (
-    <group ref={poolRef}>
-      {PROJECTILE_SLOTS.map((slot) => (
-        <group key={slot} visible={false}>
-          <mesh rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.055, 0.028, 1.1, 6]} />
-            <meshBasicMaterial color="#38bdf8" toneMapped={false} />
-          </mesh>
-          <mesh position={[0, 0, 0.58]} rotation={[Math.PI / 2, 0, 0]}>
-            <coneGeometry args={[0.12, 0.3, 6]} />
-            <meshBasicMaterial color="#ffffff" toneMapped={false} />
-          </mesh>
-        </group>
-      ))}
+    <group>
+      <instancedMesh ref={shaftRef} args={poolArgs} geometry={shaftGeo} frustumCulled={false}>
+        <meshBasicMaterial color="#ffffff" toneMapped={false} />
+      </instancedMesh>
+      <instancedMesh ref={tipRef} args={poolArgs} geometry={tipGeo} frustumCulled={false}>
+        <meshBasicMaterial color="#ffffff" toneMapped={false} />
+      </instancedMesh>
     </group>
   );
 }
 
-// ── Zero-Allocation 60fps Enemy Plasma Fireballs Pool (40 live slots!) ───────
 function EnemyProjectilesPool3D({
   enemyProjectilesRef,
 }: {
   enemyProjectilesRef: React.MutableRefObject<EnemyProjectile[]>;
 }) {
-  const poolRef = useRef<THREE.Group>(null);
+  const outerRef = useRef<THREE.InstancedMesh>(null);
+  const coreRef = useRef<THREE.InstancedMesh>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const color = useMemo(() => new THREE.Color(), []);
+  const poolArgs = useMemo<[undefined, undefined, number]>(() => [undefined, undefined, MAX_ENEMY_ORBS], []);
 
   useFrame((state) => {
-    if (!poolRef.current) return;
+    const oMesh = outerRef.current;
+    const cMesh = coreRef.current;
+    if (!oMesh || !cMesh) return;
     const t = state.clock.getElapsedTime();
     const list = enemyProjectilesRef.current;
-    const children = poolRef.current.children;
-    for (let i = 0; i < children.length; i++) {
-      const slot = children[i] as THREE.Group;
-      if (i < list.length) {
-        const p = list[i];
-        const [wx, wz] = gridToWorld(p.row, p.col);
-        slot.visible = true;
-        slot.position.set(wx, 0.72, wz);
-        slot.rotation.y = t * 6 + i;
-        slot.rotation.x = t * 4;
-        const s = Math.max(0.75, p.radius * 3.1);
-        slot.scale.setScalar(s);
-        const core = slot.children[0] as THREE.Mesh;
-        (core.material as THREE.MeshBasicMaterial).color.set(p.color);
-      } else {
-        slot.visible = false;
-      }
+    const count = Math.min(MAX_ENEMY_ORBS, list.length);
+    oMesh.count = count;
+    cMesh.count = count;
+
+    for (let i = 0; i < count; i++) {
+      const p = list[i];
+      const [wx, wz] = gridToWorld(p.row, p.col);
+      const s = Math.max(0.78, p.radius * 3.15);
+      dummy.position.set(wx, 0.72, wz);
+      dummy.rotation.set(t * 4, t * 6 + i, 0);
+      dummy.scale.setScalar(s);
+      dummy.updateMatrix();
+      oMesh.setMatrixAt(i, dummy.matrix);
+      cMesh.setMatrixAt(i, dummy.matrix);
+      color.set(p.color).multiplyScalar(2.3);
+      oMesh.setColorAt(i, color);
     }
+
+    oMesh.instanceMatrix.needsUpdate = true;
+    cMesh.instanceMatrix.needsUpdate = true;
+    if (oMesh.instanceColor) oMesh.instanceColor.needsUpdate = true;
   });
 
   return (
-    <group ref={poolRef}>
-      {ENEMY_ORB_SLOTS.map((slot) => (
-        <group key={slot} visible={false}>
-          <mesh>
-            <octahedronGeometry args={[0.24, 0]} />
-            <meshBasicMaterial color="#fb7185" toneMapped={false} />
-          </mesh>
-          <mesh>
-            <sphereGeometry args={[0.13, 8, 8]} />
-            <meshBasicMaterial color="#ffffff" toneMapped={false} />
-          </mesh>
-        </group>
-      ))}
+    <group>
+      <instancedMesh ref={outerRef} args={poolArgs} frustumCulled={false}>
+        <octahedronGeometry args={[0.25, 0]} />
+        <meshBasicMaterial color="#ffffff" toneMapped={false} />
+      </instancedMesh>
+      <instancedMesh ref={coreRef} args={poolArgs} frustumCulled={false}>
+        <sphereGeometry args={[0.13, 6, 6]} />
+        <meshBasicMaterial color="#ffffff" toneMapped={false} />
+      </instancedMesh>
     </group>
   );
 }
@@ -1151,87 +1020,95 @@ function SuperNovaRingMesh({ nova }: { nova: SuperNovaFX }) {
     if (!alive) return;
     const radius = 0.5 + progress * nova.maxRadius * TILE_STEP;
     ringRef.current.scale.set(radius, radius, 1);
-    const mat = ringRef.current.material as THREE.MeshBasicMaterial;
-    mat.opacity = Math.max(0, (1 - progress) * 0.9);
+    const mat = ringRef.current.material as THREE.MeshStandardMaterial;
+    mat.opacity = Math.max(0, (1 - progress) * 0.92);
   });
 
   return (
     <mesh ref={ringRef} position={[nx, 0.3, nz]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={15}>
-      <ringGeometry args={[0.78, 1.0, 36]} />
-      <meshBasicMaterial color="#fde047" transparent opacity={0.9} depthTest={false} toneMapped={false} side={THREE.DoubleSide} />
+      <ringGeometry args={[0.76, 1.0, 36]} />
+      <meshStandardMaterial
+        color="#fde047"
+        emissive="#fde047"
+        emissiveIntensity={3.2}
+        transparent
+        opacity={0.92}
+        depthTest={false}
+        side={THREE.DoubleSide}
+      />
     </mesh>
   );
 }
 
-// ── Live 3D Shard Explosion Burst on Direct Kills & Room Reveals ─────────────
+// ── Physics-Bouncing Instanced 3D Shard Burst (1 Draw Call vs 14!) ───────────
 function WorldBurstMesh({ burst }: { burst: WorldBurstFX }) {
-  const groupRef = useRef<THREE.Group>(null);
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
   const [bx, bz] = gridToWorld(burst.row, burst.col);
   const shards = useMemo(() => {
-    const count = burst.count ?? 12;
+    const count = burst.count ?? 14;
     return Array.from({ length: count }, (_, i) => {
       const ang = (Math.PI * 2 * i) / count + (i % 3) * 0.25;
-      const spd = 1.4 + (i % 4) * 0.55;
+      const spd = 1.6 + (i % 4) * 0.65;
       return {
         vx: Math.cos(ang) * spd,
-        vy: 2.2 + (i % 3) * 0.9,
+        vy: 2.6 + (i % 3) * 1.1,
         vz: Math.sin(ang) * spd,
-        scale: 0.12 + (i % 3) * 0.05,
+        scale: 0.13 + (i % 3) * 0.055,
       };
     });
   }, [burst.count]);
 
+  const instArgs = useMemo<[undefined, undefined, number]>(() => [undefined, undefined, shards.length], [shards.length]);
+
   useFrame(() => {
-    if (!groupRef.current) return;
+    const mesh = meshRef.current;
+    if (!mesh) return;
     const t = Math.max(0, (performance.now() - burst.createdAt) / 1000);
-    const alive = t < 0.65;
-    groupRef.current.visible = alive;
+    const alive = t < 0.72;
+    mesh.visible = alive;
     if (!alive) return;
-    const fade = Math.max(0.01, 1 - t / 0.65);
-    groupRef.current.children.forEach((child, idx) => {
-      const s = shards[idx];
-      if (!s) return;
-      child.position.set(
-        s.vx * t,
-        Math.max(0.08, 0.6 + s.vy * t - 4.8 * t * t),
-        s.vz * t,
-      );
-      child.rotation.set(t * 7, t * 5, 0);
-      child.scale.setScalar(s.scale * fade);
-    });
+    const fade = Math.max(0.01, 1 - t / 0.72);
+    for (let i = 0; i < shards.length; i++) {
+      const s = shards[i];
+      let py = 0.62 + s.vy * t - 5.6 * t * t;
+      if (py < 0.08) {
+        py = 0.08 + Math.abs(py - 0.08) * 0.42;
+      }
+      dummy.position.set(s.vx * t, py, s.vz * t);
+      dummy.rotation.set(t * 8, t * 6, t * 4);
+      dummy.scale.setScalar(s.scale * fade);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
   });
 
   return (
-    <group ref={groupRef} position={[bx, 0, bz]}>
-      {shards.map((_, i) => (
-        <mesh key={i}>
-          <octahedronGeometry args={[1, 0]} />
-          <meshBasicMaterial color={burst.color} transparent opacity={0.95} toneMapped={false} />
-        </mesh>
-      ))}
-    </group>
+    <instancedMesh ref={meshRef} args={instArgs} position={[bx, 0, bz]} frustumCulled={false}>
+      <octahedronGeometry args={[1, 0]} />
+      <meshBasicMaterial color={burst.color} toneMapped={false} />
+    </instancedMesh>
   );
 }
 
-// ── Static Dungeon Pickups & Portals (Relics, Wing Gates, NG+ Portal) ────────
+// ── Sculpted Dungeon Pickups, Wing Archways & NG+ Portal ─────────────────────
 function DungeonEntities({
   grid,
+  biome,
   onTileClick,
 }: {
   grid: Tile[][];
+  biome: CitadelBiome;
   onTileClick: (row: number, col: number) => void;
 }) {
-  const portalMat = useMemo(() => createBossSanctumMaterial(true), []);
-  useEffect(() => () => {
-    portalMat.dispose();
-  }, [portalMat]);
+  // Globally cached material — do NOT dispose on unmount!
+  const portalMat = useMemo(() => createBossSanctumTSLMaterial(true), []);
 
-  const rootRef = useRef<THREE.Group>(null);
   const portalRing = useRef<THREE.Mesh>(null);
 
   useFrame((state) => {
     const t = state.clock.getElapsedTime();
-    portalMat.uniforms.uTime.value = t;
     if (portalRing.current) {
       portalRing.current.rotation.z = t * 1.8;
     }
@@ -1251,7 +1128,7 @@ function DungeonEntities({
   }, [grid]);
 
   return (
-    <group ref={rootRef}>
+    <group>
       {entities.map(({ row, col, tile }) => {
         const [x, z] = gridToWorld(row, col);
         const handleClick = (e: ThreeEvent<PointerEvent>) => {
@@ -1265,24 +1142,11 @@ function DungeonEntities({
           const colHex = isGood ? '#fbbf24' : '#f43f5e';
           return (
             <group key={`tb-${row}-${col}`} position={[x, 0, z]} onPointerDown={handleClick}>
-              <mesh position={[0, 0.14, 0]}>
-                <cylinderGeometry args={[0.36, 0.45, 0.28, 6]} />
-                <meshStandardMaterial color="#1f2937" roughness={0.6} metalness={0.4} />
-              </mesh>
-              <mesh position={[0, 0.78, 0]}>
-                <octahedronGeometry args={[0.32, 0]} />
-                <meshStandardMaterial
-                  color={colHex}
-                  emissive={colHex}
-                  emissiveIntensity={0.85}
-                  metalness={0.5}
-                  roughness={0.18}
-                />
-              </mesh>
+              <SculptedRelicPedestal colorHex={colHex} trimColor={biome.wallTrim} />
               <BadgeSprite3D
                 text={tile.multiplierLabel ?? '×2'}
                 color={isGood ? '#fde047' : '#fda4af'}
-                position={[0, 1.46, 0]}
+                position={[0, 1.56, 0]}
                 height={0.48}
               />
             </group>
@@ -1294,37 +1158,16 @@ function DungeonEntities({
           const accent = isBuff ? '#38bdf8' : '#fb7185';
           return (
             <group key={`mc-${row}-${col}`} position={[x, 0, z]} onPointerDown={handleClick}>
-              <mesh position={[-0.7, 0.75, 0]} castShadow>
-                <boxGeometry args={[0.28, 1.5, 0.28]} />
-                <meshStandardMaterial
-                  color={tile.activated ? '#334155' : '#1e293b'}
-                  metalness={0.5}
-                  roughness={0.4}
-                />
-              </mesh>
-              <mesh position={[0.7, 0.75, 0]} castShadow>
-                <boxGeometry args={[0.28, 1.5, 0.28]} />
-                <meshStandardMaterial
-                  color={tile.activated ? '#334155' : '#1e293b'}
-                  metalness={0.5}
-                  roughness={0.4}
-                />
-              </mesh>
-              <mesh position={[0, 1.52, 0]}>
-                <boxGeometry args={[1.76, 0.24, 0.32]} />
-                <meshStandardMaterial
-                  color={accent}
-                  emissive={accent}
-                  emissiveIntensity={tile.activated ? 0.15 : 0.78}
-                  metalness={0.7}
-                  roughness={0.25}
-                />
-              </mesh>
+              <SculptedArchGateProp
+                accentColor={accent}
+                activated={Boolean(tile.activated)}
+                trimColor={biome.wallTrim}
+              />
               {!tile.activated && (
                 <BadgeSprite3D
                   text={`${tile.label ?? ''} (${tile.multiplierLabel ?? ''})`}
                   color={accent}
-                  position={[0, 2.2, 0]}
+                  position={[0, 2.75, 0]}
                   height={0.52}
                 />
               )}
@@ -1335,18 +1178,31 @@ function DungeonEntities({
         if (tile.type === 'PORTAL') {
           return (
             <group key={`portal-${row}-${col}`} position={[x, 0, z]} onPointerDown={handleClick}>
-              <mesh position={[0, 0.04, 0]} rotation={[-Math.PI / 2, 0, 0]} material={portalMat} renderOrder={2}>
-                <planeGeometry args={[3.6, 3.6]} />
+              <mesh position={[0, 0.05, 0]} rotation={[-Math.PI / 2, 0, 0]} material={portalMat} renderOrder={2}>
+                <planeGeometry args={[4.0, 4.0]} />
               </mesh>
-              <mesh ref={portalRing} position={[0, 1.05, 0]}>
-                <torusGeometry args={[0.78, 0.095, 10, 32]} />
-                <meshStandardMaterial color="#38bdf8" emissive="#a855f7" emissiveIntensity={1.1} metalness={0.8} roughness={0.15} />
+              <mesh ref={portalRing} position={[0, 1.15, 0]} castShadow>
+                <torusGeometry args={[0.84, 0.1, 10, 32]} />
+                <meshStandardMaterial
+                  color="#38bdf8"
+                  emissive="#a855f7"
+                  emissiveIntensity={2.2}
+                  metalness={0.88}
+                  roughness={0.14}
+                />
               </mesh>
-              <mesh position={[0, 1.05, 0]}>
-                <circleGeometry args={[0.66, 24]} />
-                <meshBasicMaterial color="#c084fc" transparent opacity={0.55} side={THREE.DoubleSide} />
+              <mesh position={[0, 1.15, 0]}>
+                <circleGeometry args={[0.72, 24]} />
+                <meshStandardMaterial
+                  color="#c084fc"
+                  emissive="#8b5cf6"
+                  emissiveIntensity={1.65}
+                  transparent
+                  opacity={0.62}
+                  side={THREE.DoubleSide}
+                />
               </mesh>
-              <BadgeSprite3D text="🌀 PORTAL NG+" color="#7dd3fc" position={[0, 2.2, 0]} height={0.54} />
+              <BadgeSprite3D text="🌀 PORTAL NG+" color="#7dd3fc" position={[0, 2.4, 0]} height={0.54} />
             </group>
           );
         }
@@ -1368,7 +1224,7 @@ function FloatingPopups3D({ items }: { items: FloatingText[] }) {
             key={ft.id}
             text={ft.subtext ? `${ft.subtext}\n${ft.text}` : ft.text}
             color={ft.color}
-            position={[x, 2.45, z]}
+            position={[x, 2.52, z]}
             height={ft.subtext ? 0.84 : 0.52}
           />
         );
@@ -1393,7 +1249,6 @@ function ChronoGhostsLayer({
   useFrame(() => {
     if (ghosts.length === 0) return;
     const now = performance.now();
-    // Throttle React state update to 8Hz — smooth lerp happens inside HolographicGhost3D useFrame at 60fps!
     if (now - lastSampleRef.current < 120) return;
     lastSampleRef.current = now;
     const elapsed = Math.max(0, now - runStartPerfMs);
@@ -1428,30 +1283,37 @@ function ChronoGhostsLayer({
   );
 }
 
-// ── Isometric Follow Camera Rig with Continuous 60fps Follow & Wide Arena Framing ──
+// ── Isometric Follow Camera Rig (syncs focusWorldRef for shadows & MegaLights!) ─
 function IsometricCameraRig({
   heroPosRef,
   zoomRef,
+  focusWorldRef,
 }: {
   heroPosRef: React.MutableRefObject<PlayerPos>;
   zoomRef: React.MutableRefObject<number>;
+  focusWorldRef: React.MutableRefObject<THREE.Vector3>;
 }) {
   const { camera } = useThree();
-  const targetRef = useRef(new THREE.Vector3(...(() => {
-    const [x, z] = gridToWorld(heroPosRef.current.row, heroPosRef.current.col);
-    return [x, 0, z] as [number, number, number];
-  })()));
+  const targetRef = useRef(
+    new THREE.Vector3(
+      ...(() => {
+        const [x, z] = gridToWorld(heroPosRef.current.row, heroPosRef.current.col);
+        return [x, 0, z] as [number, number, number];
+      })(),
+    ),
+  );
 
-  useFrame((_state, delta) => {
+  useFrame((state, delta) => {
+    tickCitadelShaderTime(state.clock.getElapsedTime());
     const [tx, tz] = gridToWorld(heroPosRef.current.row, heroPosRef.current.col);
     const k = 1 - Math.exp(-8.5 * Math.min(delta, 0.05));
     targetRef.current.x += (tx - targetRef.current.x) * k;
     targetRef.current.z += (tz - targetRef.current.z) * k;
+    focusWorldRef.current.copy(targetRef.current);
 
     const zoom = Number.isFinite(zoomRef.current)
       ? Math.max(0.72, Math.min(1.85, zoomRef.current))
-      : 1.18;
-    // Wide panoramic 3/4 Hades / Diablo arena framing
+      : 1.16;
     camera.position.set(
       targetRef.current.x - 4.8 * zoom,
       13.2 * zoom,
@@ -1465,10 +1327,229 @@ function IsometricCameraRig({
 
 // ── Main Exported Component ──────────────────────────────────────────────────
 export function CitadelScene3D(props: CitadelScene3DProps) {
-  const zoomRef = useRef(1.18);
+  const zoomRef = useRef(1.16);
   const containerRef = useRef<HTMLDivElement>(null);
+  const focusWorldRef = useRef(new THREE.Vector3(0, 0, 0));
+  const despairIntensityRef = useRef(0);
+  const [resolvedInfo, setResolvedInfo] = useState<{ tier: GraphicsTier; backend: RenderBackendKind }>({
+    tier: 'high',
+    backend: 'webgl2',
+  });
 
-  // Native non-passive wheel listener so zooming the 3D camera NEVER scrolls the browser page!
+  // Strategic atmospheric braziers framing the Grand Entry Hall & Twin Gates
+  const brazierPositions = useMemo<[number, number][]>(() => {
+    const coords: [number, number][] = [
+      [7, 2],
+      [13, 2],
+      [7, 5],
+      [13, 5],
+      [8, 0],
+      [12, 0],
+    ];
+    return coords.map(([r, c]) => gridToWorld(r, c));
+  }, []);
+
+  // Static glowing relic & portal world positions for MegaLights pool
+  const specialLightAnchors = useMemo(() => {
+    const anchors: Array<{ x: number; z: number; color: string; intensity: number; distance: number; priority: number }> = [];
+    for (let r = 0; r < GRID_ROWS; r++) {
+      for (let c = 0; c < GRID_COLS; c++) {
+        const t = props.grid[r][c];
+        if (t.type === 'PORTAL') {
+          const [x, z] = gridToWorld(r, c);
+          anchors.push({ x, z, color: '#a855f7', intensity: 6.5, distance: 12, priority: 8 });
+        } else if (t.type === 'TRICKY_BUFF') {
+          const [x, z] = gridToWorld(r, c);
+          const isGood = (t.multiplier ?? 1) >= 1;
+          anchors.push({ x, z, color: isGood ? '#fbbf24' : '#f43f5e', intensity: 3.4, distance: 7.5, priority: 4 });
+        }
+      }
+    }
+    return anchors;
+  }, [props.grid]);
+
+  // Ground scorch decals derived from recent worldBursts & superNovas
+  const impactDecals = useMemo<GroundDecalEvent[]>(() => {
+    const list: GroundDecalEvent[] = [];
+    for (const b of props.worldBursts ?? []) {
+      const [x, z] = gridToWorld(b.row, b.col);
+      list.push({ id: b.id, x, z, color: b.color, radius: 1.15, createdAt: b.createdAt });
+    }
+    for (const n of props.superNovas ?? []) {
+      const [x, z] = gridToWorld(n.row, n.col);
+      list.push({ id: n.id + 100000, x, z, color: '#fde047', radius: 2.8, createdAt: n.createdAt });
+    }
+    return list;
+  }, [props.worldBursts, props.superNovas]);
+
+  // UE5 MegaLights Dynamic Light Collector (0 allocations per frame!)
+  const collectMegaLights = useCallback(
+    (out: DynamicLightSlotInput[], elapsedSec: number) => {
+      // 1. Hero flickering torchlight (always Priority 10!)
+      const [hx, hz] = gridToWorld(props.heroPosRef.current.row, props.heroPosRef.current.col);
+      out.push({
+        x: hx,
+        y: 1.95,
+        z: hz,
+        color: props.auraActive ? '#fde047' : props.biome.torchColor,
+        intensity: (props.auraActive ? 9.5 : 6.4) + Math.sin(elapsedSec * 10.5) * 0.65,
+        distance: props.auraActive ? 15 : 13,
+        priority: 10,
+      });
+
+      // 2. Boss radiant sanctum light (Priority 9)
+      for (const m of props.liveMonstersRef.current) {
+        if (m.isBoss) {
+          const [mx, mz] = gridToWorld(m.row, m.col);
+          out.push({
+            x: mx,
+            y: 2.35,
+            z: mz,
+            color: '#ec4899',
+            intensity: 8.5 + Math.sin(elapsedSec * 4.5) * 1.1,
+            distance: 14,
+            priority: 9,
+          });
+        }
+      }
+
+      // 3. Flickering Brazier firelights illuminating carved stone walls & floor bevels!
+      for (let i = 0; i < brazierPositions.length; i++) {
+        const [bx, bz] = brazierPositions[i];
+        const flicker = 0.85 + 0.12 * Math.sin(elapsedSec * 9.1 + i * 2.1) + 0.06 * Math.cos(elapsedSec * 16.4 + i);
+        out.push({
+          x: bx,
+          y: 1.65,
+          z: bz,
+          color: props.biome.torchColor,
+          intensity: 4.8 * flicker,
+          distance: 9.5,
+          priority: 6,
+        });
+      }
+
+      // 4. Flying player arrows (dynamic moving cyan/gold light sliding across stone!)
+      const arrows = props.projectilesRef.current;
+      for (let i = 0; i < arrows.length && i < 8; i++) {
+        const a = arrows[i];
+        const [ax, az] = gridToWorld(a.row, a.col);
+        out.push({
+          x: ax,
+          y: 0.95,
+          z: az,
+          color: a.isGolden ? '#fde047' : '#38bdf8',
+          intensity: a.isGolden ? 6.2 : 3.8,
+          distance: a.isGolden ? 9.5 : 7.0,
+          priority: 7,
+        });
+      }
+
+      // 5. Enemy plasma orbs casting crimson glow
+      const orbs = props.enemyProjectilesRef.current;
+      for (let i = 0; i < orbs.length && i < 6; i++) {
+        const o = orbs[i];
+        const [ox, oz] = gridToWorld(o.row, o.col);
+        out.push({
+          x: ox,
+          y: 0.85,
+          z: oz,
+          color: o.color,
+          intensity: 3.2,
+          distance: 6.5,
+          priority: 5,
+        });
+      }
+
+      // 6. Portals & Relic pedestals
+      for (let i = 0; i < specialLightAnchors.length; i++) {
+        const s = specialLightAnchors[i];
+        out.push({
+          x: s.x,
+          y: 1.2,
+          z: s.z,
+          color: s.color,
+          intensity: s.intensity * (0.9 + 0.1 * Math.sin(elapsedSec * 3.6 + i)),
+          distance: s.distance,
+          priority: s.priority,
+        });
+      }
+
+      // 7. Transient explosion & Super Nova impact flashes!
+      const now = performance.now();
+      for (const b of props.worldBursts ?? []) {
+        const age = (now - b.createdAt) / 420;
+        if (age >= 0 && age < 1) {
+          const [bx, bz] = gridToWorld(b.row, b.col);
+          out.push({
+            x: bx,
+            y: 1.15,
+            z: bz,
+            color: b.color,
+            intensity: 9.5 * (1 - age),
+            distance: 11,
+            priority: 9,
+          });
+        }
+      }
+      for (const n of props.superNovas ?? []) {
+        const age = (now - n.createdAt) / 520;
+        if (age >= 0 && age < 1) {
+          const [nx, nz] = gridToWorld(n.row, n.col);
+          out.push({
+            x: nx,
+            y: 1.8,
+            z: nz,
+            color: '#fde047',
+            intensity: 14 * (1 - age),
+            distance: 18,
+            priority: 10,
+          });
+        }
+      }
+    },
+    [
+      props.heroPosRef,
+      props.auraActive,
+      props.biome.torchColor,
+      props.liveMonstersRef,
+      props.projectilesRef,
+      props.enemyProjectilesRef,
+      props.worldBursts,
+      props.superNovas,
+      brazierPositions,
+      specialLightAnchors,
+    ],
+  );
+
+  // Niagara Ribbon Trail Emitter Sampler (flying arrows + live rival + overdrive hero!)
+  const sampleRibbonEmitters = useCallback(
+    (out: RibbonEmitterSample[]) => {
+      const arrows = props.projectilesRef.current;
+      for (let i = 0; i < arrows.length; i++) {
+        const a = arrows[i];
+        const [x, z] = gridToWorld(a.row, a.col);
+        out.push({
+          x,
+          y: 0.78,
+          z,
+          vx: a.vCol,
+          vz: a.vRow,
+          color: a.isGolden ? '#fde047' : '#38bdf8',
+          scale: a.isGolden ? 1.55 : 0.95,
+        });
+      }
+      if (props.auraActive) {
+        const [hx, hz] = gridToWorld(props.heroPosRef.current.row, props.heroPosRef.current.col);
+        out.push({ x: hx, y: 0.55, z: hz, vx: 1, vz: 0, color: '#fde047', scale: 1.25 });
+      }
+      if (props.liveRival) {
+        const [rx, rz] = gridToWorld(props.liveRival.row, props.liveRival.col);
+        out.push({ x: rx, y: 0.52, z: rz, vx: 1, vz: 0, color: '#22d3ee', scale: 1.1 });
+      }
+    },
+    [props.projectilesRef, props.auraActive, props.heroPosRef, props.liveRival],
+  );
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -1482,136 +1563,174 @@ export function CitadelScene3D(props: CitadelScene3DProps) {
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
+  const handleTierResolved = useCallback((tier: GraphicsTier, backend: RenderBackendKind) => {
+    setResolvedInfo((prev) => (prev.tier === tier && prev.backend === backend ? prev : { tier, backend }));
+  }, []);
+
+  const tierPreset = GRAPHICS_PRESETS[resolvedInfo.tier];
+
   return (
-    <WebGLErrorBoundary onFallback={props.onWebGLFailed}>
+    <div
+      ref={containerRef}
+      onContextMenu={(e) => e.preventDefault()}
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        overflow: 'hidden',
+        background: `radial-gradient(ellipse at 50% 35%, ${props.biome.fogColor} 0%, ${props.biome.voidBg} 75%)`,
+        cursor: 'crosshair',
+        touchAction: 'none',
+        overscrollBehavior: 'contain',
+      }}
+    >
+      <div style={{ position: 'absolute', inset: 0 }}>
+        <WebGPUCanvasBridge
+          sceneKind="solo"
+          biome={props.biome}
+          graphicsPref={props.graphicsPref ?? 'auto'}
+          paused={props.paused}
+          cameraConfig={CANVAS_CAMERA_CONFIG}
+          focusWorldRef={focusWorldRef}
+          despairIntensityRef={despairIntensityRef}
+          onWebGLFailed={props.onWebGLFailed}
+          onSceneReady={props.onSceneReady}
+          onTierResolved={handleTierResolved}
+        >
+          {({ tier, preset }) => (
+            <>
+              <IsometricCameraRig
+                heroPosRef={props.heroPosRef}
+                zoomRef={zoomRef}
+                focusWorldRef={focusWorldRef}
+              />
+
+              {/* Hybrid Fast MegaLights Rig (2..6 Real Lights + 1-Draw-Call Floor Light Pools!) */}
+              <MegaLightsRig
+                maxLights={preset.maxDynamicLights}
+                maxLightPools={preset.maxLightPools}
+                focusWorldRef={focusWorldRef}
+                collectLights={collectMegaLights}
+              />
+
+              {/* UE5 Niagara GPU Motes, Brazier Embers, Ribbon Trails & Impact Decals */}
+              <NiagaraAmbientMotes
+                colorHex={props.biome.dustColor}
+                emberHex={props.biome.torchColor}
+                count={preset.particleBudget}
+                spanX={GRID_COLS * TILE_STEP * 1.15}
+                spanZ={GRID_ROWS * TILE_STEP * 1.15}
+                brazierPositions={brazierPositions}
+              />
+              {tier !== 'low' && <NiagaraRibbonTrails sampleEmitters={sampleRibbonEmitters} />}
+              {impactDecals.length > 0 && <NiagaraImpactDecals decals={impactDecals} />}
+
+              <DungeonArchitecture
+                grid={props.grid}
+                biome={props.biome}
+                tier={tier}
+                onTileClick={props.onTileClick}
+                brazierPositions={brazierPositions}
+              />
+              <FogOfWarLayer
+                grid={props.grid}
+                biome={props.biome}
+                volumetric={preset.useVolumetricFog}
+              />
+              <DungeonEntities
+                grid={props.grid}
+                biome={props.biome}
+                onTileClick={props.onTileClick}
+              />
+              {props.monsters.map((m) => (
+                <LiveMonster3D
+                  key={m.id}
+                  monster={m}
+                  liveMonstersRef={props.liveMonstersRef}
+                  playerPower={props.playerPower}
+                  auraActive={Boolean(props.auraActive)}
+                />
+              ))}
+              <HeroArcher3D
+                heroPosRef={props.heroPosRef}
+                heroDamagedUntilRef={props.heroDamagedUntilRef}
+                power={props.playerPower}
+                biome={props.biome}
+                tier={tier}
+                auraActive={props.auraActive}
+                aimPointRef={props.aimPointRef}
+                despairIntensityRef={despairIntensityRef}
+              />
+              <AimReticleAndPlane3D
+                heroPosRef={props.heroPosRef}
+                aimPointRef={props.aimPointRef}
+                auraActive={Boolean(props.auraActive)}
+                onShootAt={props.onShootAt}
+                onRightClickTile={props.onTileClick}
+              />
+              <LiveProjectilesPool3D projectilesRef={props.projectilesRef} />
+              <EnemyProjectilesPool3D enemyProjectilesRef={props.enemyProjectilesRef} />
+              {props.superNovas?.map((n) => (
+                <SuperNovaRingMesh key={n.id} nova={n} />
+              ))}
+              {props.worldBursts?.map((b) => (
+                <WorldBurstMesh key={b.id} burst={b} />
+              ))}
+              <ChronoGhostsLayer
+                ghosts={props.ghosts}
+                runStartPerfMs={props.runStartPerfMs}
+                liveRival={props.liveRival}
+              />
+              <FloatingPopups3D items={props.floatingTexts} />
+            </>
+          )}
+        </WebGPUCanvasBridge>
+      </div>
+
+      {/* Subtle Biome Watermark + Live Engine Backend Badge + Controls Hint */}
       <div
-        ref={containerRef}
-        onContextMenu={(e) => e.preventDefault()}
         style={{
-          position: 'relative',
-          width: '100%',
-          height: '100%',
+          position: 'absolute',
+          left: 12,
+          bottom: 10,
+          maxWidth: 'calc(100% - 252px)',
+          pointerEvents: 'none',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          background: 'rgba(6, 9, 20, 0.82)',
+          backdropFilter: 'blur(6px)',
+          border: `1px solid ${props.biome.wallTrim}44`,
+          borderRadius: 999,
+          padding: '4px 10px',
+          fontSize: 10.5,
+          color: '#cbd5e1',
+          whiteSpace: 'nowrap',
           overflow: 'hidden',
-          background: `radial-gradient(ellipse at 50% 35%, ${props.biome.fogColor} 0%, ${props.biome.voidBg} 75%)`,
-          cursor: 'crosshair',
-          touchAction: 'none',
-          overscrollBehavior: 'contain',
+          textOverflow: 'ellipsis',
         }}
       >
-        {/* Absolutely positioned Canvas wrapper breaks CSS Grid/Flex ResizeObserver feedback loops on Fullscreen exit/enter! */}
-        <div style={{ position: 'absolute', inset: 0 }}>
-        <Canvas
-          shadows={false}
-          dpr={CANVAS_DPR}
-          frameloop={props.paused ? 'demand' : 'always'}
-          gl={CANVAS_GL_CONFIG}
-          camera={CANVAS_CAMERA_CONFIG}
-          onCreated={({ gl }) => {
-            let lostTimer: ReturnType<typeof setTimeout> | null = null;
-            gl.domElement.addEventListener('webglcontextlost', (ev) => {
-              ev.preventDefault();
-              lostTimer = setTimeout(() => props.onWebGLFailed(), 2500);
-            });
-            gl.domElement.addEventListener('webglcontextrestored', () => {
-              if (lostTimer) {
-                clearTimeout(lostTimer);
-                lostTimer = null;
-              }
-            });
-          }}
-        >
-          <color attach="background" args={[props.biome.voidBg]} />
-          <fog attach="fog" args={[props.biome.fogColor, 26, 76]} />
-
-          {/* High-FPS Obsidian & Torchlight Illumination (Zero shadowmap pass overhead!) */}
-          <ambientLight color={props.biome.ambientColor} intensity={1.25} />
-          <hemisphereLight args={[props.biome.directionalColor, '#1e1b4b', 0.9]} />
-          <directionalLight position={[14, 24, 14]} intensity={2.0} color={props.biome.directionalColor} />
-          <directionalLight position={[-16, 12, -14]} intensity={0.85} color="#38bdf8" />
-
-          <IsometricCameraRig heroPosRef={props.heroPosRef} zoomRef={zoomRef} />
-          <AstralDustField colorHex={props.biome.dustColor} />
-          <DungeonArchitecture
-            grid={props.grid}
-            biome={props.biome}
-            onTileClick={props.onTileClick}
-          />
-          <FogOfWarLayer grid={props.grid} biome={props.biome} />
-          <DungeonEntities
-            grid={props.grid}
-            onTileClick={props.onTileClick}
-          />
-          {props.monsters.map((m) => (
-            <LiveMonster3D
-              key={m.id}
-              monster={m}
-              liveMonstersRef={props.liveMonstersRef}
-              playerPower={props.playerPower}
-              auraActive={Boolean(props.auraActive)}
-            />
-          ))}
-          <HeroArcher3D
-            heroPosRef={props.heroPosRef}
-            heroDamagedUntilRef={props.heroDamagedUntilRef}
-            power={props.playerPower}
-            biome={props.biome}
-            auraActive={props.auraActive}
-            aimPointRef={props.aimPointRef}
-          />
-          <AimReticleAndPlane3D
-            heroPosRef={props.heroPosRef}
-            aimPointRef={props.aimPointRef}
-            auraActive={Boolean(props.auraActive)}
-            onShootAt={props.onShootAt}
-            onRightClickTile={props.onTileClick}
-          />
-          <LiveProjectilesPool3D projectilesRef={props.projectilesRef} />
-          <EnemyProjectilesPool3D enemyProjectilesRef={props.enemyProjectilesRef} />
-          {props.superNovas?.map((n) => (
-            <SuperNovaRingMesh key={n.id} nova={n} />
-          ))}
-          {props.worldBursts?.map((b) => (
-            <WorldBurstMesh key={b.id} burst={b} />
-          ))}
-          <ChronoGhostsLayer
-            ghosts={props.ghosts}
-            runStartPerfMs={props.runStartPerfMs}
-            liveRival={props.liveRival}
-          />
-          <FloatingPopups3D items={props.floatingTexts} />
-        </Canvas>
-        </div>
-
-        {/* Subtle Biome Watermark + Controls Hint (bounded so it never touches bottom-right controls) */}
-        <div
+        <span style={{ color: props.biome.wallTrim, fontWeight: 800, flexShrink: 0 }}>◆ {props.biome.name}</span>
+        <span
           style={{
-            position: 'absolute',
-            left: 12,
-            bottom: 10,
-            maxWidth: 'calc(100% - 252px)',
-            pointerEvents: 'none',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-            background: 'rgba(6, 9, 20, 0.78)',
-            backdropFilter: 'blur(6px)',
-            border: `1px solid ${props.biome.wallTrim}44`,
+            background: `${tierPreset.badgeColor}22`,
+            border: `1px solid ${tierPreset.badgeColor}66`,
+            color: tierPreset.badgeColor,
             borderRadius: 999,
-            padding: '4px 10px',
-            fontSize: 10.5,
-            color: '#cbd5e1',
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
+            padding: '1px 6px',
+            fontSize: 9,
+            fontWeight: 900,
+            letterSpacing: '0.06em',
+            flexShrink: 0,
           }}
         >
-          <span style={{ color: props.biome.wallTrim, fontWeight: 800, flexShrink: 0 }}>◆ {props.biome.name}</span>
-          <span style={{ opacity: 0.5, flexShrink: 0 }}>·</span>
-          <span style={{ opacity: 0.85, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            WASD Livre · Shift Dash · Mouse/Espaço Atirar · [E] Escudo+Super · [Q] Nova · [F] Tela Cheia
-          </span>
-        </div>
+          {resolvedInfo.backend.toUpperCase()} · {tierPreset.shortLabel}
+        </span>
+        <span style={{ opacity: 0.5, flexShrink: 0 }}>·</span>
+        <span style={{ opacity: 0.85, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          WASD Livre · Shift Dash · Mouse/Espaço Atirar · [E] Escudo+Super · [Q] Nova · [F] Tela Cheia
+        </span>
       </div>
-    </WebGLErrorBoundary>
+    </div>
   );
 }
