@@ -20,7 +20,7 @@ import {
   resolveGraphicsTier,
   saveGraphicsPreference,
 } from '../scene3d/core/graphicsQuality';
-import { AscensionPvPClient, createPvPRoom, resolvePvPRoom } from './pvpClient';
+import { AscensionPvPClient, createPvPRoom, quickPlayPvP, resolvePvPRoom } from './pvpClient';
 import { PvPLobbyModal } from './PvPLobbyModal';
 import { PvPMinimap } from './PvPMinimap';
 import { PvPScoreboardModal } from './PvPScoreboardModal';
@@ -356,7 +356,12 @@ export function LogicAscensionPvP({ initialJoinCode, onExitToMenu }: LogicAscens
     [handleServerMessage, nickname],
   );
 
-  const handleCreateRoom = async (opts: { preset: PvPPreset; fillBots: boolean; durationSec: number }) => {
+  const handleCreateRoom = async (opts: {
+    preset: PvPPreset;
+    fillBots: boolean;
+    isPrivate: boolean;
+    durationSec: number;
+  }) => {
     setBusy(true);
     setError(null);
     try {
@@ -364,6 +369,7 @@ export function LogicAscensionPvP({ initialJoinCode, onExitToMenu }: LogicAscens
         hostNickname: nickname.trim() || 'Arqueiro',
         preset: opts.preset,
         fillBots: opts.fillBots,
+        isPrivate: opts.isPrivate,
         durationSec: opts.durationSec,
       });
       connectToRoom(created);
@@ -373,6 +379,36 @@ export function LogicAscensionPvP({ initialJoinCode, onExitToMenu }: LogicAscens
       setBusy(false);
     }
   };
+
+  const handleQuickPlay = useCallback(
+    async (opts: { fillBots: boolean; preset?: PvPPreset }) => {
+      setBusy(true);
+      setError(null);
+      try {
+        const matched = await quickPlayPvP({
+          nickname: nickname.trim() || 'Arqueiro',
+          fillBots: opts.fillBots,
+          preset: opts.preset ?? '5v5',
+        });
+        worldRef.current = createInitialPvPWorld();
+        setMatchOver(null);
+        setActiveChannel(null);
+        setLoadingStatus(null);
+        setPhase(matched.state === 'playing' ? 'playing' : 'lobby');
+        connectToRoom(matched);
+        if (matched.action === 'joined_live') {
+          showToast('⚡ Entrando na arena ao vivo substituindo um Bot!', '#4ade80');
+        } else if (matched.action === 'joined_lobby') {
+          showToast(`⚡ Arena encontrada (${matched.short_code})!`, '#38bdf8');
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Servidor de Partida Rápida indisponível.');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [connectToRoom, nickname, showToast],
+  );
 
   const handleJoinRoom = useCallback(
     async (shortCode: string) => {
@@ -639,6 +675,7 @@ export function LogicAscensionPvP({ initialJoinCode, onExitToMenu }: LogicAscens
         isHost={isHost}
         busy={busy}
         error={error}
+        onQuickPlay={(opts) => void handleQuickPlay(opts)}
         onCreateRoom={(opts) => void handleCreateRoom(opts)}
         onJoinRoom={(code) => void handleJoinRoom(code)}
         onUpdateLobby={(cfg) => clientRef.current?.sendLobbyConfig(cfg)}
@@ -1254,7 +1291,9 @@ export function LogicAscensionPvP({ initialJoinCode, onExitToMenu }: LogicAscens
           myPeerId={myPeerId}
           myTeam={myTeam}
           isHost={isHost}
+          isQuickPlay={Boolean(room?.is_quickplay)}
           onRematch={() => clientRef.current?.sendStartMatch()}
+          onNextQuickPlay={() => void handleQuickPlay({ fillBots: room?.fill_bots ?? true, preset: room?.preset ?? '5v5' })}
           onExit={() => {
             clientRef.current?.disconnect();
             onExitToMenu();

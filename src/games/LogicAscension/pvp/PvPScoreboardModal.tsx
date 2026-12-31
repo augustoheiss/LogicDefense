@@ -11,7 +11,9 @@ interface PvPScoreboardModalProps {
   myPeerId: string | null;
   myTeam: PvPTeam;
   isHost: boolean;
+  isQuickPlay?: boolean;
   onRematch: () => void;
+  onNextQuickPlay?: () => void;
   onExit: () => void;
 }
 
@@ -20,7 +22,9 @@ export function PvPScoreboardModal({
   myPeerId,
   myTeam,
   isHost,
+  isQuickPlay = false,
   onRematch,
+  onNextQuickPlay,
   onExit,
 }: PvPScoreboardModalProps) {
   const [tab, setTab] = useState<'board' | 'recap'>('board');
@@ -191,6 +195,24 @@ export function PvPScoreboardModal({
 
         {/* Footer buttons */}
         <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
+          {isQuickPlay && onNextQuickPlay && (
+            <button
+              type="button"
+              onClick={onNextQuickPlay}
+              style={{
+                background: 'linear-gradient(135deg, #f59e0b, #ec4899)',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: 10,
+                padding: '10px 20px',
+                fontSize: 13,
+                fontWeight: 900,
+                cursor: 'pointer',
+              }}
+            >
+              ⚡ Próxima Partida Rápida
+            </button>
+          )}
           {isHost && (
             <button
               type="button"

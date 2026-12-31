@@ -2,7 +2,7 @@
  * Logic Ascension PvP — Authoritative REST + WebSocket Client (`/signal/ascension-pvp/*`)
  */
 
-import type { PvPPreset, PvPRoomSummary, PvPTeam } from './pvpTypes';
+import type { PvPPreset, PvPQuickPlayResponse, PvPRoomSummary, PvPTeam } from './pvpTypes';
 
 function getPvPHttpBase(): string {
   const envBase = (import.meta.env?.VITE_ARCADE_API_BASE as string | undefined) ?? '';
@@ -24,6 +24,7 @@ export async function createPvPRoom(opts: {
   hostNickname: string;
   preset: PvPPreset;
   fillBots: boolean;
+  isPrivate?: boolean;
   durationSec: number;
 }): Promise<PvPRoomSummary & { host_token: string }> {
   const res = await fetch(`${getPvPHttpBase()}/rooms`, {
@@ -33,12 +34,34 @@ export async function createPvPRoom(opts: {
       host_nickname: opts.hostNickname,
       preset: opts.preset,
       fill_bots: opts.fillBots,
+      is_private: opts.isPrivate ?? true,
       duration_sec: opts.durationSec,
     }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: 'Servidor PvP indisponível.' }));
     throw new Error(String(err.detail ?? 'Não foi possível criar sala PvP.'));
+  }
+  return res.json();
+}
+
+export async function quickPlayPvP(opts: {
+  nickname: string;
+  fillBots: boolean;
+  preset?: PvPPreset;
+}): Promise<PvPQuickPlayResponse> {
+  const res = await fetch(`${getPvPHttpBase()}/quickplay`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      nickname: opts.nickname,
+      fill_bots: opts.fillBots,
+      preset: opts.preset ?? '5v5',
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Servidor de Partida Rápida indisponível.' }));
+    throw new Error(String(err.detail ?? 'Não foi possível encontrar partida online.'));
   }
   return res.json();
 }

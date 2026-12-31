@@ -32,6 +32,7 @@ from services.games_anticheat import SHORT_CODE_ALPHABET, sanitize_nickname
 router = APIRouter(tags=["Logic Ascension PvP"])
 
 MAX_PVP_ROOMS = 12
+RESERVED_PRIVATE_SLOTS = 2
 RATE_LIMIT_WINDOW_SEC = 60
 RATE_LIMIT_MAX_CREATES = 12
 
@@ -76,12 +77,28 @@ class CreatePvPRoomRequest(BaseModel):
     host_nickname: Optional[str] = Field(default="Arqueiro", max_length=24)
     preset: str = Field(default="5v5", max_length=24)
     fill_bots: bool = Field(default=True)
+    is_private: bool = Field(default=True)
     duration_sec: int = Field(default=int(DEFAULT_MATCH_DURATION_SEC), ge=60, le=360)
+
+
+class QuickPlayRequest(BaseModel):
+    nickname: Optional[str] = Field(default="Arqueiro", max_length=24)
+    fill_bots: bool = Field(default=True)
+    preset: str = Field(default="5v5", max_length=24)
+
+
+def _allocate_short_code() -> str:
+    for _ in range(16):
+        suffix = "".join(secrets.choice(SHORT_CODE_ALPHABET) for _ in range(4))
+        cand = f"HEISS-{suffix}"
+        if cand not in _pvp_codes:
+            return cand
+    raise HTTPException(status_code=503, detail="Não foi possível alocar código de sala.")
 
 
 @router.post("/rooms")
 async def create_pvp_room(payload: CreatePvPRoomRequest, request: Request):
-    """Creates a new authoritative Logic Ascension PvP room with short code `HEISS-XXXX`."""
+    """Creates a new authoritative Logic Ascension PvP room (private or public) with code `HEISS-XXXX`."""
     _cleanup_closed_rooms()
     _enforce_create_rate(request)
 
@@ -97,17 +114,7 @@ async def create_pvp_room(payload: CreatePvPRoomRequest, request: Request):
         raise HTTPException(status_code=400, detail=str(exc))
 
     preset = payload.preset if payload.preset in PRESET_TEAM_SIZE else "5v5"
-
-    short_code = ""
-    for _ in range(16):
-        suffix = "".join(secrets.choice(SHORT_CODE_ALPHABET) for _ in range(4))
-        cand = f"HEISS-{suffix}"
-        if cand not in _pvp_codes:
-            short_code = cand
-            break
-    if not short_code:
-        raise HTTPException(status_code=503, detail="Não foi possível alocar código de sala.")
-
+    short_code = _allocate_short_code()
     room_id = f"pvp_{secrets.token_urlsafe(12)}"
     host_token = secrets.token_urlsafe(20)
     room = PvPRoomInstance(
@@ -117,6 +124,8 @@ async def create_pvp_room(payload: CreatePvPRoomRequest, request: Request):
         host_nickname=clean_nick,
         preset=preset,
         fill_bots=payload.fill_bots,
+        is_private=payload.is_private,
+        is_quickplay=False,
         duration_sec=float(payload.duration_sec),
         on_reap=_reap_room,
     )
@@ -130,16 +139,92 @@ async def create_pvp_room(payload: CreatePvPRoomRequest, request: Request):
     }
 
 
+@router.post("/quickplay")
+async def quickplay_matchmaking(payload: QuickPlayRequest, request: Request):
+    """
+    Random Online Matchmaking ("Partida Rápida"):
+      1. Finds the best open public room (`is_private=False`) matching `fill_bots`:
+         - Priority 1: Lobby/Loading with real humans waiting (groups humans together!)
+         - Priority 2: Live `playing` arena with free human slot or replaceable Bot (`rem >= 45s`, cores >= 200 HP)
+      2. If none exists, creates a new public Quick Play room (`auto_start` 8s mini-lobby)!
+    """
+    _cleanup_closed_rooms()
+    try:
+        clean_nick = sanitize_nickname(payload.nickname)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    now = time.monotonic()
+    best_room: Optional[PvPRoomInstance] = None
+    best_score: tuple[int, int, float] = (-1, -1, -1.0)
+
+    for candidate in _pvp_rooms.values():
+        ok, score = candidate.can_accept_quickplay(fill_bots=payload.fill_bots, now=now)
+        if ok and score > best_score:
+            best_score = score
+            best_room = candidate
+
+    if best_room is not None:
+        action = "joined_live" if best_room.state == "playing" else "joined_lobby"
+        return {
+            **best_room.summary(now),
+            "action": action,
+        }
+
+    # No eligible public room -> create a fresh public Quick Play room (reserving private slots for classrooms!)
+    _enforce_create_rate(request)
+    public_count = sum(1 for r in _pvp_rooms.values() if not r.is_private and not r._closed)
+    if len(_pvp_rooms) >= MAX_PVP_ROOMS or public_count >= max(1, MAX_PVP_ROOMS - RESERVED_PRIVATE_SLOTS):
+        raise HTTPException(
+            status_code=503,
+            detail="Todas as arenas públicas estão lotadas no momento. Tente novamente em instantes.",
+        )
+
+    preset = payload.preset if payload.preset in ("3v3", "5v5") else "5v5"
+    short_code = _allocate_short_code()
+    room_id = f"pvp_{secrets.token_urlsafe(12)}"
+    host_token = secrets.token_urlsafe(20)
+    room = PvPRoomInstance(
+        room_id=room_id,
+        short_code=short_code,
+        host_token=host_token,
+        host_nickname=clean_nick,
+        preset=preset,
+        fill_bots=payload.fill_bots,
+        is_private=False,
+        is_quickplay=True,
+        duration_sec=float(DEFAULT_MATCH_DURATION_SEC),
+        on_reap=_reap_room,
+    )
+    _pvp_rooms[room_id] = room
+    _pvp_codes[short_code] = room_id
+    room.ensure_loop_running()
+
+    return {
+        **room.summary(now),
+        "action": "created_new",
+    }
+
+
 @router.get("/rooms")
 async def list_open_pvp_rooms():
-    """Lists active lobby / joinable PvP rooms for quick join."""
+    """Lists active PUBLIC joinable PvP rooms (private rooms are hidden from public browsing)."""
     _cleanup_closed_rooms()
     out = [
         r.summary()
         for r in _pvp_rooms.values()
-        if not r._closed and r.state in ("lobby", "loading", "playing") and r.human_count() < r.max_players()
+        if not r._closed
+        and not r.is_private
+        and r.state in ("lobby", "loading", "playing")
+        and r.human_count() < r.max_players()
     ]
-    return {"rooms": out, "active_rooms": len(_pvp_rooms), "max_rooms": MAX_PVP_ROOMS}
+    public_humans = sum(r.human_count() for r in _pvp_rooms.values() if not r._closed and not r.is_private)
+    return {
+        "rooms": out,
+        "active_rooms": len(_pvp_rooms),
+        "public_humans_online": public_humans,
+        "max_rooms": MAX_PVP_ROOMS,
+    }
 
 
 @router.get("/rooms/{short_code}")

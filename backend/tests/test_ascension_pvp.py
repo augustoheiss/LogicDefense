@@ -340,3 +340,121 @@ def test_loading_barrier_waits_for_slowest_player_and_freezes_bots():
         room.close()
 
     asyncio.run(_run())
+
+
+def test_quickplay_matchmaking_privacy_grouping_and_bot_hotswap():
+    """Verifies Quick Play ignores private rooms, groups humans in lobbies, hot-swaps bots with fair power, and respects fill_bots filter."""
+    from routers.ascension_pvp_router import _pvp_codes, _pvp_rooms
+
+    # Start from a clean room registry for deterministic assertions
+    for r in list(_pvp_rooms.values()):
+        r.close()
+    _pvp_rooms.clear()
+    _pvp_codes.clear()
+
+    with TestClient(app) as client:
+        # 1. Create a PRIVATE room -> must stay hidden from public list & Quick Play!
+        priv = client.post(
+            "/signal/ascension-pvp/rooms",
+            json={"host_nickname": "ProfPrivado", "preset": "5v5", "fill_bots": True, "is_private": True},
+        )
+        assert priv.status_code == 200
+        priv_data = priv.json()
+        assert priv_data["is_private"] is True
+
+        open_list = client.get("/signal/ascension-pvp/rooms").json()
+        assert all(r["room_id"] != priv_data["room_id"] for r in open_list["rooms"])
+
+        # 2. Player 1 clicks Quick Play (with Bots) -> ignores private room & creates a new public room!
+        qp1 = client.post(
+            "/signal/ascension-pvp/quickplay",
+            json={"nickname": "Jogador1", "fill_bots": True, "preset": "5v5"},
+        )
+        assert qp1.status_code == 200
+        r1 = qp1.json()
+        assert r1["action"] == "created_new"
+        assert r1["room_id"] != priv_data["room_id"]
+        assert r1["is_private"] is False
+        assert r1["is_quickplay"] is True
+
+        # Connect Player 1 via WS -> Option A 8s mini-lobby countdown arms automatically!
+        ws1_url = f"/signal/ascension-pvp/ws/{r1['room_id']}/qp_p1?nick=Jogador1&team=auto"
+        with client.websocket_connect(ws1_url) as ws1:
+            w1 = ws1.receive_json()
+            assert w1["t"] == "welcome"
+            l1 = ws1.receive_json()
+            assert l1["t"] == "lobby"
+            assert l1["room"]["auto_start_rem_sec"] > 0
+
+            # 3. Player 2 clicks Quick Play (with Bots) -> groups into Player 1's exact lobby!
+            qp2 = client.post(
+                "/signal/ascension-pvp/quickplay",
+                json={"nickname": "Jogador2", "fill_bots": True, "preset": "5v5"},
+            )
+            assert qp2.status_code == 200
+            r2 = qp2.json()
+            assert r2["action"] == "joined_lobby"
+            assert r2["room_id"] == r1["room_id"]
+
+            # 4. A human searching WITHOUT Bots (`fill_bots=False`) must NOT be matched into the bots room!
+            qp_nobot = client.post(
+                "/signal/ascension-pvp/quickplay",
+                json={"nickname": "PuroHumano", "fill_bots": False, "preset": "5v5"},
+            )
+            assert qp_nobot.status_code == 200
+            r_nb = qp_nobot.json()
+            assert r_nb["action"] == "created_new"
+            assert r_nb["room_id"] != r1["room_id"]
+            assert r_nb["fill_bots"] is False
+
+            # 5. Start room 1, boost a bot's power to 80, then Player 3 joins via Quick Play -> Live Bot Hot-Swap!
+            room_obj = _pvp_rooms[r1["room_id"]]
+            ws1.send_json({"op": "start_match"})
+            # Consume match_loading + frozen snap, signal scene_ready
+            for _ in range(5):
+                pkt = ws1.receive_json()
+                if pkt.get("t") == "snap":
+                    break
+            room_obj.loading_countdown_sec = 0.0
+            ws1.send_json({"op": "scene_ready"})
+            for _ in range(10):
+                pkt = ws1.receive_json()
+                if pkt.get("t") == "match_start":
+                    break
+            assert room_obj.state == "playing"
+
+            # Give every Obsidian bot power=80 so drop-in player inherits fair power!
+            for p in room_obj.players.values():
+                if p.is_bot and p.team == 1:
+                    p.power = 80
+            bots_before = room_obj.bot_count()
+
+            qp3 = client.post(
+                "/signal/ascension-pvp/quickplay",
+                json={"nickname": "DropInHero", "fill_bots": True, "preset": "5v5"},
+            )
+            assert qp3.status_code == 200
+            r3 = qp3.json()
+            assert r3["action"] == "joined_live"
+            assert r3["room_id"] == r1["room_id"]
+
+            ws3_url = f"/signal/ascension-pvp/ws/{r3['room_id']}/qp_p3?nick=DropInHero&team=auto"
+            with client.websocket_connect(ws3_url) as ws3:
+                w3 = ws3.receive_json()
+                assert w3["t"] == "welcome"
+                assert w3["room"]["state"] == "playing"
+                snap3 = ws3.receive_json()
+                assert snap3["t"] == "snap"
+                assert room_obj.bot_count() == bots_before - 1
+                p3 = room_obj.players["qp_p3"]
+                assert p3.power >= 80, f"Expected fair inherited bot power >= 80, got {p3.power}"
+
+            # 6. If a live room has < 45s remaining, Quick Play must skip it and open a fresh room!
+            room_obj.match_started_at = time.monotonic() - (room_obj.duration_sec - 20.0)
+            qp4 = client.post(
+                "/signal/ascension-pvp/quickplay",
+                json={"nickname": "LatePlayer", "fill_bots": True, "preset": "5v5"},
+            )
+            assert qp4.status_code == 200
+            assert qp4.json()["action"] == "created_new"
+            assert qp4.json()["room_id"] != r1["room_id"]
