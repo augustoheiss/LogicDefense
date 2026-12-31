@@ -155,6 +155,10 @@ export class AscensionPvPClient {
     this.sendRaw({ op: 'start_match' });
   }
 
+  public sendSceneReady(): void {
+    this.sendRaw({ op: 'scene_ready' });
+  }
+
   public sendInput(frame: PvPInputFrame): void {
     this.seq += 1;
     this.sendRaw({

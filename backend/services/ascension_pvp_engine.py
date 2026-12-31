@@ -74,6 +74,9 @@ CHANNEL_ANCHOR_MAX_DRIFT = 2.15
 BUFF_PICKUP_RADIUS = 0.85
 ORACLE_SHIELD_STRIP_SEC = 30.0
 FINAL_ASCENSION_SEC = 60.0
+LOADING_BARRIER_TIMEOUT_SEC = 20.0
+LOADING_GO_COUNTDOWN_SEC = 2.4
+LOADING_BROADCAST_INTERVAL_SEC = 0.25
 
 PRESET_TEAM_SIZE: dict[str, int] = {
     "3v3": 3,
@@ -277,9 +280,14 @@ class PvPRoomInstance:
         self.rng = random.Random(self.seed)
         self.math_deck = RoomMathDeck(seed=self.seed)
 
-        self.state: str = "lobby"  # 'lobby' | 'playing' | 'ended'
+        self.state: str = "lobby"  # 'lobby' | 'loading' | 'playing' | 'ended'
         self.created_at: float = time.monotonic()
         self.last_human_seen_at: float = self.created_at
+        self.loading_started_at: float = 0.0
+        self.loading_countdown_until: float = 0.0
+        self.loading_countdown_sec: float = LOADING_GO_COUNTDOWN_SEC
+        self.loading_last_broadcast_at: float = 0.0
+        self.loaded_peers: set[str] = set()
         self.match_started_at: float = 0.0
         self.match_ended_at: float = 0.0
         self.tick_num: int = 0
@@ -405,8 +413,8 @@ class PvPRoomInstance:
 
         team = self._pick_balanced_team(preferred_team)
 
-        # If match is already playing and a bot occupies a slot on this team, swap it cleanly!
-        if self.state == "playing":
+        # If match is already loading/playing and a bot occupies a slot on this team, swap it cleanly!
+        if self.state in ("loading", "playing"):
             bot_to_replace = next(
                 (p for p in self.players.values() if p.is_bot and p.team == team),
                 None,
@@ -438,6 +446,9 @@ class PvPRoomInstance:
         await self._send_welcome(peer_id)
         if self.state == "lobby":
             await self.broadcast(self.lobby_payload())
+        elif self.state == "loading":
+            await self.send_to(peer_id, self.build_snapshot(now=now))
+            await self.broadcast(self.loading_payload(now))
         else:
             await self.broadcast({
                 "t": "ev",
@@ -450,6 +461,7 @@ class PvPRoomInstance:
 
     async def remove_human(self, peer_id: str) -> None:
         self.sockets.pop(peer_id, None)
+        self.loaded_peers.discard(peer_id)
         player = self.players.get(peer_id)
         if not player:
             return
@@ -467,11 +479,15 @@ class PvPRoomInstance:
             player.move_r = 0.0
             player.move_c = 0.0
             player.firing = False
-            if self.fill_bots and self.state == "playing":
+            if self.fill_bots and self.state in ("loading", "playing"):
                 # Convert departed slot into a Bot so team sizes stay balanced!
                 player.is_bot = True
                 player.nickname = f"Bot {player.nickname[:10]}"
                 player.connected = True
+            if self.state == "loading":
+                now = time.monotonic()
+                self._check_loading_barrier(now)
+                await self.broadcast(self.loading_payload(now))
 
         if self.human_count() > 0:
             self.last_human_seen_at = time.monotonic()
@@ -480,17 +496,17 @@ class PvPRoomInstance:
         player = self.players.get(peer_id)
         if not player:
             return
-        await self.send_to(
-            peer_id,
-            {
-                "t": "welcome",
-                "peerId": peer_id,
-                "team": player.team,
-                "isHost": peer_id == self.host_peer_id,
-                "room": self.summary(),
-                "map": serialize_static_map(),
-            },
-        )
+        payload: dict[str, Any] = {
+            "t": "welcome",
+            "peerId": peer_id,
+            "team": player.team,
+            "isHost": peer_id == self.host_peer_id,
+            "room": self.summary(),
+            "map": serialize_static_map(),
+        }
+        if self.state == "loading":
+            payload["loading"] = self.loading_payload(time.monotonic())
+        await self.send_to(peer_id, payload)
 
     async def update_lobby_config(self, peer_id: str, data: dict[str, Any]) -> None:
         if self.state != "lobby":
@@ -523,14 +539,98 @@ class PvPRoomInstance:
 
         await self.broadcast(self.lobby_payload())
 
-    async def start_match(self, requester_peer_id: Optional[str] = None) -> bool:
-        if self.state == "playing":
+    def loading_payload(self, now: Optional[float] = None) -> dict[str, Any]:
+        now = time.monotonic() if now is None else now
+        connected_humans = [p for p in self.players.values() if not p.is_bot and p.connected]
+        total_humans = len(connected_humans)
+        loaded_humans = sum(1 for p in connected_humans if p.peer_id in self.loaded_peers)
+        timeout_rem = max(0.0, round(LOADING_BARRIER_TIMEOUT_SEC - (now - self.loading_started_at), 1))
+        countdown_rem = max(0.0, round(self.loading_countdown_until - now, 2)) if self.loading_countdown_until > 0.0 else 0.0
+        return {
+            "t": "loading_status",
+            "room": self.summary(),
+            "loadedHumans": loaded_humans,
+            "totalHumans": total_humans,
+            "allLoaded": total_humans > 0 and loaded_humans >= total_humans,
+            "timeoutRemSec": timeout_rem,
+            "countdownSec": countdown_rem,
+            "players": [
+                {
+                    "id": p.peer_id,
+                    "nick": p.nickname,
+                    "team": p.team,
+                    "isBot": p.is_bot,
+                    "loaded": True if p.is_bot else (p.peer_id in self.loaded_peers),
+                }
+                for p in self.players.values()
+                if p.is_bot or p.connected
+            ],
+        }
+
+    def _check_loading_barrier(self, now: float) -> bool:
+        if self.state != "loading" or self.loading_countdown_until > 0.0:
+            return False
+        connected_humans = [p.peer_id for p in self.players.values() if not p.is_bot and p.connected]
+        all_ready = bool(connected_humans) and all(pid in self.loaded_peers for pid in connected_humans)
+        timed_out = (now - self.loading_started_at) >= LOADING_BARRIER_TIMEOUT_SEC
+        if all_ready or timed_out:
+            self.loading_countdown_until = now + max(0.0, self.loading_countdown_sec)
+            self.loading_last_broadcast_at = now
+            return True
+        return False
+
+    async def mark_human_loaded(self, peer_id: str) -> None:
+        if self.state != "loading":
+            return
+        player = self.players.get(peer_id)
+        if not player or player.is_bot or not player.connected:
+            return
+        now = time.monotonic()
+        self.loaded_peers.add(peer_id)
+        self._check_loading_barrier(now)
+        if self.loading_countdown_until > 0.0 and now >= self.loading_countdown_until:
+            await self._activate_match_now(now)
+            return
+        self.loading_last_broadcast_at = now
+        await self.broadcast(self.loading_payload(now))
+
+    async def _activate_match_now(self, now: float) -> None:
+        """Releases the LoL-style loading barrier so EVERY player & bot begins at the exact same millisecond."""
+        self.state = "playing"
+        self.match_started_at = now
+        self.loading_countdown_until = 0.0
+        self.tick_num = 0
+
+        for p in self.players.values():
+            p.invuln_until = now + SPAWN_SHIELD_SEC
+            if p.is_bot:
+                p.bot_think_at = now + self.rng.uniform(0.3, 1.1)
+
+        altar_delays = {spec.id: spec.initial_delay_sec for spec in ALTAR_SPECS}
+        for aid, altar in self.altars.items():
+            altar.ready_at = now + altar_delays.get(aid, 0.0)
+        for buff in self.buffs.values():
+            buff.ready_at = now + 6.0
+
+        await self.broadcast({
+            "t": "match_start",
+            "room": self.summary(),
+            "durationSec": int(self.duration_sec),
+        })
+        await self.broadcast(self.build_snapshot(now=now))
+
+    async def start_match(
+        self,
+        requester_peer_id: Optional[str] = None,
+        *,
+        wait_for_load: bool = True,
+    ) -> bool:
+        if self.state in ("loading", "playing"):
             return False
         if requester_peer_id is not None and self.host_peer_id and requester_peer_id != self.host_peer_id:
             return False
 
         now = time.monotonic()
-        self.state = "playing"
         self.match_started_at = now
         self.match_ended_at = 0.0
         self.tick_num = 0
@@ -543,6 +643,8 @@ class PvPRoomInstance:
         self.enemy_orbs.clear()
         self.pending_fx.clear()
         self.pending_events.clear()
+        self.loaded_peers.clear()
+        self.loading_countdown_until = 0.0
 
         # Remove leftover bots from previous match if rematching
         for pid in [k for k, v in self.players.items() if v.is_bot]:
@@ -663,11 +765,23 @@ class PvPRoomInstance:
             for spec in MONSTER_CAMP_SPECS
         }
 
-        await self.broadcast({
-            "t": "match_start",
-            "room": self.summary(),
-            "durationSec": int(self.duration_sec),
-        })
+        if wait_for_load and self.human_count() > 0:
+            # League-of-Legends-style loading barrier: freeze ALL bots, monsters & match clock
+            # until EVERY connected human client confirms Frame 1 rendered (op: "scene_ready")!
+            self.state = "loading"
+            self.loading_started_at = now
+            self.loading_last_broadcast_at = now
+            await self.broadcast({
+                "t": "match_loading",
+                "room": self.summary(),
+                "durationSec": int(self.duration_sec),
+                "loading": self.loading_payload(now),
+            })
+            # Send initial frozen world snapshot so all clients render heroes/bots posed in base!
+            await self.broadcast(self.build_snapshot(now=now))
+        else:
+            await self._activate_match_now(now)
+
         self.ensure_loop_running()
         return True
 
@@ -700,6 +814,8 @@ class PvPRoomInstance:
             await self.update_lobby_config(peer_id, data)
         elif op == "start_match":
             await self.start_match(requester_peer_id=peer_id)
+        elif op == "scene_ready" and self.state == "loading":
+            await self.mark_human_loaded(peer_id)
         elif op == "in" and self.state == "playing":
             self._handle_input(player, data, now)
         elif op == "altar" and self.state == "playing":
@@ -1856,7 +1972,12 @@ class PvPRoomInstance:
 
     def build_snapshot(self, now: Optional[float] = None) -> dict[str, Any]:
         now = time.monotonic() if now is None else now
-        rem = max(0, int(round(self.duration_sec - (now - self.match_started_at)))) if self.state == "playing" else 0
+        if self.state == "loading":
+            rem = int(round(self.duration_sec))
+        elif self.state == "playing":
+            rem = max(0, int(round(self.duration_sec - (now - self.match_started_at))))
+        else:
+            rem = 0
         s0, s1 = self.team_scores()
         bounty_thr = self._bounty_threshold()
 
@@ -1993,7 +2114,15 @@ class PvPRoomInstance:
                 if self.state == "ended" and self.match_ended_at > 0 and (loop_start - self.match_ended_at) >= POST_MATCH_REAP_SEC:
                     break
 
-                if self.state == "playing":
+                if self.state == "loading":
+                    # Synchronized LoL-style loading barrier: NO bot or monster moves until everyone loads!
+                    changed = self._check_loading_barrier(loop_start)
+                    if self.loading_countdown_until > 0.0 and loop_start >= self.loading_countdown_until:
+                        await self._activate_match_now(loop_start)
+                    elif changed or (loop_start - self.loading_last_broadcast_at) >= LOADING_BROADCAST_INTERVAL_SEC:
+                        self.loading_last_broadcast_at = loop_start
+                        await self.broadcast(self.loading_payload(loop_start))
+                elif self.state == "playing":
                     self.step_simulation(dt, now=loop_start)
                     snap = self.build_snapshot(now=loop_start)
                     await self.broadcast(snap)

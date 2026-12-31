@@ -29,6 +29,7 @@ interface PvPArenaCanvas2DProps {
   aimPointRef: React.MutableRefObject<AimPoint>;
   onPointerFireChange: (firing: boolean) => void;
   onAltarInteract: (altarId: string) => void;
+  onSceneReady?: () => void;
 }
 
 const CELL = 46;
@@ -46,13 +47,17 @@ export function PvPArenaCanvas2D({
   cameraPosRef,
   aimPointRef,
   onPointerFireChange,
+  onSceneReady,
 }: PvPArenaCanvas2DProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const camRef = useRef({ x: cameraPosRef.current.col * CELL, y: cameraPosRef.current.row * CELL });
+  const onSceneReadyRef = useRef(onSceneReady);
+  onSceneReadyRef.current = onSceneReady;
 
   useEffect(() => {
     let rafId = 0;
     let lastTs = performance.now();
+    let notifiedReady = false;
 
     const draw = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
@@ -290,6 +295,10 @@ export function PvPArenaCanvas2D({
       }
 
       ctx.restore();
+      if (!notifiedReady) {
+        notifiedReady = true;
+        onSceneReadyRef.current?.();
+      }
       rafId = requestAnimationFrame(draw);
     };
 

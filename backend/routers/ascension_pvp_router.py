@@ -137,7 +137,7 @@ async def list_open_pvp_rooms():
     out = [
         r.summary()
         for r in _pvp_rooms.values()
-        if not r._closed and r.state in ("lobby", "playing") and r.human_count() < r.max_players()
+        if not r._closed and r.state in ("lobby", "loading", "playing") and r.human_count() < r.max_players()
     ]
     return {"rooms": out, "active_rooms": len(_pvp_rooms), "max_rooms": MAX_PVP_ROOMS}
 

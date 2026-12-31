@@ -12,6 +12,14 @@ import type { AimPoint, Direction, PlayerPos } from '../types';
 import { LiveMathChannelHUD } from './LiveMathChannelHUD';
 import { PvPArenaCanvas2D } from './PvPArenaCanvas2D';
 import { PvPArenaScene3D } from './PvPArenaScene3D';
+import {
+  cycleGraphicsPreference,
+  GRAPHICS_PRESETS,
+  type GraphicsPreference,
+  loadGraphicsPreference,
+  resolveGraphicsTier,
+  saveGraphicsPreference,
+} from '../scene3d/core/graphicsQuality';
 import { AscensionPvPClient, createPvPRoom, resolvePvPRoom } from './pvpClient';
 import { PvPLobbyModal } from './PvPLobbyModal';
 import { PvPMinimap } from './PvPMinimap';
@@ -25,6 +33,7 @@ import {
   PVP_FLAG_SACRIFICE,
   type ActiveMathChannel,
   type PvPFeedItem,
+  type PvPLoadingStatusPayload,
   type PvPMatchOverPayload,
   type PvPPreset,
   type PvPRoomSummary,
@@ -60,8 +69,13 @@ export function LogicAscensionPvP({ initialJoinCode, onExitToMenu }: LogicAscens
   const autoTouchCooldownUntilRef = useRef<number>(0);
 
   const [nickname, setNickname] = useState<string>(() => loadLocalPassport()?.nickname || 'Arqueiro');
-  const [phase, setPhase] = useState<'lobby' | 'playing' | 'ended'>('lobby');
+  const [phase, setPhase] = useState<'lobby' | 'loading' | 'playing' | 'ended'>('lobby');
+  const [loadingStatus, setLoadingStatus] = useState<PvPLoadingStatusPayload | null>(null);
+  const localSceneReadyRef = useRef(false);
+  const phaseRef = useRef<'lobby' | 'loading' | 'playing' | 'ended'>('lobby');
+  phaseRef.current = phase;
   const [renderMode, setRenderMode] = useState<'3d' | '2d'>('3d');
+  const [graphicsPref, setGraphicsPref] = useState<GraphicsPreference>(() => loadGraphicsPreference());
   const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
   const [isMuted, setIsMuted] = useState(() => soundEngine.isMuted());
 
@@ -147,18 +161,22 @@ export function LogicAscensionPvP({ initialJoinCode, onExitToMenu }: LogicAscens
         setMyTeam(teamVal);
         cameraPosRef.current = { row: 12, col: teamVal === 0 ? 2 : 40 };
         setIsHost(Boolean(msg.isHost));
+        if (msg.map) setStaticMap(msg.map as PvPStaticMap);
         if (msg.room) {
           const r = msg.room as PvPRoomSummary;
           setRoom(r);
-          if (r.state === 'playing') {
-            setPhase('playing');
-            soundEngine.setMusicIntensity('combat');
-          }
           if (r.preset === 'classroom_15v15') {
             setRenderMode('2d');
           }
+          if (r.state === 'loading') {
+            localSceneReadyRef.current = false;
+            if (msg.loading) setLoadingStatus(msg.loading as PvPLoadingStatusPayload);
+            setPhase('loading');
+          } else if (r.state === 'playing') {
+            setPhase('playing');
+            soundEngine.setMusicIntensity('combat');
+          }
         }
-        if (msg.map) setStaticMap(msg.map as PvPStaticMap);
         return;
       }
 
@@ -169,13 +187,47 @@ export function LogicAscensionPvP({ initialJoinCode, onExitToMenu }: LogicAscens
         return;
       }
 
-      if (t === 'match_start') {
+      if (t === 'match_loading') {
         worldRef.current = createInitialPvPWorld();
         pointerFiringRef.current = false;
         pendingDashRef.current = false;
         pendingNovaRef.current = false;
         setMatchOver(null);
         setActiveChannel(null);
+        setFeed([]);
+        if (msg.room) setRoom(msg.room as PvPRoomSummary);
+        if (msg.loading) setLoadingStatus(msg.loading as PvPLoadingStatusPayload);
+        // On rematch the arena canvas is already mounted and ready; on fresh start from lobby it will mount now
+        const wasInLobby = phaseRef.current === 'lobby';
+        if (wasInLobby) {
+          localSceneReadyRef.current = false;
+        }
+        setPhase('loading');
+        requestAnimationFrame(() => {
+          wrapperRef.current?.scrollIntoView({ behavior: 'auto', block: 'center' });
+        });
+        if (!wasInLobby && localSceneReadyRef.current) {
+          clientRef.current?.sendSceneReady();
+        }
+        return;
+      }
+
+      if (t === 'loading_status') {
+        if (msg.room) setRoom(msg.room as PvPRoomSummary);
+        setLoadingStatus(msg as unknown as PvPLoadingStatusPayload);
+        return;
+      }
+
+      if (t === 'match_start') {
+        if (phaseRef.current !== 'loading') {
+          worldRef.current = createInitialPvPWorld();
+        }
+        pointerFiringRef.current = false;
+        pendingDashRef.current = false;
+        pendingNovaRef.current = false;
+        setMatchOver(null);
+        setActiveChannel(null);
+        setLoadingStatus(null);
         setPhase('playing');
         setFeed([]);
         soundEngine.playRoomReveal();
@@ -185,7 +237,7 @@ export function LogicAscensionPvP({ initialJoinCode, onExitToMenu }: LogicAscens
           wrapperRef.current?.focus({ preventScroll: true });
           wrapperRef.current?.scrollIntoView({ behavior: 'auto', block: 'nearest' });
         });
-        pushFeed('⚔️ GUERRA DA ASCENSÃO INICIADA! Toque nas Runas coloridas — o mundo nunca para!', '#fde047');
+        pushFeed('⚔️ TODOS PRONTOS! GUERRA DA ASCENSÃO INICIADA — Bots e jogadores liberados juntos!', '#fde047');
         return;
       }
 
@@ -571,6 +623,11 @@ export function LogicAscensionPvP({ initialJoinCode, onExitToMenu }: LogicAscens
     return () => clearInterval(id);
   }, [phase, myPeerId]);
 
+  const handleSceneReady = useCallback(() => {
+    localSceneReadyRef.current = true;
+    clientRef.current?.sendSceneReady();
+  }, []);
+
   if (phase === 'lobby') {
     return (
       <PvPLobbyModal
@@ -715,6 +772,32 @@ export function LogicAscensionPvP({ initialJoinCode, onExitToMenu }: LogicAscens
           >
             {renderMode === '3d' ? '🧊 3D' : '🗺️ 2D'}
           </button>
+          {renderMode === '3d' && (() => {
+            const p = GRAPHICS_PRESETS[resolveGraphicsTier(graphicsPref)];
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = cycleGraphicsPreference(graphicsPref);
+                  setGraphicsPref(next);
+                  saveGraphicsPreference(next);
+                }}
+                title="Qualidade Gráfica UE5 (Auto → Épico → Alto → Médio → Baixo)"
+                style={{
+                  background: `${p.badgeColor}20`,
+                  border: `1px solid ${p.badgeColor}77`,
+                  color: p.badgeColor,
+                  borderRadius: 7,
+                  padding: '5px 8px',
+                  fontSize: 10,
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                ✨ {graphicsPref === 'auto' ? p.shortLabel : p.shortLabel}
+              </button>
+            );
+          })()}
           <button
             type="button"
             onClick={toggleFullscreen}
@@ -780,10 +863,14 @@ export function LogicAscensionPvP({ initialJoinCode, onExitToMenu }: LogicAscens
               myPeerId={myPeerId}
               cameraPosRef={cameraPosRef}
               aimPointRef={aimPointRef}
+              graphicsPref={graphicsPref}
               onPointerFireChange={(f) => {
-                pointerFiringRef.current = f;
+                pointerFiringRef.current = phaseRef.current === 'playing' ? f : false;
               }}
-              onAltarInteract={(aid) => clientRef.current?.sendTouchAltar(aid)}
+              onAltarInteract={(aid) => {
+                if (phaseRef.current === 'playing') clientRef.current?.sendTouchAltar(aid);
+              }}
+              onSceneReady={handleSceneReady}
               onWebGLFailed={() => setRenderMode('2d')}
             />
           ) : (
@@ -794,11 +881,165 @@ export function LogicAscensionPvP({ initialJoinCode, onExitToMenu }: LogicAscens
               cameraPosRef={cameraPosRef}
               aimPointRef={aimPointRef}
               onPointerFireChange={(f) => {
-                pointerFiringRef.current = f;
+                pointerFiringRef.current = phaseRef.current === 'playing' ? f : false;
               }}
-              onAltarInteract={(aid) => clientRef.current?.sendTouchAltar(aid)}
+              onAltarInteract={(aid) => {
+                if (phaseRef.current === 'playing') clientRef.current?.sendTouchAltar(aid);
+              }}
+              onSceneReady={handleSceneReady}
             />
           )
+        )}
+
+        {/* League-of-Legends-Style Synchronized Loading Barrier (Bots & Clock Frozen Until Slowest PC Loads!) */}
+        {phase === 'loading' && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 45,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 18,
+              background: 'rgba(4, 7, 18, 0.78)',
+              backdropFilter: 'blur(7px)',
+            }}
+          >
+            <div
+              style={{
+                width: 'min(680px, 100%)',
+                background: 'linear-gradient(160deg, rgba(12, 18, 38, 0.96), rgba(7, 10, 24, 0.96))',
+                border: '1px solid rgba(56, 189, 248, 0.45)',
+                borderRadius: 16,
+                padding: '20px 22px',
+                boxShadow: '0 24px 60px rgba(0, 0, 0, 0.65)',
+              }}
+            >
+              <div style={{ textAlign: 'center', marginBottom: 14 }}>
+                {loadingStatus && loadingStatus.countdownSec > 0 ? (
+                  <>
+                    <div style={{ fontSize: 12, fontWeight: 900, letterSpacing: '0.14em', color: '#4ade80' }}>
+                      ✅ TODOS OS JOGADORES CARREGARAM O MAPA!
+                    </div>
+                    <div style={{ fontSize: 34, fontWeight: 950, color: '#fde047', marginTop: 4, lineHeight: 1.1 }}>
+                      ⚔️ BATALHA EM {Math.max(1, Math.ceil(loadingStatus.countdownSec))}…
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div style={{ fontSize: 12, fontWeight: 900, letterSpacing: '0.14em', color: '#38bdf8' }}>
+                      ⏳ CARREGAMENTO SINCRONIZADO · ESTILO ARENA
+                    </div>
+                    <div style={{ fontSize: 20, fontWeight: 900, color: '#f8fafc', marginTop: 4 }}>
+                      Aguardando todos os jogadores carregarem o mapa…
+                    </div>
+                    <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>
+                      Bots, monstros e cronômetro ficam <strong style={{ color: '#fde047' }}>100% congelados</strong> até o computador mais lento ficar pronto.
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Mirrored Solar vs Obsidian Loading Roster */}
+              {loadingStatus && (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: 12,
+                    marginBottom: 14,
+                  }}
+                >
+                  {([0, 1] as const).map((teamIdx) => {
+                    const accent = teamIdx === 0 ? '#38bdf8' : '#c084fc';
+                    const members = loadingStatus.players.filter((p) => p.team === teamIdx);
+                    return (
+                      <div
+                        key={teamIdx}
+                        style={{
+                          background: 'rgba(15, 23, 42, 0.72)',
+                          border: `1px solid ${accent}44`,
+                          borderRadius: 12,
+                          padding: 10,
+                        }}
+                      >
+                        <div style={{ fontSize: 11, fontWeight: 900, color: accent, letterSpacing: '0.08em', marginBottom: 8 }}>
+                          {teamIdx === 0 ? '☀️ TIME SOLAR' : '🔮 TIME OBSIDIANA'}
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {members.map((m) => {
+                            const isMe = m.id === myPeerId;
+                            return (
+                              <div
+                                key={m.id}
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: 8,
+                                  padding: '5px 8px',
+                                  borderRadius: 8,
+                                  background: isMe ? 'rgba(34, 197, 94, 0.14)' : 'rgba(2, 6, 23, 0.55)',
+                                  border: isMe ? '1px solid rgba(74, 222, 128, 0.45)' : '1px solid rgba(148, 163, 184, 0.14)',
+                                  fontSize: 12,
+                                }}
+                              >
+                                <span style={{ fontWeight: isMe ? 900 : 700, color: isMe ? '#86efac' : '#e2e8f0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {m.nick} {isMe ? '(Você)' : ''}
+                                </span>
+                                {m.isBot ? (
+                                  <span style={{ fontSize: 10, fontWeight: 800, color: '#94a3b8', whiteSpace: 'nowrap' }}>
+                                    🤖 Em espera
+                                  </span>
+                                ) : m.loaded ? (
+                                  <span style={{ fontSize: 10.5, fontWeight: 900, color: '#4ade80', whiteSpace: 'nowrap' }}>
+                                    ✅ 100% Pronto
+                                  </span>
+                                ) : (
+                                  <span style={{ fontSize: 10.5, fontWeight: 900, color: '#fbbf24', whiteSpace: 'nowrap' }}>
+                                    ⏳ Carregando…
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Synchronized Loading Progress Bar */}
+              {loadingStatus && (
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, fontWeight: 800, color: '#cbd5e1', marginBottom: 6 }}>
+                    <span>
+                      Jogadores prontos: <strong style={{ color: '#4ade80' }}>{loadingStatus.loadedHumans} / {loadingStatus.totalHumans}</strong>
+                    </span>
+                    <span style={{ color: '#94a3b8' }}>
+                      {loadingStatus.countdownSec > 0
+                        ? 'Sincronizando início…'
+                        : `Espera máx.: ${Math.ceil(loadingStatus.timeoutRemSec)}s`}
+                    </span>
+                  </div>
+                  <div style={{ height: 8, borderRadius: 99, background: 'rgba(30, 41, 59, 0.9)', overflow: 'hidden' }}>
+                    <div
+                      style={{
+                        height: '100%',
+                        width: `${loadingStatus.totalHumans > 0 ? Math.round((loadingStatus.loadedHumans / loadingStatus.totalHumans) * 100) : 100}%`,
+                        background: loadingStatus.allLoaded
+                          ? 'linear-gradient(90deg, #22c55e, #fde047)'
+                          : 'linear-gradient(90deg, #38bdf8, #818cf8)',
+                        transition: 'width 240ms ease',
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         )}
 
         {/* Top-Left Live Status Pills + Kill/Event Feed */}
