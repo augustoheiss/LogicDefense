@@ -12,6 +12,7 @@ export interface MainMenuProps {
   onPlayDaily: (daily: DailySeedPayload) => void;
   onHostDuel: () => void;
   onJoinDuel: (code: string) => void;
+  onOpenPvPArena?: () => void;
   onOpenForge: () => void;
   onOpenLeaderboard: () => void;
   duelBusy?: boolean;
@@ -23,11 +24,13 @@ export function MainMenu({
   onPlayDaily,
   onHostDuel,
   onJoinDuel,
+  onOpenPvPArena,
   onOpenForge,
   onOpenLeaderboard,
   duelBusy = false,
   duelError = null,
 }: MainMenuProps) {
+  const pvpEnabled = (import.meta.env?.VITE_ASCENSION_PVP_ENABLED as string | undefined) !== 'false';
   const [scores, setScores] = useState<HighScore[]>([]);
   const [daily, setDaily] = useState<DailySeedPayload | null>(null);
   const [joinCode, setJoinCode] = useState('');
@@ -146,13 +149,59 @@ export function MainMenu({
           position: 'relative',
           zIndex: 1,
           width: '100%',
-          maxWidth: 740,
+          maxWidth: 960,
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))',
           gap: 12,
           marginBottom: 18,
         }}
       >
+        {/* 0. NEW: Shared-Arena Real-Time Team PvP ("Guerra da Ascensão") */}
+        {pvpEnabled && onOpenPvPArena && (
+          <div
+            style={{
+              background: 'linear-gradient(155deg, rgba(14,165,233,0.18), rgba(168,85,247,0.18) 55%, rgba(15,23,42,0.92))',
+              border: '1.5px solid rgba(56,189,248,0.68)',
+              borderRadius: 14,
+              padding: 16,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: 12,
+              boxShadow: '0 0 28px rgba(56,189,248,0.16)',
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 900, color: '#38bdf8', letterSpacing: '0.14em' }}>
+                🔥 NOVO · ARENA COMPARTILHADA
+              </div>
+              <div style={{ fontSize: 17, fontWeight: 900, marginTop: 4, color: '#f8fafc' }}>
+                ⚔️ Guerra PvP em Times
+              </div>
+              <p style={{ fontSize: 12, color: '#cbd5e1', margin: '6px 0 0', lineHeight: 1.5 }}>
+                Tela única, <strong style={{ color: '#fde047' }}>o mundo nunca para</strong> ao resolver contas!
+                Todos os 4 Tiers + Monstros + Buffs + Sacrifícios (3v3, 5v5 + Bots ou Turma 15v15).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenPvPArena}
+              style={{
+                background: 'linear-gradient(135deg, #0ea5e9, #8b5cf6)',
+                color: '#fff',
+                border: 'none',
+                borderRadius: 9,
+                padding: '10px 14px',
+                fontWeight: 900,
+                fontSize: 13,
+                cursor: 'pointer',
+              }}
+            >
+              ⚔️ Entrar na Arena PvP
+            </button>
+          </div>
+        )}
+
         {/* 1. Classic 3D Citadel */}
         <div
           style={{

@@ -63,6 +63,7 @@ import { ArcadeLeaderboardModal } from '../_shared/ArcadeLeaderboardModal';
 import { RivalSplitScreen, RivalScreenState } from './multiplayer/RivalSplitScreen';
 import { sampleGhostAt } from '../_shared/ghostEngine';
 import { CitadelMinimap } from './components/CitadelMinimap';
+import { LogicAscensionPvP } from './pvp/LogicAscensionPvP';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function setTile(grid: Tile[][], row: number, col: number, tile: Tile): Tile[][] {
@@ -229,7 +230,8 @@ export function LogicAscension({ onGoToMenu }: LogicAscensionProps = {}) {
   const wrapperRef = useRef<HTMLDivElement>(null);
 
   // ── Mode & Cloud / Multiplayer state ───────────────────────────────────────
-  const [gameState, setGameState] = useState<'MENU' | 'PLAYING'>('MENU');
+  const [gameState, setGameState] = useState<'MENU' | 'PLAYING' | 'PVP'>('MENU');
+  const [pvpDeepLinkCode, setPvpDeepLinkCode] = useState<string | null>(null);
   const [renderMode, setRenderMode] = useState<'3d' | '2d'>('3d');
   const [arcadeMode, setArcadeMode] = useState<ArcadeMode>('classic');
   const [activeSeed, setActiveSeed] = useState<string>('classic');
@@ -581,9 +583,15 @@ export function LogicAscension({ onGoToMenu }: LogicAscensionProps = {}) {
     [clearAllTimers],
   );
 
-  // ── Handle URL Deep-Link `?raid=CODE` automatically ────────────────────────
+  // ── Handle URL Deep-Links `?pvp=HEISS-XXXX` and `?raid=CODE` automatically ─
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const pvpCode = params.get('pvp');
+    if (pvpCode) {
+      setPvpDeepLinkCode(pvpCode.trim().toUpperCase());
+      setGameState('PVP');
+      return;
+    }
     const raidCode = params.get('raid');
     if (!raidCode) return;
     fetchSharedChallenge('logic-ascension', raidCode).then((rec) => {
@@ -2261,7 +2269,15 @@ export function LogicAscension({ onGoToMenu }: LogicAscensionProps = {}) {
         userSelect: 'none',
       }}
     >
-      {gameState === 'MENU' ? (
+      {gameState === 'PVP' ? (
+        <LogicAscensionPvP
+          initialJoinCode={pvpDeepLinkCode}
+          onExitToMenu={() => {
+            setPvpDeepLinkCode(null);
+            setGameState('MENU');
+          }}
+        />
+      ) : gameState === 'MENU' ? (
         <MainMenu
           onPlayClassic={(fs) => void launchCitadelRun({ mode: 'classic', fullscreen: fs })}
           onPlayDaily={(daily: DailySeedPayload) =>
@@ -2274,6 +2290,7 @@ export function LogicAscension({ onGoToMenu }: LogicAscensionProps = {}) {
           }
           onHostDuel={() => void handleHostDuel()}
           onJoinDuel={(code) => void handleJoinDuel(code)}
+          onOpenPvPArena={() => setGameState('PVP')}
           onOpenForge={() => setShowForge(true)}
           onOpenLeaderboard={() => setShowLeaderboard(true)}
           duelBusy={duelBusy}
