@@ -29,6 +29,16 @@ router = APIRouter(prefix="/api/v1/knowledge", tags=["Heiss-Lab Knowledge Search
 SITE_ORIGIN = "https://heisslab.com.br"
 _VALID_TYPES = {"all", "pagina", "diario", "aula", "questao", "jogo", "ferramenta", "video"}
 _VALID_EXAMS = {"enem", "senai", "etec"}
+_EXAM_SHARD_FILES: dict[str, str] = {
+    "enem": "busca-enem.json",
+    "senai": "busca-senai.json",
+    "etec": "busca-etec.json",
+}
+_EXAM_SUBDIRS: dict[str, str] = {
+    "enem": "enem",
+    "senai": "senai",
+    "etec": "etec",
+}
 _SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,120}$")
 _EXAM_OG = {
     "enem": ("ENEM", "/og/repositorio-enem.png", "/icons/icon-repositorio-enem.png", "#38bdf8"),
@@ -44,6 +54,7 @@ _cached_root: Optional[str] = None
 _cached_catalog: Optional[dict[str, Any]] = None
 _cached_exam_shards: dict[str, list[dict[str, Any]]] = {}
 _cached_lesson_search: dict[str, dict[str, str]] = {}
+_cached_exam_file_maps: dict[tuple[str, str], dict[str, str]] = {}
 _cached_html_template: Optional[str] = None
 
 
@@ -119,12 +130,16 @@ def _load_catalog() -> dict[str, Any]:
 
 
 def _load_exam_shard(exame: str) -> list[dict[str, Any]]:
-    if exame in _cached_exam_shards:
-        return _cached_exam_shards[exame]
-    root = _resolve_static_root()
-    if not root or exame not in _VALID_EXAMS:
+    subdir = _EXAM_SUBDIRS.get(exame)
+    shard_filename = _EXAM_SHARD_FILES.get(exame)
+    if not subdir or not shard_filename:
         return []
-    shard_path = os.path.join(root, "questoes", f"busca-{exame}.json")
+    if subdir in _cached_exam_shards:
+        return _cached_exam_shards[subdir]
+    root = _resolve_static_root()
+    if not root:
+        return []
+    shard_path = os.path.join(root, "questoes", shard_filename)
     if not os.path.isfile(shard_path):
         return []
     try:
@@ -132,31 +147,53 @@ def _load_exam_shard(exame: str) -> list[dict[str, Any]]:
             data = json.load(fh)
         rows = data.get("registros") if isinstance(data, dict) else []
         if isinstance(rows, list):
-            _cached_exam_shards[exame] = rows
+            _cached_exam_shards[subdir] = rows
             return rows
     except Exception:
         pass
     return []
 
 
+def _get_exam_json_map(kind: str, exame: str) -> dict[str, str]:
+    """Enumerates existing static JSON files from disk once, so user input never enters filesystem paths."""
+    if kind not in ("questoes", "aulas"):
+        return {}
+    subdir = _EXAM_SUBDIRS.get(exame)
+    if not subdir:
+        return {}
+    cache_key = (kind, subdir)
+    if cache_key in _cached_exam_file_maps:
+        return _cached_exam_file_maps[cache_key]
+    root = _resolve_static_root()
+    mapping: dict[str, str] = {}
+    if root:
+        base_dir = os.path.join(root, kind, subdir)
+        if os.path.isdir(base_dir):
+            try:
+                for fname in os.listdir(base_dir):
+                    if not fname.endswith(".json"):
+                        continue
+                    stem = fname[:-5]
+                    full_path = os.path.realpath(os.path.join(base_dir, fname))
+                    if os.path.commonpath([os.path.realpath(base_dir), full_path]) == os.path.realpath(base_dir) and os.path.isfile(full_path):
+                        mapping[stem] = full_path
+            except Exception:
+                pass
+    _cached_exam_file_maps[cache_key] = mapping
+    return mapping
+
+
 def _load_exam_lessons_search_index(exame: str) -> dict[str, str]:
     """Lazily indexes all humorous pedagogical lessons (`public/aulas/{exame}/*.json`) for full-text search."""
-    if exame in _cached_lesson_search:
-        return _cached_lesson_search[exame]
-    root = _resolve_static_root()
+    subdir = _EXAM_SUBDIRS.get(exame)
+    if not subdir:
+        return {}
+    if subdir in _cached_lesson_search:
+        return _cached_lesson_search[subdir]
     out: dict[str, str] = {}
-    if not root or exame not in _VALID_EXAMS:
-        _cached_lesson_search[exame] = out
-        return out
-    aulas_dir = os.path.join(root, "aulas", exame)
-    if not os.path.isdir(aulas_dir):
-        _cached_lesson_search[exame] = out
-        return out
+    lesson_files = _get_exam_json_map("aulas", subdir)
     try:
-        for fname in os.listdir(aulas_dir):
-            if not fname.endswith(".json"):
-                continue
-            fpath = os.path.join(aulas_dir, fname)
+        for fpath in lesson_files.values():
             with open(fpath, "r", encoding="utf-8") as fh:
                 data = json.load(fh)
             itens = data.get("itens") if isinstance(data, dict) else None
@@ -184,7 +221,7 @@ def _load_exam_lessons_search_index(exame: str) -> dict[str, str]:
                 out[str(qid)] = _norm(" ".join(parts))
     except Exception:
         pass
-    _cached_lesson_search[exame] = out
+    _cached_lesson_search[subdir] = out
     return out
 
 
@@ -352,13 +389,11 @@ def search_knowledge_records(
     }
 
 
-def _safe_load_json_under(root: str, rel_parts: list[str]) -> Optional[dict[str, Any]]:
-    base_real = os.path.realpath(root)
-    candidate = os.path.realpath(os.path.join(base_real, *rel_parts))
-    if os.path.commonpath([base_real, candidate]) != base_real or not os.path.isfile(candidate):
+def _load_json_dict(filepath: Optional[str]) -> Optional[dict[str, Any]]:
+    if not filepath:
         return None
     try:
-        with open(candidate, "r", encoding="utf-8") as fh:
+        with open(filepath, "r", encoding="utf-8") as fh:
             data = json.load(fh)
         return data if isinstance(data, dict) else None
     except Exception:
@@ -406,18 +441,16 @@ def get_question_record_by_path(
     *,
     reg_hint: Optional[dict[str, Any]] = None,
 ) -> Optional[dict[str, Any]]:
-    ex = (exame or "").strip().lower()
+    ex = _EXAM_SUBDIRS.get((exame or "").strip().lower())
     clean_prova = (prova or "").strip()
     clean_id = (item_id or "").strip()
     if clean_id.endswith(".md"):
         clean_id = clean_id[:-3]
-    if ex not in _VALID_EXAMS or not _SAFE_SEGMENT_RE.match(clean_prova) or not _SAFE_SEGMENT_RE.match(clean_id):
+    if not ex or not _SAFE_SEGMENT_RE.match(clean_prova) or not _SAFE_SEGMENT_RE.match(clean_id):
         return None
 
-    root = _resolve_static_root()
-    if not root:
-        return None
-    q_chunk = _safe_load_json_under(root, ["questoes", ex, f"{clean_prova}.json"])
+    q_path = _get_exam_json_map("questoes", ex).get(clean_prova)
+    q_chunk = _load_json_dict(q_path)
     if not q_chunk:
         return None
 
@@ -429,7 +462,8 @@ def get_question_record_by_path(
     if not full_q:
         return None
 
-    a_chunk = _safe_load_json_under(root, ["aulas", ex, f"{clean_prova}.json"])
+    a_path = _get_exam_json_map("aulas", ex).get(clean_prova)
+    a_chunk = _load_json_dict(a_path)
     aula_item = None
     if a_chunk and isinstance(a_chunk.get("itens"), dict):
         aula_item = a_chunk["itens"].get(clean_id)

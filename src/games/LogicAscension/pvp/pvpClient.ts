@@ -107,6 +107,9 @@ export interface PvPInputFrame {
   nova: boolean;
 }
 
+const IN_MEMORY_ROOM_PEERS = new Map<string, string>();
+const IN_MEMORY_ROOM_SECRETS = new Map<string, string>();
+
 export class AscensionPvPClient {
   public peerId: string;
   private ws: WebSocket | null = null;
@@ -135,36 +138,23 @@ export class AscensionPvPClient {
   }
 
   private resolvePersistentPeerId(roomId: string): string {
-    try {
-      const key = `heiss_pvp_peer_${roomId}`;
-      const existing = window.sessionStorage.getItem(key);
-      if (existing && /^[A-Za-z0-9_-]{4,48}$/.test(existing)) {
-        return existing;
-      }
-      const fresh = this.peerId || `u_${Math.random().toString(36).slice(2, 10)}`;
-      window.sessionStorage.setItem(key, fresh);
-      return fresh;
-    } catch {
-      return this.peerId;
+    const existing = IN_MEMORY_ROOM_PEERS.get(roomId);
+    if (existing && /^[A-Za-z0-9_-]{4,48}$/.test(existing)) {
+      return existing;
     }
+    const fresh = this.peerId || `u_${Math.random().toString(36).slice(2, 10)}`;
+    IN_MEMORY_ROOM_PEERS.set(roomId, fresh);
+    return fresh;
   }
 
   private loadPeerSecret(roomId: string): string | null {
-    try {
-      const existing = window.sessionStorage.getItem(`heiss_pvp_secret_${roomId}`);
-      return existing && existing.length >= 8 ? existing : null;
-    } catch {
-      return null;
-    }
+    const existing = IN_MEMORY_ROOM_SECRETS.get(roomId);
+    return existing && existing.length >= 8 ? existing : null;
   }
 
   private savePeerSecret(roomId: string, secret: string): void {
     this.peerSecret = secret;
-    try {
-      window.sessionStorage.setItem(`heiss_pvp_secret_${roomId}`, secret);
-    } catch {
-      // ignore storage quota errors
-    }
+    IN_MEMORY_ROOM_SECRETS.set(roomId, secret);
   }
 
   public connect(
