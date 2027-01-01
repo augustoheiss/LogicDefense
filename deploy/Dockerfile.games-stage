@@ -1,7 +1,7 @@
 # LogicDefense (Heiss-Lab) — Lightweight Games Stage API (NO Playwright Chromium)
 # Designed for /srv/logicdefense/games-stage on Hostinger VPS (coexisting safely with openride).
 # Total footprint: ~65 MB RAM (hard cap 192m in docker-compose.games-stage.yml).
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
