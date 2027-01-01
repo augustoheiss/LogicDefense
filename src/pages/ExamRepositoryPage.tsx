@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import 'katex/dist/katex.min.css'
 import '../styles/questao-oficial.css'
 import './ExamRepositoryPage.css'
@@ -35,6 +35,7 @@ import { calcularFacetasDisponiveis, filtrarERanquearQuestoes } from '../study/q
 
 export interface ExamRepositoryPageProps {
   readonly exame: SlugExame
+  readonly abrirAulaInicial?: boolean
 }
 
 const PASSO_PAGINACAO = 24
@@ -57,7 +58,13 @@ const ORDENS_VALIDAS: readonly OrdenacaoBusca[] = [
   'numero_asc',
 ]
 
-function lerFiltroInicialDaUrl(exame: SlugExame, params: URLSearchParams): {
+function lerFiltroInicialDaUrl(
+  exame: SlugExame,
+  params: URLSearchParams,
+  routeProva?: string,
+  routeItemId?: string,
+  abrirAulaInicial?: boolean,
+): {
   readonly filtro: FiltroQuestoes
   readonly itemId: string | null
   readonly verAula: boolean
@@ -84,11 +91,14 @@ function lerFiltroInicialDaUrl(exame: SlugExame, params: URLSearchParams): {
     ? [...new Set(selBruta.split(',').map((s) => s.trim()).filter(Boolean))].slice(0, LIMITE_SELECAO_URL)
     : []
 
+  const cleanRouteProva = routeProva ? decodeURIComponent(routeProva).trim() : ''
+  const cleanRouteItem = routeItemId ? decodeURIComponent(routeItemId).trim() : ''
+
   return {
     filtro: {
       ...base,
       consulta: params.get('q') ?? '',
-      provaCodigo: params.get('prova') || null,
+      provaCodigo: params.get('prova') || cleanRouteProva || null,
       ano: anoNum,
       numeroQuestao: qNum && qNum >= 1 && qNum <= 180 ? qNum : null,
       temaId: params.get('tema') || null,
@@ -97,18 +107,25 @@ function lerFiltroInicialDaUrl(exame: SlugExame, params: URLSearchParams): {
       statusEstudo: statusBruto && STATUS_VALIDOS.includes(statusBruto) ? statusBruto : 'todas',
       ordenacao: ordemBruta && ORDENS_VALIDAS.includes(ordemBruta) ? ordemBruta : 'relevancia',
     },
-    itemId: params.get('item') || null,
-    verAula: params.get('ver') === 'aula',
+    itemId: params.get('item') || cleanRouteItem || null,
+    verAula: Boolean(abrirAulaInicial) || params.get('ver') === 'aula',
     selecaoIds,
   }
 }
 
-export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({ exame }) => {
+export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({
+  exame,
+  abrirAulaInicial = false,
+}) => {
+  const navigate = useNavigate()
+  const { prova: routeProva, itemId: routeItemId } = useParams<{ prova?: string; itemId?: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
   const meta = METADADOS_EXAME[exame]
   const { estado: estadoEstudo, registrarEvento } = useProgressoEstudo(`repositorio_${exame}`)
 
-  const estadoInicialRef = useRef(lerFiltroInicialDaUrl(exame, searchParams))
+  const estadoInicialRef = useRef(
+    lerFiltroInicialDaUrl(exame, searchParams, routeProva, routeItemId, abrirAulaInicial),
+  )
   const [filtro, setFiltro] = useState<FiltroQuestoes>(() => estadoInicialRef.current.filtro)
   const [registros, setRegistros] = useState<readonly RegistroBuscaQuestao[]>([])
   const [carregandoShard, setCarregandoShard] = useState(true)
@@ -235,7 +252,13 @@ export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({ exame })
   // Carrega APENAS o shard do exame desta página
   useEffect(() => {
     const reqId = ++reqShardIdRef.current
-    const inicial = lerFiltroInicialDaUrl(exame, new URLSearchParams(window.location.search))
+    const inicial = lerFiltroInicialDaUrl(
+      exame,
+      new URLSearchParams(window.location.search),
+      routeProva,
+      routeItemId,
+      abrirAulaInicial,
+    )
     estadoInicialRef.current = inicial
 
     setFiltro(inicial.filtro)
@@ -282,14 +305,14 @@ export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({ exame })
         setCarregandoShard(false)
         setProntoParaSyncUrl(true)
       })
-  }, [exame, abrirQuestaoPorRegistro])
+  }, [exame, routeProva, routeItemId, abrirAulaInicial, abrirQuestaoPorRegistro])
 
-  // Sincroniza estado atual com query string limpa (sem apagar durante bootstrap)
+  // Sincroniza estado atual com URL limpa (preserva rotas canônicas /repositorio/{exame}/{prova}/{item}[/aula])
   useEffect(() => {
     if (!prontoParaSyncUrl) return
     const next = new URLSearchParams()
     if (filtro.consulta.trim()) next.set('q', filtro.consulta.trim())
-    if (filtro.provaCodigo) next.set('prova', filtro.provaCodigo)
+    if (filtro.provaCodigo && filtro.provaCodigo !== routeProva) next.set('prova', filtro.provaCodigo)
     if (filtro.ano !== null) next.set('ano', String(filtro.ano))
     if (filtro.numeroQuestao !== null) next.set('num', String(filtro.numeroQuestao))
     if (filtro.temaId) next.set('tema', filtro.temaId)
@@ -297,16 +320,35 @@ export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({ exame })
     if (filtro.apenasComFigura) next.set('fig', '1')
     if (filtro.statusEstudo !== 'todas') next.set('status', filtro.statusEstudo)
     if (filtro.ordenacao !== 'relevancia') next.set('ordem', filtro.ordenacao)
-    if (itemAtivoId) next.set('item', itemAtivoId)
-    if (itemAtivoId && visaoPalco === 'aula') next.set('ver', 'aula')
+    if (itemAtivoId && itemAtivoId !== routeItemId) next.set('item', itemAtivoId)
+    if (itemAtivoId && visaoPalco === 'aula' && !abrirAulaInicial) next.set('ver', 'aula')
     if (selecionadosIds.length > 0) {
       next.set('selecao', selecionadosIds.slice(0, LIMITE_SELECAO_URL).join(','))
+    }
+
+    // Se saiu de uma rota canônica de questão/prova ao fechar ou limpar filtros, volta para a raiz do exame
+    if (routeItemId && !itemAtivoId) {
+      const targetBase = filtro.provaCodigo
+        ? `/repositorio/${exame}/${encodeURIComponent(filtro.provaCodigo)}`
+        : `/repositorio/${exame}`
+      const qs = next.toString()
+      navigate(qs ? `${targetBase}?${qs}` : targetBase, { replace: true })
+      return
+    }
+    if (routeProva && !routeItemId && !filtro.provaCodigo) {
+      const qs = next.toString()
+      navigate(qs ? `/repositorio/${exame}?${qs}` : `/repositorio/${exame}`, { replace: true })
+      return
     }
 
     if (next.toString() !== searchParams.toString()) {
       setSearchParams(next, { replace: true })
     }
   }, [
+    exame,
+    routeProva,
+    routeItemId,
+    abrirAulaInicial,
     filtro,
     itemAtivoId,
     visaoPalco,
@@ -314,6 +356,7 @@ export const ExamRepositoryPage: React.FC<ExamRepositoryPageProps> = ({ exame })
     prontoParaSyncUrl,
     searchParams,
     setSearchParams,
+    navigate,
   ])
 
   const facetas = useMemo(() => calcularFacetasDisponiveis(registros), [registros])

@@ -1,9 +1,9 @@
 {
   "protocolVersion": "1.0",
   "name": "Heiss-Lab & Sekundo Sovereign Agent Hub",
-  "description": "Sekundo Local-First Sovereign Agent Workspace (10 Universal Law Engines, Coin-Engine Finance Ledger, GIS/CAD Territories, Privilege Schedules, SDOC PDF Studio, HITL Rituals) + Heiss-Lab CV Maker 4.0 & Universal PDF Compiler. 90/10 deterministic (0 tokens), BYOK-only, Zero-PII, and interoperable with OpenRide A2A v1.0 (did:key + RFC-0002 x.sekundo.*).",
+  "description": "Portal Educacional Heiss-Lab (Busca determinística em Diário de Bordo, 18 Aulas LaTeX/PDF, 1.452 Questões Oficiais ENEM/SENAI/ETEC e 6 Jogos Matemáticos) + Sekundo Local-First Sovereign Workspace (10 Universal Law Engines, Coin-Engine Finance Ledger, GIS/CAD Territories, Privilege Schedules, SDOC PDF Studio) + CV Maker 4.0 Universal PDF Compiler. 90/10 deterministic (0 LLM tokens), BYOK-only, Zero-PII, and interoperable with OpenRide A2A v1.0 (did:key + RFC-0002 x.sekundo.*).",
   "url": "https://heisslab.com.br",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "supportedInterfaces": [
     {
       "url": "https://api.heisslab.com.br/a2a/jsonrpc",
@@ -57,7 +57,7 @@
               "package": "@heisslab/sekundo-mcp",
               "command": "npx -y @heisslab/sekundo-mcp",
               "transports": ["stdio"],
-              "toolCount": 14
+              "toolCount": 25
             },
             {
               "package": "@heisslab/cv-maker-mcp",
@@ -94,6 +94,14 @@
   "endpoints": {
     "a2aJsonRpc": "https://api.heisslab.com.br/a2a/jsonrpc",
     "openapi": "https://heisslab.com.br/api/v1/openapi.json",
+    "knowledgeCatalog": "https://heisslab.com.br/api/v1/knowledge/catalog",
+    "knowledgeSearch": "https://heisslab.com.br/api/v1/knowledge/search",
+    "knowledgeItem": "https://heisslab.com.br/api/v1/knowledge/item/{type}/{id}",
+    "llmsTxt": "https://heisslab.com.br/llms.txt",
+    "llmsFullTxt": "https://heisslab.com.br/llms-full.txt",
+    "markdownRoot": "https://heisslab.com.br/md/index.md",
+    "questionsMarkdownIndex": "https://heisslab.com.br/md/questoes/index.md",
+    "sitemapIndex": "https://heisslab.com.br/sitemap-index.xml",
     "sekundoApp": "https://heisslab.com.br/laboratorio/sekundo",
     "sekundoCoin": "https://heisslab.com.br/laboratorio/sekundo/coin",
     "sekundoAgentHub": "https://heisslab.com.br/laboratorio/sekundo/agent-hub",
@@ -102,6 +110,18 @@
     "universalDocumentPdf": "https://heisslab.com.br/api/v1/documents/pdf"
   },
   "skills": [
+    {
+      "id": "heisslab.knowledge.search",
+      "name": "Heiss-Lab Full-Text Knowledge & Exam Search (0 Tokens)",
+      "description": "Deterministic <15ms full-text search across Diário de Bordo, 18 LaTeX/PDF math lessons, 1,452 ENEM/SENAI/ETEC official questions, 6 games (including Logic Ascension 3D/PvP), and lab tools.",
+      "tags": ["search", "knowledge", "education", "enem", "senai", "etec", "deterministic"]
+    },
+    {
+      "id": "heisslab.knowledge.read",
+      "name": "Heiss-Lab Full Document & Solved Question Reader (0 Tokens)",
+      "description": "Returns the complete Markdown and structured JSON for any Diário article, math lesson, game, tool, or official ENEM/SENAI/ETEC question (including full pedagogical solution).",
+      "tags": ["read", "markdown", "knowledge", "education", "enem"]
+    },
     {
       "id": "sekundo.capabilities",
       "name": "Sekundo Sovereign Workspace & OpenRide Discovery",

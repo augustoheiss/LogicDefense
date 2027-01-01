@@ -86,13 +86,13 @@ export const STATIC_ROUTES_META = [
   },
   {
     path: '/jogos/logic-ascension',
-    title: 'Logic Ascension · RPG Roguelike de Ordem das Operações (PEMDAS) | Heiss-Lab',
+    title: 'Logic Ascension · Arena 3D, Duelo 1v1 & PvP Guerra da Ascensão | Heiss-Lab',
     description:
-      'Explore masmorras com Névoa de Guerra, escolha entre Buff ou Sacrifício e derrote monstros gerados pelo Oráculo Matemático resolvendo PEMDAS em combate.',
+      'RPG e Arena 3D WebGL2 de Matemática e PEMDAS com exploração procedural, Duelo 1v1 Tela Dividida N64, Modo Forja (?raid=) e PvP Online Guerra da Ascensão (3v3, 5v5 e 15v15).',
     keywords:
-      'Logic Ascension, RPG matemático, ordem das operações, PEMDAS, expressões numéricas, jogo roguelike educativo, Heiss Lab',
-    badge: 'JOGO #02 · RPG ROGUELIKE & PEMDAS',
-    cardSubtitle: 'A Masmorra da Matemática — Domine a Ordem das Operações em combate tático',
+      'Logic Ascension, Guerra da Ascensão, multiplayer matemática PvP, RPG matemático 3D, ordem das operações, PEMDAS, expressões numéricas, jogo educativo online, Heiss Lab',
+    badge: 'JOGO #02 · ARENA 3D & PVP GUERRA DA ASCENSÃO',
+    cardSubtitle: 'Masmorra 3D, Duelo 1v1 Tela Dividida e PvP Online 5v5 / 15v15 sem pausar o mundo',
     emoji: '🗺️',
     accentColor: '#a855f7',
     secondaryColor: '#ec4899',
@@ -100,13 +100,13 @@ export const STATIC_ROUTES_META = [
     ogImagePath: '/og/jogo-logic-ascension.png',
     ogType: 'website',
     schemaType: 'VideoGame',
-    sitemapPriority: 0.85,
-    changefreq: 'monthly',
+    sitemapPriority: 0.9,
+    changefreq: 'weekly',
     includeInSitemap: true,
     highlights: [
-      'Grade 2D procedural com Névoa de Guerra e Caminho do Sacrifício',
-      'Combate guiado por Expressões Numéricas e hierarquia PEMDAS',
-      'Motor adaptativo que calibra os desafios ao seu poder atual',
+      'Guerra da Ascensão: PvP autoritativo em tempo real (3v3, 5v5, Sala de Aula 15v15 e Partida Rápida com Bots)',
+      'Motor 3D WebGL2 estilo UE5 + Modo HD 2D + Duelo 1v1 Tela Dividida N64 e Forja de Cidadelas (?raid=)',
+      '4 Tiers de cálculo mental, frações e PEMDAS em alta velocidade sem pausar a arena',
     ],
   },
   {
@@ -692,6 +692,18 @@ export function extractLessonPlansFromContentTs(rootDir = process.cwd()) {
   const endIdx = raw.indexOf('export const lessonCategories')
   const slice = startIdx !== -1 && endIdx !== -1 ? raw.slice(startIdx, endIdx) : raw
 
+  // Extract full richContent per slug BEFORE stripping it for metadata parsing
+  const richContentBySlug = new Map()
+  const rawChunks = slice.split(/\{\s*id:\s*'/).slice(1)
+  for (const rc of rawChunks) {
+    const slugM = rc.match(/slug:\s*'([^']+)'/)
+    const richM = rc.match(/richContent:\s*String\.raw`([\s\S]*?)`/)
+    if (slugM && richM) {
+      const cleaned = richM[1].replace(/\[cite[^\]]*\]|【[^\]]*】/gi, '').trim()
+      richContentBySlug.set(slugM[1], cleaned)
+    }
+  }
+
   // Remove blocks of String.raw`...` so we only parse the metadata headers cleanly
   const withoutRichContent = slice.replace(/richContent:\s*String\.raw`[\s\S]*?`/g, '')
 
@@ -719,10 +731,264 @@ export function extractLessonPlansFromContentTs(rootDir = process.cwd()) {
         pages: pagesMatch ? Number(pagesMatch[1]) : 2,
         pdfPath: pdfMatch ? pdfMatch[1] : '',
         available: availMatch ? availMatch[1] === 'true' : true,
+        richContent: richContentBySlug.get(slugMatch[1]) || '',
       })
     }
   }
   return lessons
+}
+
+export function extractDiaryEntriesFull(rootDir = process.cwd()) {
+  const diaryPath = path.join(rootDir, 'src', 'data', 'diary.ts')
+  if (!fs.existsSync(diaryPath)) return []
+  const raw = fs.readFileSync(diaryPath, 'utf-8')
+  const arrStart = raw.indexOf('export const DIARY_ENTRIES')
+  if (arrStart === -1) return []
+  const slice = raw.slice(arrStart)
+  const blocks = slice.split(/\{\s*\r?\n\s*slug:\s*'/).slice(1)
+
+  const entries = []
+  for (const blk of blocks) {
+    const slugM = blk.match(/^([^']+)'/)
+    const edM = blk.match(/edition:\s*'([^']+)'/)
+    const dateM = blk.match(/date:\s*'([^']+)'/)
+    const titleM = blk.match(/title:\s*(?:'([^']+)'|"([^"]+)")/)
+    const subM = blk.match(/subtitle:\s*(?:\r?\n\s*)?(?:'([^']+)'|"([^"]+)")/)
+    const discM = blk.match(/disclosure:\s*(?:\r?\n\s*)?(?:'([^']+)'|"([^"]+)")/)
+    const readM = blk.match(/readingMinutes:\s*(\d+)/)
+    const axesM = blk.match(/axes:\s*\[([^\]]*)\]/)
+    const bodyStart = blk.indexOf('body: `')
+    let body = ''
+    if (bodyStart !== -1) {
+      let i = bodyStart + 'body: `'.length
+      let out = ''
+      while (i < blk.length) {
+        const ch = blk[i]
+        if (ch === '\\' && i + 1 < blk.length) {
+          const nxt = blk[i + 1]
+          if (nxt === '`' || nxt === '$' || nxt === '\\') {
+            out += nxt
+            i += 2
+            continue
+          }
+        }
+        if (ch === '`') break
+        out += ch
+        i++
+      }
+      body = out.trim()
+    }
+    const axes = axesM
+      ? Array.from(axesM[1].matchAll(/'([^']+)'|"([^"]+)"/g)).map((m) => m[1] || m[2])
+      : []
+
+    if (slugM && titleM) {
+      entries.push({
+        slug: slugM[1],
+        edition: edM ? edM[1] : '',
+        date: dateM ? dateM[1] : '',
+        title: titleM[1] || titleM[2] || '',
+        subtitle: subM ? (subM[1] || subM[2] || '') : '',
+        axes,
+        disclosure: discM ? (discM[1] || discM[2] || '') : '',
+        readingMinutes: readM ? Number(readM[1]) : 5,
+        body,
+      })
+    }
+  }
+  return entries
+}
+
+export function extractYoutubeVideosFromContentTs(rootDir = process.cwd()) {
+  const contentPath = path.join(rootDir, 'src', 'data', 'content.ts')
+  if (!fs.existsSync(contentPath)) return []
+  const raw = fs.readFileSync(contentPath, 'utf-8')
+  const startIdx = raw.indexOf('export const youtubeVideos')
+  const endIdx = raw.indexOf('export const lessonPlans')
+  if (startIdx === -1) return []
+  const slice = endIdx !== -1 ? raw.slice(startIdx, endIdx) : raw.slice(startIdx)
+  const chunks = slice.split(/\{\s*\r?\n\s*id:\s*'/).slice(1)
+
+  const videos = []
+  for (const chunk of chunks) {
+    const idM = chunk.match(/^([^']+)'/)
+    const titleM = chunk.match(/title:\s*(?:'([^']+)'|"([^"]+)")/)
+    const descM = chunk.match(/description:\s*(?:'([^']+)'|"([^"]+)")/)
+    const ytM = chunk.match(/youtubeId:\s*'([^']+)'/)
+    const tagM = chunk.match(/tag:\s*(?:'([^']+)'|"([^"]+)")/)
+    if (idM && titleM && ytM) {
+      videos.push({
+        id: idM[1],
+        title: titleM[1] || titleM[2] || '',
+        description: descM ? (descM[1] || descM[2] || '') : '',
+        youtubeId: ytM[1],
+        url: `https://youtu.be/${ytM[1]}`,
+        tag: tagM ? (tagM[1] || tagM[2] || '') : '',
+      })
+    }
+  }
+  return videos
+}
+
+function stripJsxToPlainText(fragment = '') {
+  return String(fragment)
+    .replace(/\{\s*' '\s*\}/g, ' ')
+    .replace(/\{\s*" "\s*\}/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+export function extractSobreMarkdown(rootDir = process.cwd()) {
+  const p = path.join(rootDir, 'src', 'pages', 'SobrePage.tsx')
+  if (!fs.existsSync(p)) return ''
+  const raw = fs.readFileSync(p, 'utf-8')
+  const out = [
+    '# Sobre o Heiss-Lab · Manifesto da Matemática Soberana e Engenharia com IA',
+    '',
+    `> URL: ${SITE_ORIGIN}/sobre · Autor: Prof. Augusto Heiss · Contato: augustoheiss@gmail.com`,
+    '> Um projeto humano, em co-criação com a Inteligência Artificial.',
+    '',
+  ]
+  const sections = raw.match(/<section[\s\S]*?<\/section>/g) || []
+  for (const sec of sections) {
+    const h2M = sec.match(/<h2[^>]*>([\s\S]*?)<\/h2>/)
+    if (h2M) out.push(`## ${stripJsxToPlainText(h2M[1])}`, '')
+    const paras = sec.match(/<p[^>]*>([\s\S]*?)<\/p>/g) || []
+    for (const para of paras) {
+      const txt = stripJsxToPlainText(para)
+      if (txt) out.push(txt, '')
+    }
+  }
+  out.push(
+    '## Contato',
+    '',
+    'Quer contribuir como autor, educador, ou somar forças com o nosso projeto de qualquer outra forma? Entre em contato: augustoheiss@gmail.com',
+    ''
+  )
+  return out.join('\n').trim()
+}
+
+export function extractLegalPageMarkdown(rootDir = process.cwd(), fileName, title, routePath) {
+  const p = path.join(rootDir, 'src', 'pages', fileName)
+  if (!fs.existsSync(p)) return `# ${title}\n\n> URL: ${SITE_ORIGIN}${routePath}\n`
+  const raw = fs.readFileSync(p, 'utf-8')
+  const out = [`# ${title}`, '', `> URL: ${SITE_ORIGIN}${routePath}`, '']
+  const sections = raw.match(/<section[\s\S]*?<\/section>/g) || []
+  for (const sec of sections) {
+    const h2M = sec.match(/<h2[^>]*>([\s\S]*?)<\/h2>/)
+    if (h2M) out.push(`## ${stripJsxToPlainText(h2M[1])}`, '')
+    const blocks = sec.match(/<(?:p|li)[^>]*>([\s\S]*?)<\/(?:p|li)>/g) || []
+    for (const blk of blocks) {
+      const txt = stripJsxToPlainText(blk)
+      if (!txt) continue
+      if (blk.startsWith('<li')) out.push(`- ${txt}`)
+      else out.push(txt, '')
+    }
+    out.push('')
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+export function extractHomeMarkdown(rootDir = process.cwd()) {
+  const homePath = path.join(rootDir, 'src', 'pages', 'Home.tsx')
+  const biasesPath = path.join(rootDir, 'src', 'components', 'landing', 'BiasesInteractiveGrid.tsx')
+  const lines = [
+    '# Heiss-Lab & Logic Defense — Onde a Matemática e o Pensamento Lógico Voltam a Ser Humanos',
+    '',
+    `> Portal Educacional de Matemática Soberana, Jogos Cognitivos & Laboratório de IA · ${SITE_ORIGIN}/`,
+    '> Criado pelo Prof. Augusto Heiss · Contato: augustoheiss@gmail.com',
+    '',
+    'Antes dos números e das fórmulas decoradas, existia a razão. A Inteligência Artificial pode resolver qualquer equação instantaneamente, mas o ato de pensar, argumentar e criar é a nossa soberania. Bem-vindo ao laboratório desenhado para libertar sua mente do medo de errar através de jogos de pura lógica e métodos visuais.',
+    '',
+    '## Pilares da Proposta',
+    '- Desligue o seu "Juiz" interno: o erro é o rascunho do pensamento.',
+    '- Descubra os atalhos visuais e a simetria dos números que a escola nunca ensinou (Hack Japonês, Diferença de Quadrados, Balança dos Números).',
+    '- 6 Jogos interativos 100% no navegador (Zero Game Over) para treinar cálculo mental, PEMDAS e agilidade lógica.',
+    '- 1.452 questões oficiais comentadas (ENEM 2009–2026, SENAI CGE e ETEC Vestibulinho) com 3 dicas progressivas e aulas completas em LaTeX.',
+    '- Ferramentas SaaS Local-First e Agent-Native (CV Maker 3.0, Sekundo + Coin-Engine, Gerador de Ocorrências PDF e API Port).',
+    '',
+  ]
+
+  if (fs.existsSync(homePath)) {
+    const raw = fs.readFileSync(homePath, 'utf-8')
+    const extractBlock = (constName) => {
+      const idx = raw.indexOf(`const ${constName}`)
+      if (idx === -1) return []
+      const end = raw.indexOf(']', idx)
+      if (end === -1) return []
+      const slice = raw.slice(idx, end)
+      const items = []
+      for (const m of slice.matchAll(/title:\s*'([^']+)'[\s\S]*?desc:\s*'([^']+)'/g)) {
+        items.push({ title: m[1], desc: m[2] })
+      }
+      return items
+    }
+    const pains = extractBlock('PAIN_POINTS')
+    if (pains.length > 0) {
+      lines.push('## O Diagnóstico — O Preço de Ter as Respostas Prontas', '')
+      for (const it of pains) lines.push(`### ${it.title}`, it.desc, '')
+    }
+    const outcomes = extractBlock('OUTCOMES')
+    if (outcomes.length > 0) {
+      lines.push('## A Visão — O Equilíbrio do Universo Através da Lógica Soberana', '')
+      for (const it of outcomes) lines.push(`### ${it.title}`, it.desc, '')
+    }
+  }
+
+  if (fs.existsSync(biasesPath)) {
+    const rawB = fs.readFileSync(biasesPath, 'utf-8')
+    const biasItems = []
+    for (const m of rawB.matchAll(/number:\s*'([^']+)'[\s\S]*?title:\s*'([^']+)'[\s\S]*?shortSummary:\s*'([^']+)'/g)) {
+      biasItems.push({ number: m[1], title: m[2], summary: m[3] })
+    }
+    if (biasItems.length > 0) {
+      lines.push('## Os Vieses dos Números (Atalhos de Cálculo Mental)', '')
+      for (const b of biasItems) {
+        lines.push(`- **${b.number} — ${b.title}:** ${b.summary}`)
+      }
+      lines.push('')
+    }
+  }
+
+  lines.push(
+    '## Manifesto do Fundador (Augusto Heiss)',
+    '',
+    'A publicação de um artigo antigamente envolvia uma teia de experiências: a pesquisa profunda, o debate, o rascunho. A jornada carregava o maior peso. Nós escolhemos usar essa alavanca tecnológica com consciência. Este portal é validado no dia a dia por professores em salas de aula reais, provando que a IA é a melhor ferramenta para mentes que não têm medo de filosofar sobre o código.',
+    '',
+    '## Mapa Completo do Portal (HTML & Espelhos Markdown)',
+    `- **Sobre & Manifesto:** ${SITE_ORIGIN}/sobre ([Markdown](${SITE_ORIGIN}/md/sobre.md))`,
+    `- **6 Jogos Cognitivos:** ${SITE_ORIGIN}/jogos ([Markdown](${SITE_ORIGIN}/md/jogos/index.md))`,
+    `- **Laboratório de IA & Ferramentas:** ${SITE_ORIGIN}/laboratorio ([Markdown](${SITE_ORIGIN}/md/laboratorio/index.md))`,
+    `- **Diário de Bordo (5 ensaios integrais):** ${SITE_ORIGIN}/diario ([Markdown](${SITE_ORIGIN}/md/diario/index.md))`,
+    `- **Repositório Didático (18 aulas em LaTeX/PDF):** ${SITE_ORIGIN}/repositorio ([Markdown](${SITE_ORIGIN}/md/repositorio/index.md))`,
+    `- **Banco de 1.452 Questões Comentadas (ENEM, SENAI, ETEC):** ${SITE_ORIGIN}/md/questoes/index.md`,
+    `- **Knowledge Search API (<15ms, 0 tokens):** \`GET ${SITE_ORIGIN}/api/v1/knowledge/search?q=<termo>&format=markdown\``,
+    `- **Agent Card A2A v1.0:** ${SITE_ORIGIN}/.well-known/agent-card.json`,
+    ''
+  )
+
+  return lines.join('\n').trim()
+}
+
+export function getMarkdownMirrorPath(routePath = '/') {
+  if (routePath === '/') return '/md/index.md'
+  if (routePath === '/sobre') return '/md/sobre.md'
+  if (routePath === '/privacidade') return '/md/privacidade.md'
+  if (routePath === '/termos') return '/md/termos.md'
+  if (routePath === '/diario') return '/md/diario/index.md'
+  if (routePath.startsWith('/diario/')) return `/md/diario/${routePath.slice('/diario/'.length)}.md`
+  if (routePath === '/jogos') return '/md/jogos/index.md'
+  if (routePath.startsWith('/jogos/')) return `/md/jogos/${routePath.slice('/jogos/'.length)}.md`
+  if (routePath === '/laboratorio') return '/md/laboratorio/index.md'
+  if (routePath === '/cv-maker') return '/md/laboratorio/cv-maker.md'
+  if (routePath.startsWith('/laboratorio/')) return `/md/laboratorio/${routePath.slice('/laboratorio/'.length)}.md`
+  if (routePath === '/repositorio') return '/md/repositorio/index.md'
+  if (routePath === '/repositorio/enem') return '/md/questoes/enem/index.md'
+  if (routePath === '/repositorio/senai') return '/md/questoes/senai/index.md'
+  if (routePath === '/repositorio/etec') return '/md/questoes/etec/index.md'
+  if (routePath.startsWith('/repositorio/')) return `/md/repositorio/${routePath.slice('/repositorio/'.length)}.md`
+  return '/llms.txt'
 }
 
 export function loadAllRoutesMeta(rootDir = process.cwd()) {
@@ -855,7 +1121,16 @@ export function buildRouteJsonLd(meta) {
     },
   }
 
-  if (meta.schemaType === 'VideoGame') {
+  if (meta.schemaType === 'WebSite') {
+    baseEntity.potentialAction = {
+      '@type': 'SearchAction',
+      target: {
+        '@type': 'EntryPoint',
+        urlTemplate: `${SITE_ORIGIN}/api/v1/knowledge/search?q={search_term_string}`,
+      },
+      'query-input': 'required name=search_term_string',
+    }
+  } else if (meta.schemaType === 'VideoGame') {
     baseEntity.applicationCategory = 'GameApplication, EducationalApplication'
     baseEntity.operatingSystem = 'Web Browser'
     baseEntity.offers = {

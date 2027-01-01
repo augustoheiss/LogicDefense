@@ -53,4 +53,5 @@ Allow: /
 User-agent: Applebot-Extended
 Allow: /
 
+Sitemap: https://heisslab.com.br/sitemap-index.xml
 Sitemap: https://heisslab.com.br/sitemap.xml

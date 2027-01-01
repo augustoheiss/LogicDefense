@@ -24,14 +24,18 @@ def _clean_env(name: str) -> str:
 
 
 def _get_turso_credentials() -> tuple[str, str]:
-    """Allows dedicated GAMES_TURSO_* or falls back to shared TURSO_* when backend='turso'."""
+    """
+    Strict DB isolation (SEC-02): games NEVER silently share the license/API-keys Turso DB.
+    Turso is activated for games ONLY when dedicated `GAMES_TURSO_DATABASE_URL` and
+    `GAMES_TURSO_AUTH_TOKEN` are explicitly configured; otherwise isolated local SQLite is used.
+    """
     backend = _clean_env("GAMES_DB_BACKEND").lower()
     if backend == "sqlite":
         return ("", "")
 
-    url = _clean_env("GAMES_TURSO_DATABASE_URL") or _clean_env("TURSO_DATABASE_URL")
-    token = _clean_env("GAMES_TURSO_AUTH_TOKEN") or _clean_env("TURSO_AUTH_TOKEN")
-    if backend == "turso" or (backend == "" and url and token):
+    url = _clean_env("GAMES_TURSO_DATABASE_URL")
+    token = _clean_env("GAMES_TURSO_AUTH_TOKEN")
+    if url and token and backend in ("", "turso"):
         return (url, token)
     return ("", "")
 

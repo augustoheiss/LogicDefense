@@ -10,7 +10,9 @@ RUN npm ci --no-audit --no-fund
 COPY index.html tsconfig*.json vite.config.ts ./
 COPY public ./public
 COPY src ./src
-RUN npx vite build && chmod -R a+rX /app/dist /app/public/fonts
+COPY scripts ./scripts
+ENV NODE_OPTIONS="--max-old-space-size=4096"
+RUN npx vite build && node scripts/generate-seo-shells.mjs && chmod -R a+rX /app/dist /app/public/fonts
 
 # ── Stage 2: Hardened Python 3.12 + FastAPI + Playwright Chromium runtime ────
 FROM python:3.12-slim-bookworm AS runner

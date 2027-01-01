@@ -299,7 +299,7 @@ jobs:
           python backend/tests/test_mid_year_metrics_parity.py
           python backend/tests/test_qar1_sit_public_api.py
           python backend/tests/test_byok_only_and_no_paywall.py
-          python -m pytest backend/tests/test_wave0_security_hardening.py backend/tests/test_a2a_v1_gateway.py -v
+          python -m pytest backend/tests/test_wave0_security_hardening.py backend/tests/test_a2a_v1_gateway.py backend/tests/test_ascension_pvp.py backend/tests/test_security_hostinger_and_knowledge.py -v
           python -m unittest backend/tests/test_playwright_idle_reaper.py -v
 
       - name: Run Sekundo Zero-Knowledge WebRTC & Encrypted Relay Hardening Suite (9 Tests)
@@ -456,7 +456,7 @@ jobs:
             exit 1
           fi
 
-          for ROUTE in "/healthz-web" "/" "/laboratorio/cv-maker" "/laboratorio/sekundo" "/repositorio/enem" "/jogos/logic-battle" "/diario" "/sobre" "/s/ci-smoke-id" "/sitemap.xml" "/llms.txt" "/.well-known/agent.json" "/api/health" "/api/v1/openapi.json"; do
+          for ROUTE in "/healthz-web" "/" "/laboratorio/cv-maker" "/laboratorio/sekundo" "/repositorio/enem" "/repositorio/enem/2023" "/repositorio/enem/2023/enem_2023_d2_c5_q136" "/jogos/logic-battle" "/diario" "/sobre" "/s/ci-smoke-id" "/sitemap.xml" "/sitemap-index.xml" "/llms.txt" "/llms-full.txt" "/md/index.md" "/md/questoes/enem/2023/enem_2023_d2_c5_q136.md" "/md/questoes/enem/2023/enem_2023_d2_c5_q136/sem-spoiler.md" "/.well-known/agent.json" "/.well-known/agent-card.json" "/api/health" "/api/v1/openapi.json" "/api/v1/knowledge/catalog"; do
             CODE="$(curl -sS -o /tmp/ld-smoke-body.txt -w "%{http_code}" "http://127.0.0.1:8089${ROUTE}")"
             echo "SMOKE GET ${ROUTE} -> HTTP ${CODE}"
             if [ "${CODE}" != "200" ]; then

@@ -110,8 +110,29 @@ async def get_public_openapi(request: Request):
 # API Key header dependency
 API_KEY_HEADER = APIKeyHeader(name="X-Spreadsheet-Key", auto_error=True)
 
-# In-memory storage for active table transactions and exports
+# In-memory storage for active table transactions and exports (bounded against OOM)
 TABLE_IN_MEMORY_STORAGE: Dict[str, Dict[str, Any]] = {}
+MAX_IN_MEMORY_TABLES = 500
+MAX_ROWS_PER_IN_MEMORY_TABLE = 20_000
+IN_MEMORY_TABLE_TTL_SECONDS = 24 * 3600
+
+
+def _prune_table_storage() -> None:
+    now_ts = datetime.datetime.now(datetime.timezone.utc).timestamp()
+    stale_ids = [
+        tid
+        for tid, rec in TABLE_IN_MEMORY_STORAGE.items()
+        if (now_ts - float(rec.get("_updated_ts", now_ts))) > IN_MEMORY_TABLE_TTL_SECONDS
+    ]
+    for tid in stale_ids:
+        TABLE_IN_MEMORY_STORAGE.pop(tid, None)
+    if len(TABLE_IN_MEMORY_STORAGE) > MAX_IN_MEMORY_TABLES:
+        ordered = sorted(
+            TABLE_IN_MEMORY_STORAGE.items(),
+            key=lambda kv: float(kv[1].get("_updated_ts", 0.0)),
+        )
+        for tid, _ in ordered[: len(TABLE_IN_MEMORY_STORAGE) - MAX_IN_MEMORY_TABLES]:
+            TABLE_IN_MEMORY_STORAGE.pop(tid, None)
 
 
 class PublicAIAnalystPayload(BaseModel):
@@ -467,12 +488,20 @@ async def append_to_spreadsheet(
                 iso_key = m_iso.group(1).upper()
                 goals_obj.weekly_goals[iso_key] = v
 
+    if len(merged_items) > MAX_ROWS_PER_IN_MEMORY_TABLE:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Planilha excede o limite de {MAX_ROWS_PER_IN_MEMORY_TABLE:,} transações em memória.",
+        )
+
     # ── Update In-Memory Storage for GET routes & Analysis ───────────────
+    _prune_table_storage()
     TABLE_IN_MEMORY_STORAGE[table_id] = {
         "items": merged_items,
         "csv_content": csv_output,
         "goals": goals_obj if parsed_goals_dict else TABLE_IN_MEMORY_STORAGE.get(table_id, {}).get("goals", TableGoals()),
-        "updated_at": datetime.datetime.now().isoformat()
+        "updated_at": datetime.datetime.now().isoformat(),
+        "_updated_ts": datetime.datetime.now(datetime.timezone.utc).timestamp(),
     }
 
     # ── Sequence Versioning & Real-Time SSE / Queue ─────────────────────────

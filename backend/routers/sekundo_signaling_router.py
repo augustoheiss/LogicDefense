@@ -17,8 +17,10 @@ Hardening (SEC-08 / Red-Team Wave 0+1):
         offer/answer guard (409) preventing unauthenticated WebRTC MITM hijack.
 """
 
+import asyncio
 import hashlib
 import hmac
+import os
 import re
 import secrets
 import time
@@ -45,6 +47,11 @@ ACTIVE_PEER_WINDOW_SECONDS = 45
 MAX_TOTAL_ROOMS = 1000
 MAX_TOTAL_BLOBS = 2000
 MAX_TOTAL_RELAY_BYTES = 64 * 1024 * 1024       # 64 MB global memory ceiling (OOMKill guard)
+MAX_GAME_ROOMS = 100                           # SEC-05: Strict isolation from Sekundo _rooms
+MAX_GAME_WS_PEERS_PER_ROOM = 4
+MAX_TOTAL_GAME_EVENT_BYTES = 8 * 1024 * 1024   # 8 MB global ceiling for 1v1 game events
+GAME_EVENT_RATE_MAX_WRITES = 120               # per minute per IP (HTTP fallback)
+GAME_EVENT_RATE_MAX_READS = 240                # per minute per IP (HTTP fallback)
 RATE_LIMIT_WINDOW_SECONDS = 60
 RATE_LIMIT_MAX_WRITES_PER_WINDOW = 30
 RATE_LIMIT_MAX_READS_PER_WINDOW = 180
@@ -54,14 +61,57 @@ SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
 _rooms: dict[str, dict] = {}
 _blobs: dict[str, dict] = {}
+_game_rooms: dict[str, dict] = {}
 _game_room_codes: dict[str, dict] = {}
 _game_ws_clients: dict[str, dict[str, WebSocket]] = {}
 _game_events: dict[str, list[dict]] = {}
 _rate_buckets: dict[str, list[float]] = {}
 _read_rate_buckets: dict[str, list[float]] = {}
+_game_write_buckets: dict[str, list[float]] = {}
+_game_read_buckets: dict[str, list[float]] = {}
 
 GAME_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 GAME_CODE_RE = re.compile(r"^[A-Z0-9-]{4,16}$")
+
+
+def _is_allowed_game_ws_origin(websocket: WebSocket) -> bool:
+    env = (os.getenv("ENVIRONMENT") or "").strip().lower()
+    if env != "production":
+        return True
+    origin = (websocket.headers.get("origin") or "").strip().rstrip("/")
+    if not origin:
+        return True
+    raw = (os.getenv("CORS_ALLOWED_ORIGINS") or "").strip()
+    if raw and raw != "*":
+        allowed = {o.strip().rstrip("/") for o in raw.split(",") if o.strip()}
+    else:
+        allowed = {
+            "https://heisslab.com.br",
+            "https://www.heisslab.com.br",
+            "https://sekundo.heisslab.com.br",
+            "https://api.heisslab.com.br",
+        }
+    return origin in allowed
+
+
+def _current_game_event_bytes() -> int:
+    total = 0
+    for bucket in _game_events.values():
+        for evt in bucket:
+            total += len(evt.get("packet_json") or "")
+    return total
+
+
+def _check_game_rate_limit(request: Optional[Request], bucket_map: dict[str, list[float]], max_per_min: int) -> None:
+    now = time.time()
+    ip = _extract_client_ip(request)
+    cutoff = now - RATE_LIMIT_WINDOW_SECONDS
+    timestamps = [t for t in bucket_map.get(ip, []) if t > cutoff]
+    if len(timestamps) >= max_per_min:
+        bucket_map[ip] = timestamps
+        raise HTTPException(status_code=429, detail="Rate limit exceeded for game room relay.")
+    timestamps.append(now)
+    bucket_map[ip] = timestamps
 
 
 def _extract_client_ip(request: Optional[Request]) -> str:
@@ -140,10 +190,19 @@ def _cleanup_expired() -> None:
     for rid in expired_rooms:
         del _rooms[rid]
 
-    stale_codes = [code for code, meta in _game_room_codes.items() if meta["room_id"] not in _rooms]
+    expired_game_rooms = [
+        rid
+        for rid, room in _game_rooms.items()
+        if (now - room.get("last_active_at", room["created_at"]) > ROOM_TTL)
+        or (now - room["created_at"] > MAX_ROOM_LIFETIME_SECONDS)
+    ]
+    for rid in expired_game_rooms:
+        _game_rooms.pop(rid, None)
+
+    stale_codes = [code for code, meta in _game_room_codes.items() if meta["room_id"] not in _game_rooms]
     for code in stale_codes:
         del _game_room_codes[code]
-    stale_ev = [rid for rid in _game_events if rid not in _rooms]
+    stale_ev = [rid for rid in _game_events if rid not in _game_rooms]
     for rid in stale_ev:
         del _game_events[rid]
 
@@ -153,7 +212,7 @@ def _cleanup_expired() -> None:
 
     # Evict idle rate-limit buckets so spoofed/churning IPs never leak RAM
     cutoff = now - RATE_LIMIT_WINDOW_SECONDS
-    for bucket_map in (_rate_buckets, _read_rate_buckets):
+    for bucket_map in (_rate_buckets, _read_rate_buckets, _game_write_buckets, _game_read_buckets):
         stale_ips = [ip for ip, ts in bucket_map.items() if not ts or ts[-1] <= cutoff]
         for ip in stale_ips:
             del bucket_map[ip]
@@ -621,17 +680,16 @@ class CreateGameRoomRequest(BaseModel):
 @router.post("/game-room")
 async def create_game_room(payload: CreateGameRoomRequest, request: Request):
     """
-    Creates an ephemeral WebRTC/Relay room addressable by a human-friendly 6-char
-    short code (e.g. `HEISS-7K2M`) for classroom/friend duels across all 6 Heiss-Lab games.
-    Reuses the hardened `_rooms` relay store, TTLs, and rate limits from SEC-08.
+    Creates an ephemeral 1v1 game room addressable by a human-friendly short code
+    (e.g. `HEISS-7K2M`) strictly isolated from Sekundo's encrypted `_rooms` store (SEC-05).
     """
     _cleanup_expired()
     _check_write_rate_limit(request)
 
-    if len(_rooms) >= MAX_TOTAL_ROOMS:
-        raise HTTPException(status_code=503, detail="Relay room capacity reached.")
+    if len(_game_rooms) >= MAX_GAME_ROOMS:
+        raise HTTPException(status_code=503, detail="Game room capacity reached.")
 
-    room_id = secrets.token_urlsafe(16)
+    room_id = f"gm_{secrets.token_urlsafe(14)}"
     host_token = secrets.token_urlsafe(24)
     now = time.time()
 
@@ -649,15 +707,9 @@ async def create_game_room(payload: CreateGameRoomRequest, request: Request):
     clean_seed = re.sub(r"[^A-Za-z0-9_.:-]", "", (payload.seed or f"duel-{secrets.token_hex(4)}")[:64])
     clean_nick = (payload.host_nickname or "Anfitrião").strip()[:20] or "Anfitrião"
 
-    _rooms[room_id] = {
-        "offer": None,
-        "answer": None,
+    _game_rooms[room_id] = {
         "host_token_hash": hashlib.sha256(host_token.encode("utf-8")).hexdigest(),
-        "candidates_offer": [],
-        "candidates_answer": [],
-        "encrypted_packets": [],
         "next_seq": 1,
-        "peers": {},
         "created_at": now,
         "last_active_at": now,
     }
@@ -692,10 +744,10 @@ async def resolve_game_room(short_code: str, request: Request):
         raise HTTPException(status_code=400, detail="Código de sala inválido.")
 
     meta = _game_room_codes.get(raw)
-    if not meta or meta["room_id"] not in _rooms:
+    if not meta or meta["room_id"] not in _game_rooms:
         raise HTTPException(status_code=404, detail="Sala de jogo não encontrada ou expirada.")
 
-    _rooms[meta["room_id"]]["last_active_at"] = time.time()
+    _game_rooms[meta["room_id"]]["last_active_at"] = time.time()
     return {
         "short_code": raw,
         "room_id": meta["room_id"],
@@ -711,19 +763,22 @@ class GameEventPushPayload(BaseModel):
 
 
 @router.post("/game-room/{room_id}/events")
-async def push_game_event(room_id: str, payload: GameEventPushPayload):
+async def push_game_event(room_id: str, payload: GameEventPushPayload, request: Request):
     """
     Lightweight HTTP fallback relay specifically for Heiss-Lab Arcade game rooms
-    (decoupled from Sekundo's strict AES-256-GCM Zero-Knowledge `/sync-push`).
+    (strictly isolated from Sekundo `_rooms`, rate-limited, and memory-bounded — SEC-05).
     """
     _cleanup_expired()
+    _check_game_rate_limit(request, _game_write_buckets, GAME_EVENT_RATE_MAX_WRITES)
     clean_room_id = _validate_safe_id(room_id, "room_id")
-    if clean_room_id not in _rooms:
+    if clean_room_id not in _game_rooms:
         raise HTTPException(status_code=404, detail="Sala de jogo não encontrada ou expirada.")
     if len(payload.packet_json or "") > 16_384:
         raise HTTPException(status_code=413, detail="Pacote de jogo excede 16 KB.")
+    if _current_game_event_bytes() + len(payload.packet_json or "") > MAX_TOTAL_GAME_EVENT_BYTES:
+        raise HTTPException(status_code=503, detail="Global game event relay memory ceiling reached.")
 
-    room = _rooms[clean_room_id]
+    room = _game_rooms[clean_room_id]
     room["last_active_at"] = time.time()
     bucket = _game_events.setdefault(clean_room_id, [])
     seq = room["next_seq"]
@@ -734,16 +789,16 @@ async def push_game_event(room_id: str, payload: GameEventPushPayload):
         "packet_json": payload.packet_json,
     }
     bucket.append(evt)
-    if len(bucket) > 250:
-        del bucket[:-250]
+    if len(bucket) > 120:
+        del bucket[:-120]
 
-    # Also fan out instantly to any connected WebSocket peers in the room
+    # Fan out to connected WebSocket peers with bounded timeout
     ws_map = _game_ws_clients.get(clean_room_id, {})
     for pid, ws in list(ws_map.items()):
         if pid == evt["peer_id"]:
             continue
         try:
-            await ws.send_text(payload.packet_json)
+            await asyncio.wait_for(ws.send_text(payload.packet_json), timeout=0.35)
         except Exception:
             ws_map.pop(pid, None)
 
@@ -751,13 +806,14 @@ async def push_game_event(room_id: str, payload: GameEventPushPayload):
 
 
 @router.get("/game-room/{room_id}/events")
-async def pull_game_events(room_id: str, since_seq: int = 0):
+async def pull_game_events(room_id: str, request: Request, since_seq: int = 0):
     """HTTP fallback poll for game room events when WebSocket is blocked by firewall."""
     _cleanup_expired()
+    _check_game_rate_limit(request, _game_read_buckets, GAME_EVENT_RATE_MAX_READS)
     clean_room_id = _validate_safe_id(room_id, "room_id")
-    if clean_room_id not in _rooms:
+    if clean_room_id not in _game_rooms:
         return {"events": [], "latest_seq": 0}
-    _rooms[clean_room_id]["last_active_at"] = time.time()
+    _game_rooms[clean_room_id]["last_active_at"] = time.time()
     bucket = _game_events.get(clean_room_id, [])
     out = [e for e in bucket if e["seq"] > since_seq]
     latest = bucket[-1]["seq"] if bucket else since_seq
@@ -768,50 +824,70 @@ async def pull_game_events(room_id: str, since_seq: int = 0):
 async def game_room_websocket(websocket: WebSocket, room_id: str, peer_id: str):
     """
     Sub-20ms real-time WebSocket relay for 1v1 N64 Split-Screen Duels & Co-op.
-    Automatically replays recent room state on connect so Host & Guest synchronize instantly.
+    Hardened (SEC-05): isolated to `_game_rooms`, Origin check, max peers per room,
+    per-peer message rate limit, global byte ceiling, and bounded send timeouts.
     """
+    if not _is_allowed_game_ws_origin(websocket):
+        await websocket.close(code=4403)
+        return
+
     clean_room_id = (room_id or "").strip()
     clean_peer_id = (peer_id or "").strip()[:64]
-    if not SAFE_ID_RE.match(clean_room_id) or clean_room_id not in _rooms or not clean_peer_id:
+    if not SAFE_ID_RE.match(clean_room_id) or clean_room_id not in _game_rooms or not clean_peer_id:
         await websocket.close(code=4404)
         return
 
-    await websocket.accept()
     ws_map = _game_ws_clients.setdefault(clean_room_id, {})
+    if clean_peer_id not in ws_map and len(ws_map) >= MAX_GAME_WS_PEERS_PER_ROOM:
+        await websocket.close(code=4403)
+        return
+
+    await websocket.accept()
     ws_map[clean_peer_id] = websocket
 
     # Replay last 12 events from other peers so newly joined guest/host syncs immediately
     for evt in _game_events.get(clean_room_id, [])[-12:]:
         if evt["peer_id"] != clean_peer_id:
             try:
-                await websocket.send_text(evt["packet_json"])
+                await asyncio.wait_for(websocket.send_text(evt["packet_json"]), timeout=0.35)
             except Exception:
                 break
 
+    msg_win_start = time.monotonic()
+    msg_win_count = 0
     try:
         while True:
             text = await websocket.receive_text()
             if len(text) > 16_384:
                 continue
-            room = _rooms.get(clean_room_id)
+            now_m = time.monotonic()
+            if now_m - msg_win_start >= 1.0:
+                msg_win_start = now_m
+                msg_win_count = 0
+            msg_win_count += 1
+            if msg_win_count > 40:
+                continue
+
+            room = _game_rooms.get(clean_room_id)
             if not room:
                 break
             room["last_active_at"] = time.time()
 
-            # Store in ring buffer for HTTP fallback & late-join replay
-            bucket = _game_events.setdefault(clean_room_id, [])
-            seq = room["next_seq"]
-            room["next_seq"] = seq + 1
-            bucket.append({"seq": seq, "peer_id": clean_peer_id, "packet_json": text})
-            if len(bucket) > 250:
-                del bucket[:-250]
+            # Store in ring buffer only within global game memory budget
+            if _current_game_event_bytes() + len(text) <= MAX_TOTAL_GAME_EVENT_BYTES:
+                bucket = _game_events.setdefault(clean_room_id, [])
+                seq = room["next_seq"]
+                room["next_seq"] = seq + 1
+                bucket.append({"seq": seq, "peer_id": clean_peer_id, "packet_json": text})
+                if len(bucket) > 120:
+                    del bucket[:-120]
 
-            # Broadcast instantly to other peers in the room
+            # Broadcast instantly to other peers in the room with bounded timeout
             for other_id, other_ws in list(ws_map.items()):
                 if other_id == clean_peer_id:
                     continue
                 try:
-                    await other_ws.send_text(text)
+                    await asyncio.wait_for(other_ws.send_text(text), timeout=0.35)
                 except Exception:
                     ws_map.pop(other_id, None)
     except WebSocketDisconnect:

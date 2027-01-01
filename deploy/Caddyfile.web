@@ -21,6 +21,8 @@
     Cross-Origin-Opener-Policy "same-origin-allow-popups"
     Cross-Origin-Resource-Policy "same-origin"
     Permissions-Policy "geolocation=(), microphone=(), camera=()"
+    Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://accounts.google.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://lh3.googleusercontent.com https://*.googleusercontent.com https://i.ytimg.com https://img.youtube.com; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' wss://heisslab.com.br wss://www.heisslab.com.br wss://api.heisslab.com.br wss://games-stage.heisslab.com.br https://api.heisslab.com.br https://sekundo.heisslab.com.br https://heisslab.com.br https://accounts.google.com https://www.googleapis.com https://sheets.googleapis.com https://oauth2.googleapis.com https://docs.google.com https://*.tile.openstreetmap.org https://tile.openstreetmap.org; frame-src 'self' https://accounts.google.com https://docs.google.com https://drive.google.com https://www.youtube-nocookie.com https://www.youtube.com; worker-src 'self' blob:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+    Link "</.well-known/agent-card.json>; rel=\"describedby\", </llms.txt>; rel=\"alternate\"; type=\"text/markdown\""
   }
 
   # Internal healthcheck endpoint for Docker & CI smoke tests
@@ -102,6 +104,68 @@
     file_server
   }
 
+  # ── AI Agent Discovery & Markdown Knowledge Mirrors ────────────────────────
+  handle /robots.txt {
+    header Cache-Control "public, max-age=3600"
+    header Content-Type "text/plain; charset=utf-8"
+    file_server
+  }
+
+  handle /sitemap*.xml {
+    header Cache-Control "public, max-age=3600"
+    header Content-Type "application/xml; charset=utf-8"
+    file_server
+  }
+
+  handle /llms.txt {
+    header Cache-Control "public, max-age=3600"
+    header Content-Type "text/markdown; charset=utf-8"
+    file_server
+  }
+
+  handle /llms-full.txt {
+    header Cache-Control "public, max-age=3600"
+    header Content-Type "text/markdown; charset=utf-8"
+    file_server
+  }
+
+  # Individual question + humorous lesson Markdown mirrors (/md/questoes/{exame}/{prova}/{id}[/sem-spoiler|/aula].md)
+  @question_md_sub path_regexp qmds ^/md/questoes/(enem|senai|etec)/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)/(sem-spoiler|aula)\.md$
+  handle @question_md_sub {
+    rewrite * /api/v1/knowledge/md/questao/{re.qmds.1}/{re.qmds.2}/{re.qmds.3}/{re.qmds.4}
+    reverse_proxy {$API_UPSTREAM:logicdefense-api:8000}
+  }
+
+  @question_md path_regexp qmd ^/md/questoes/(enem|senai|etec)/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)\.md$
+  handle @question_md {
+    rewrite * /api/v1/knowledge/md/questao/{re.qmd.1}/{re.qmd.2}/{re.qmd.3}
+    reverse_proxy {$API_UPSTREAM:logicdefense-api:8000}
+  }
+
+  handle /md/* {
+    header Cache-Control "public, max-age=3600"
+    header Content-Type "text/markdown; charset=utf-8"
+    file_server
+  }
+
+  # Individual question + humorous lesson Full-Text HTML SSR (/repositorio/{exame}/{prova}/{id}[/aula])
+  @question_aula_ssr path_regexp qassr ^/repositorio/(enem|senai|etec)/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)/aula/?$
+  handle @question_aula_ssr {
+    rewrite * /api/v1/knowledge/ssr/questao/{re.qassr.1}/{re.qassr.2}/{re.qassr.3}?view=aula
+    reverse_proxy {$API_UPSTREAM:logicdefense-api:8000}
+  }
+
+  @question_ssr path_regexp qssr ^/repositorio/(enem|senai|etec)/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)/?$
+  handle @question_ssr {
+    rewrite * /api/v1/knowledge/ssr/questao/{re.qssr.1}/{re.qssr.2}/{re.qssr.3}
+    reverse_proxy {$API_UPSTREAM:logicdefense-api:8000}
+  }
+
+  handle /.well-known/agent-card.json {
+    header Cache-Control "no-cache"
+    reverse_proxy {$API_UPSTREAM:logicdefense-api:8000}
+  }
+
   # ── API & Signaling Reverse Proxy ──────────────────────────────────────────
   handle /api/* {
     header Cache-Control "no-store, private"
@@ -143,7 +207,10 @@
   # ── Sekundo Expo Web Sub-App & Short Links (/s/:id) ────────────────────────
   handle /s/* {
     header Cache-Control "no-cache, no-store, private"
+    header X-Frame-Options "DENY"
+    header Referrer-Policy "no-referrer"
     header Permissions-Policy "geolocation=(self), microphone=(), camera=()"
+    header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org; font-src 'self' data:; connect-src 'self' https://api.heisslab.com.br https://sekundo.heisslab.com.br https://heisslab.com.br https://*.tile.openstreetmap.org https://tile.openstreetmap.org; frame-src 'none'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
     try_files /laboratorio/sekundo/s/index.html /laboratorio/sekundo/index.html
     file_server
   }

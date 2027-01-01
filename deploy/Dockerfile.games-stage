@@ -20,13 +20,17 @@ RUN pip install --no-cache-dir \
 
 COPY backend/db/games_db.py /app/db/games_db.py
 COPY backend/services/games_anticheat.py /app/services/games_anticheat.py
+COPY backend/services/ascension_pvp_map.py /app/services/ascension_pvp_map.py
+COPY backend/services/ascension_pvp_math.py /app/services/ascension_pvp_math.py
+COPY backend/services/ascension_pvp_engine.py /app/services/ascension_pvp_engine.py
 COPY backend/routers/games_router.py /app/routers/games_router.py
+COPY backend/routers/ascension_pvp_router.py /app/routers/ascension_pvp_router.py
 COPY backend/routers/sekundo_signaling_router.py /app/routers/sekundo_signaling_router.py
 COPY backend/main_games_stage.py /app/main_games_stage.py
 
 RUN mkdir -p /app/db /app/services /app/routers /app/data \
     && touch /app/db/__init__.py /app/services/__init__.py /app/routers/__init__.py \
-    && useradd --uid 1000 --create-home --shell /bin/sh appuser \
+    && useradd --uid 1000 --create-home --shell /usr/sbin/nologin appuser \
     && chown -R appuser:appuser /app \
     && chmod -R a+rX /app
 
@@ -36,4 +40,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=20s --timeout=5s --start-period=10s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
 
-CMD ["uvicorn", "main_games_stage:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--proxy-headers"]
+CMD ["uvicorn", "main_games_stage:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--proxy-headers", "--forwarded-allow-ips=127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"]

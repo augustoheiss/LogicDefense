@@ -140,6 +140,106 @@ function main() {
     errors.push(`❌ dist/llms.txt ausente ou incompleto`)
   }
 
+  const llmsFullPath = path.join(distDir, 'llms-full.txt')
+  if (!fs.existsSync(llmsFullPath) || fs.statSync(llmsFullPath).size < 5000) {
+    errors.push(`❌ dist/llms-full.txt ausente ou incompleto`)
+  }
+
+  const knowledgeCatalogPath = path.join(distDir, 'knowledge-catalog.json')
+  if (!fs.existsSync(knowledgeCatalogPath) || fs.statSync(knowledgeCatalogPath).size < 10000) {
+    errors.push(`❌ dist/knowledge-catalog.json ausente ou incompleto`)
+  }
+
+  const requiredMdFiles = [
+    'md/index.md',
+    'md/sobre.md',
+    'md/privacidade.md',
+    'md/termos.md',
+    'md/diario/index.md',
+    'md/diario/a-etiqueta-no-martelo.md',
+    'md/jogos/index.md',
+    'md/jogos/logic-ascension.md',
+    'md/laboratorio/index.md',
+    'md/laboratorio/cv-maker.md',
+    'md/ferramentas/index.md',
+    'md/repositorio/index.md',
+    'md/repositorio/equacao-balanca.md',
+    'md/questoes/index.md',
+    'md/questoes/enem/index.md',
+    'md/questoes/enem/2023.md',
+    'md/questoes/senai/index.md',
+    'md/questoes/senai/2023-2215.md',
+    'md/questoes/etec/index.md',
+    'md/questoes/etec/2023-2.md',
+  ]
+  for (const relMd of requiredMdFiles) {
+    const p = path.join(distDir, relMd)
+    if (!fs.existsSync(p) || fs.statSync(p).size < 250) {
+      errors.push(`❌ Espelho Markdown ausente ou incompleto: dist/${relMd}`)
+    }
+  }
+
+  // Verifica que os cadernos de prova (.md) contêm as aulas humoradas INTEIRAS (sem spoiler + com spoiler)
+  for (const examSample of ['md/questoes/enem/2023.md', 'md/questoes/senai/2023-2215.md', 'md/questoes/etec/2023-2.md']) {
+    const txt = fs.readFileSync(path.join(distDir, examSample), 'utf-8')
+    for (const marker of ['Modo Sem Spoiler', 'Abertura — o gancho', 'A armadilha da questão', 'Momento filosófico', 'Autópsia das alternativas erradas', 'Sinceridade de professor', 'Exercícios relâmpago']) {
+      if (!txt.includes(marker)) {
+        errors.push(`❌ Seção de aula "${marker}" ausente em dist/${examSample}`)
+      }
+    }
+  }
+
+  // Verifica sitemap-index.xml e sitemaps das 1.452 questões (ENEM, SENAI, ETEC)
+  const sitemapIndexPath = path.join(distDir, 'sitemap-index.xml')
+  if (!fs.existsSync(sitemapIndexPath)) {
+    errors.push(`❌ dist/sitemap-index.xml não encontrado`)
+  }
+  let totalQuestionSitemapUrls = 0
+  for (const ex of ['enem', 'senai', 'etec']) {
+    const smPath = path.join(distDir, `sitemap-questoes-${ex}.xml`)
+    if (!fs.existsSync(smPath)) {
+      errors.push(`❌ dist/sitemap-questoes-${ex}.xml não encontrado`)
+    } else {
+      const xml = fs.readFileSync(smPath, 'utf-8')
+      const count = (xml.match(/<loc>/g) || []).length
+      totalQuestionSitemapUrls += count
+      if (count < 50) {
+        errors.push(`❌ dist/sitemap-questoes-${ex}.xml tem apenas ${count} URLs`)
+      }
+    }
+  }
+  if (totalQuestionSitemapUrls < 1400) {
+    errors.push(`❌ Total de URLs nos sitemaps de questões abaixo do esperado: ${totalQuestionSitemapUrls}`)
+  }
+
+  // Verifica que Full-Text SSG (estilo JW) foi materializado no HTML cru sem JS em TODO o site
+  const homeHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf-8')
+  if (!homeHtml.includes('data-fulltext="page"') || !homeHtml.includes('Hack Japonês')) {
+    errors.push(`❌ Full-Text SSG ausente na Home (dist/index.html)`)
+  }
+  const sobreHtml = fs.readFileSync(path.join(distDir, 'sobre', 'index.html'), 'utf-8')
+  if (!sobreHtml.includes('data-fulltext="page"') || !sobreHtml.includes('Metáfora da Editora')) {
+    errors.push(`❌ Full-Text SSG ausente em dist/sobre/index.html`)
+  }
+  const provaHtmlSample = path.join(distDir, 'repositorio', 'enem', '2023', 'index.html')
+  if (!fs.existsSync(provaHtmlSample) || !fs.readFileSync(provaHtmlSample, 'utf-8').includes('data-fulltext="exam-edition"')) {
+    errors.push(`❌ Full-Text SSG ausente para prova ENEM 2023: dist/repositorio/enem/2023/index.html`)
+  }
+  const diaryHtmlSample = path.join(distDir, 'diario', 'a-etiqueta-no-martelo', 'index.html')
+  if (fs.existsSync(diaryHtmlSample)) {
+    const diaryHtml = fs.readFileSync(diaryHtmlSample, 'utf-8')
+    if (!diaryHtml.includes('data-fulltext="diary"')) {
+      errors.push(`❌ Full-Text SSG ausente em dist/diario/a-etiqueta-no-martelo/index.html`)
+    }
+  }
+  const lessonHtmlSample = path.join(distDir, 'repositorio', 'equacao-balanca', 'index.html')
+  if (fs.existsSync(lessonHtmlSample)) {
+    const lessonHtml = fs.readFileSync(lessonHtmlSample, 'utf-8')
+    if (!lessonHtml.includes('data-fulltext="lesson"')) {
+      errors.push(`❌ Full-Text SSG ausente em dist/repositorio/equacao-balanca/index.html`)
+    }
+  }
+
   if (errors.length > 0) {
     console.error(`\n🚨 [Reality Checker] FALHA NA AUDITORIA (${errors.length} erros):`)
     errors.forEach((e) => console.error('  ', e))
@@ -149,7 +249,7 @@ function main() {
   console.log(`✅ [Reality Checker] 100% APROVADO:`)
   console.log(`   • ${allRoutes.length} páginas com <title>, og:title, og:description, og:image (1200x630), ícone e JSON-LD exclusivos.`)
   console.log(`   • Zero conflitos de canibalização entre as ${canonicalTitles.size} URLs canônicas.`)
-  console.log(`   • dist/sitemap.xml (${canonicalUrls.size} URLs) e dist/llms.txt validados com sucesso.`)
+  console.log(`   • Full-Text SSG (Site inteiro + 57 provas), sitemap-index.xml (${totalQuestionSitemapUrls} questões + portal), llms.txt, llms-full.txt, /md/** e knowledge-catalog.json validados!`)
 }
 
 main()

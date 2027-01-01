@@ -134,6 +134,11 @@ from routers.ascension_pvp_router import router as ascension_pvp_router
 app.include_router(games_router)
 app.include_router(ascension_pvp_router, prefix="/signal/ascension-pvp")
 
+# 9. Heiss-Lab Agent-Native Knowledge Search API (/api/v1/knowledge/*)
+from routers.knowledge_router import router as knowledge_router
+
+app.include_router(knowledge_router)
+
 
 # ── Health Checks & Root Auto-Discovery ───────────────────────────────────────
 
@@ -143,8 +148,8 @@ async def health_check():
     return {
         "service": "LogicDefense Unified Gateway",
         "status": "online",
-        "version": "3.1.0",
-        "modules": ["cv-maker", "assistente-moeda", "ocorrencias", "licenses", "api-keys", "sekundo-signaling", "sekundo-a2a-v1", "games-arcade", "ascension-pvp"],
+        "version": "3.2.0",
+        "modules": ["cv-maker", "assistente-moeda", "ocorrencias", "licenses", "api-keys", "sekundo-signaling", "sekundo-a2a-v1", "games-arcade", "ascension-pvp", "knowledge-search"],
     }
 
 
@@ -190,6 +195,11 @@ async def root_index(request: Request):
             "ocorrencias": "/api/ocorrencias/gerar",
             "api_keys": "/api/v1/api-keys/generate",
             "license_validate": "/api/license/validate",
+            "knowledge_catalog": "/api/v1/knowledge/catalog",
+            "knowledge_search": "/api/v1/knowledge/search",
+            "knowledge_item": "/api/v1/knowledge/item/{type}/{id}",
+            "a2a_agent_card": "/.well-known/agent-card.json",
+            "a2a_jsonrpc": "/a2a/jsonrpc",
         },
         "description": "API unificada de inteligência financeira, gerador de currículos e relatórios.",
     }
@@ -210,7 +220,7 @@ async def get_unified_v1_openapi(request: Request):
         routes=app.routes,
     )
 
-    allowed_prefixes = ("/api/v1/public", "/api/v1/cv", "/api/v1/documents", "/api/v1/api-keys", "/api/coin", "/api/ocorrencias")
+    allowed_prefixes = ("/api/v1/public", "/api/v1/cv", "/api/v1/documents", "/api/v1/api-keys", "/api/v1/knowledge", "/api/coin", "/api/ocorrencias")
     public_paths = {}
     for path, path_item in full_schema.get("paths", {}).items():
         if any(path.startswith(prefix) for prefix in allowed_prefixes):

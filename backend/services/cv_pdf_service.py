@@ -250,25 +250,11 @@ class PlaywrightPDFService:
                         args=launch_args
                     )
                 except Exception as launch_err:
-                    err_str = str(launch_err)
-                    if "Executable doesn't exist" in err_str or "playwright install" in err_str:
-                        log.warning("[PlaywrightPDF] Executável do Chromium ausente. Tentando auto-instalação resiliente com 'playwright install chromium'...")
-                        import subprocess
-                        import sys
-                        install_res = await asyncio.to_thread(
-                            subprocess.run,
-                            [sys.executable, "-m", "playwright", "install", "chromium"],
-                            capture_output=True,
-                            text=True,
-                            timeout=300
-                        )
-                        log.info(f"[PlaywrightPDF] Auto-instalação concluída (retorno={install_res.returncode}). Inicializando Chromium novamente...")
-                        cls._browser = await cls._playwright.chromium.launch(
-                            headless=True,
-                            args=launch_args
-                        )
-                    else:
-                        raise launch_err
+                    log.error(
+                        "[PlaywrightPDF] Falha ao iniciar Chromium Headless (auto-instalação em runtime desativada por segurança): %s",
+                        launch_err,
+                    )
+                    raise launch_err
                 log.info("[PlaywrightPDF] Chromium Headless inicializado com sucesso.")
             cls._touch_and_schedule_reaper()
             return cls._browser
@@ -284,6 +270,64 @@ class PlaywrightPDFService:
             log.warning(f"[PlaywrightPDF] Aviso no pré-aquecimento do Chromium: {e}")
 
     @classmethod
+    def build_local_static_route_handler(cls) -> Callable:
+        """
+        Resolve exclusivamente assets locais confiáveis (`/fonts/*`, `/cv-backgrounds/*`)
+        diretamente do disco (com confinamento via `realpath` + `commonpath`), sem jamais
+        abrir conexões de rede externas ou internas (bloqueio total de SSRF/Redirect/DNS Rebinding).
+        """
+        import mimetypes
+        from urllib.parse import unquote
+
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+        allowed_roots = []
+        for cand in (
+            os.getenv("CV_FRONTEND_DIST_DIR", "").strip(),
+            os.path.join(repo_root, "dist"),
+            os.path.join(repo_root, "public"),
+            os.path.join(os.path.dirname(__file__), "..", "dist"),
+        ):
+            if cand and os.path.isdir(cand):
+                real = os.path.realpath(cand)
+                if real not in allowed_roots:
+                    allowed_roots.append(real)
+
+        allowed_hosts = {"heisslab.com.br", "www.heisslab.com.br", "cv.local"}
+        allowed_prefixes = ("fonts/", "cv-backgrounds/")
+
+        async def _local_static_handler(route) -> bool:
+            req_url = route.request.url
+            try:
+                parsed = urlparse(req_url)
+            except Exception:
+                return False
+            if parsed.scheme not in ("http", "https"):
+                return False
+            host = (parsed.hostname or "").strip().lower().rstrip(".")
+            if host not in allowed_hosts:
+                return False
+            rel = unquote((parsed.path or "").lstrip("/"))
+            if not any(rel.startswith(p) for p in allowed_prefixes):
+                return False
+            norm_rel = os.path.normpath(rel).lstrip("\\/")
+            if norm_rel.startswith("..") or os.path.isabs(norm_rel):
+                await route.abort()
+                return True
+            for base_real in allowed_roots:
+                candidate = os.path.realpath(os.path.join(base_real, norm_rel))
+                if os.path.commonpath([base_real, candidate]) == base_real and os.path.isfile(candidate):
+                    ctype, _ = mimetypes.guess_type(candidate)
+                    if candidate.endswith(".woff2"):
+                        ctype = "font/woff2"
+                    with open(candidate, "rb") as fh:
+                        await route.fulfill(body=fh.read(), content_type=ctype or "application/octet-stream")
+                    return True
+            await route.abort()
+            return True
+
+        return _local_static_handler
+
+    @classmethod
     async def render_pdf_from_html(
         cls,
         html_content: str,
@@ -293,7 +337,7 @@ class PlaywrightPDFService:
         page_width: Optional[str] = None,
         page_height: Optional[str] = None,
         allow_javascript: bool = False,
-        offline_only: bool = False,
+        offline_only: bool = True,
         custom_route_handler: Optional[Callable] = None,
     ) -> bytes:
         """

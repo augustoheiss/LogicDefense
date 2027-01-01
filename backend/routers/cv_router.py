@@ -38,14 +38,12 @@ _PDF_RATE_BUCKETS: Dict[str, deque] = defaultdict(deque)
 
 def _check_pdf_rate_limit(request: Request, auth_key: Optional[str]) -> None:
     """
-    Aplica rate-limiting deslizante (60s) por cliente (IP ou hash da chave).
-    Evita saturação do Chromium Headless e DoS em rotas públicas de PDF.
+    Aplica rate-limiting deslizante (60s) por cliente (IP confiável ou hash da chave).
+    Ancorado estritamente em `request.client.host` (nunca `X-Forwarded-For` forjável)
+    com eviction automática de buckets expirados para evitar vazamento de RAM.
     """
     now = time.monotonic()
-    client_ip = (
-        request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        or (request.client.host if request.client else "unknown")
-    )
+    client_ip = request.client.host if (request and request.client and request.client.host) else "unknown"
     if auth_key and auth_key.strip():
         bucket_id = f"key:{hash_key(auth_key.strip())[:16]}"
         limit = _PDF_RATE_LIMIT_AUTH
@@ -53,8 +51,13 @@ def _check_pdf_rate_limit(request: Request, auth_key: Optional[str]) -> None:
         bucket_id = f"ip:{client_ip}"
         limit = _PDF_RATE_LIMIT_ANON
 
-    bucket = _PDF_RATE_BUCKETS[bucket_id]
     cutoff = now - _PDF_RATE_WINDOW_SEC
+    if len(_PDF_RATE_BUCKETS) > 1000:
+        stale_keys = [k for k, q in _PDF_RATE_BUCKETS.items() if not q or q[-1] < cutoff]
+        for k in stale_keys:
+            _PDF_RATE_BUCKETS.pop(k, None)
+
+    bucket = _PDF_RATE_BUCKETS[bucket_id]
     while bucket and bucket[0] < cutoff:
         bucket.popleft()
 
@@ -756,6 +759,7 @@ async def generate_cover_letter_endpoint(
 @router.get("/render")
 @router.post("/render")
 async def render_cv_endpoint(
+    request: Request,
     payload: Optional[CVRenderRequest] = None,
     format: Optional[str] = Query(None, description="Formato de saída: yaml, json (html deprecated)"),
     theme: Optional[str] = Query(None, description="Tema visual: executive, creative, minimalist, white, terminal"),
@@ -825,8 +829,10 @@ async def render_cv_endpoint(
             "lang": target_lang,
         }
 
-    # 4. PDF Vetorial One-Shot (delega ao motor YAML -> PDF v3)
+    # 4. PDF Vetorial One-Shot (delega ao motor YAML -> PDF v3, protegido por rate limit)
     if target_format == "pdf":
+        raw_key = extract_auth_key(authorization, x_api_key)
+        _check_pdf_rate_limit(request, raw_key)
         from services.cv_yaml_pdf_renderer import render_yaml_to_pdf
         pdf_bytes, meta = await render_yaml_to_pdf(
             yaml_str=yaml_text,
@@ -1070,6 +1076,8 @@ async def export_pdf_headless(
                 page_width=payload.width,
                 page_height=payload.height,
                 allow_javascript=False,
+                offline_only=True,
+                custom_route_handler=PlaywrightPDFService.build_local_static_route_handler(),
             )
         )
 
@@ -1190,12 +1198,17 @@ _COMPARE_RATE_BUCKETS: Dict[str, deque] = defaultdict(deque)
 
 def _check_compare_rate_limit(request: Request, auth_key: Optional[str]) -> None:
     now = time.monotonic()
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = request.client.host if (request and request.client and request.client.host) else "unknown"
     is_auth = bool(auth_key and len(auth_key.strip()) >= 8)
-    bucket_key = f"cmp:auth:{auth_key[:16]}" if is_auth else f"cmp:ip:{client_ip}"
+    bucket_key = f"cmp:auth:{hash_key(auth_key.strip())[:16]}" if is_auth else f"cmp:ip:{client_ip}"
     limit = int(os.getenv("CV_COMPARE_RATE_LIMIT_AUTH", "10")) if is_auth else int(os.getenv("CV_COMPARE_RATE_LIMIT_ANON", "3"))
+    cutoff = now - 60.0
+    if len(_COMPARE_RATE_BUCKETS) > 1000:
+        stale_keys = [k for k, v in _COMPARE_RATE_BUCKETS.items() if not v or v[-1] < cutoff]
+        for k in stale_keys:
+            _COMPARE_RATE_BUCKETS.pop(k, None)
     q = _COMPARE_RATE_BUCKETS[bucket_key]
-    while q and (now - q[0]) > 60.0:
+    while q and q[0] < cutoff:
         q.popleft()
     if len(q) >= limit:
         retry_after = max(1, int(60.0 - (now - q[0])))
@@ -1306,7 +1319,15 @@ async def render_yaml_to_pdf_endpoint(
 
 
 @router.post("/pdf/inspect", summary="Inspeciona Smart PDF (lossless YAML) ou importa PDF externo (Word/Canva)")
-async def inspect_pdf_endpoint(payload: CVPdfInspectRequest):
+async def inspect_pdf_endpoint(
+    payload: CVPdfInspectRequest,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
+    x_license_key: Optional[str] = Header(None, alias="X-License-Key"),
+):
+    raw_key = extract_auth_key(authorization, x_api_key, x_license_key)
+    _check_pdf_rate_limit(request, raw_key)
     pdf_bytes = _decode_pdf_b64_strict(payload.pdf_base64)
     try:
         from services.cv_smart_pdf_service import inspect_pdf_document
@@ -1324,11 +1345,17 @@ async def inspect_pdf_endpoint(payload: CVPdfInspectRequest):
 
 @router.post("/pdf/inspect-upload", summary="Upload multipart de arquivo .pdf para extração lossless ou importação")
 async def inspect_pdf_upload_endpoint(
+    request: Request,
     file: UploadFile = File(...),
     job_description: Optional[str] = Form(default=None),
     include_pngs: bool = Form(default=False),
+    authorization: Optional[str] = Header(None),
+    x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
+    x_license_key: Optional[str] = Header(None, alias="X-License-Key"),
 ):
-    raw = await file.read()
+    raw_key = extract_auth_key(authorization, x_api_key, x_license_key)
+    _check_pdf_rate_limit(request, raw_key)
+    raw = await file.read(5 * 1024 * 1024 + 1)
     if len(raw) > 5 * 1024 * 1024:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="PDF excede o limite de 5 MB.")
     if not raw.startswith(b"%PDF"):
@@ -1344,7 +1371,15 @@ async def inspect_pdf_upload_endpoint(
 
 
 @router.post("/pdf/audit-visual", summary="PyMuPDF Visual Quality Linter + PNGs por página ('Olhos do Agente')")
-async def audit_pdf_visual_endpoint(payload: CVPdfVisualAuditRequest):
+async def audit_pdf_visual_endpoint(
+    payload: CVPdfVisualAuditRequest,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
+    x_license_key: Optional[str] = Header(None, alias="X-License-Key"),
+):
+    raw_key = extract_auth_key(authorization, x_api_key, x_license_key)
+    _check_pdf_rate_limit(request, raw_key)
     pdf_bytes = _decode_pdf_b64_strict(payload.pdf_base64)
     try:
         from services.cv_smart_pdf_service import audit_pdf_visual_geometry
