@@ -151,6 +151,30 @@ export default function App() {
             }
           />
           <Route
+            path="/repositorio/enem/:prova"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#07070f] flex items-center justify-center text-sky-300 text-sm">Carregando Repositório ENEM...</div>}>
+                <ExamRepositoryPage key="enem" exame="enem" />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/repositorio/enem/:prova/:itemId"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#07070f] flex items-center justify-center text-sky-300 text-sm">Carregando Questão ENEM...</div>}>
+                <ExamRepositoryPage key="enem" exame="enem" />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/repositorio/enem/:prova/:itemId/aula"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#07070f] flex items-center justify-center text-sky-300 text-sm">Carregando Aula Comentada ENEM...</div>}>
+                <ExamRepositoryPage key="enem-aula" exame="enem" abrirAulaInicial />
+              </Suspense>
+            }
+          />
+          <Route
             path="/repositorio/senai"
             element={
               <Suspense fallback={<div className="min-h-screen bg-[#07070f] flex items-center justify-center text-amber-300 text-sm">Carregando Repositório SENAI...</div>}>
@@ -159,10 +183,58 @@ export default function App() {
             }
           />
           <Route
+            path="/repositorio/senai/:prova"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#07070f] flex items-center justify-center text-amber-300 text-sm">Carregando Repositório SENAI...</div>}>
+                <ExamRepositoryPage key="senai" exame="senai" />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/repositorio/senai/:prova/:itemId"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#07070f] flex items-center justify-center text-amber-300 text-sm">Carregando Questão SENAI...</div>}>
+                <ExamRepositoryPage key="senai" exame="senai" />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/repositorio/senai/:prova/:itemId/aula"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#07070f] flex items-center justify-center text-amber-300 text-sm">Carregando Aula Comentada SENAI...</div>}>
+                <ExamRepositoryPage key="senai-aula" exame="senai" abrirAulaInicial />
+              </Suspense>
+            }
+          />
+          <Route
             path="/repositorio/etec"
             element={
               <Suspense fallback={<div className="min-h-screen bg-[#07070f] flex items-center justify-center text-emerald-300 text-sm">Carregando Repositório ETEC...</div>}>
                 <ExamRepositoryPage key="etec" exame="etec" />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/repositorio/etec/:prova"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#07070f] flex items-center justify-center text-emerald-300 text-sm">Carregando Repositório ETEC...</div>}>
+                <ExamRepositoryPage key="etec" exame="etec" />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/repositorio/etec/:prova/:itemId"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#07070f] flex items-center justify-center text-emerald-300 text-sm">Carregando Questão ETEC...</div>}>
+                <ExamRepositoryPage key="etec" exame="etec" />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/repositorio/etec/:prova/:itemId/aula"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#07070f] flex items-center justify-center text-emerald-300 text-sm">Carregando Aula Comentada ETEC...</div>}>
+                <ExamRepositoryPage key="etec-aula" exame="etec" abrirAulaInicial />
               </Suspense>
             }
           />

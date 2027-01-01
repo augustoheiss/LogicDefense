@@ -38,10 +38,13 @@ router = APIRouter(prefix="/api/v1/games", tags=["Heiss-Lab Arcade Games"])
 
 # Simple in-memory IP rate buckets (anchored to request.client.host)
 _write_buckets: dict[str, list[float]] = {}
+_boss_hit_buckets: dict[str, list[float]] = {}
 RATE_WINDOW_SEC = 60
 RATE_MAX_WRITES = 45
+BOSS_HIT_MAX_PER_MIN = 10
 MAX_GHOST_JSON_BYTES = 8_192
 MAX_CHALLENGE_PAYLOAD_BYTES = 32_768
+CHALLENGE_TTL_DAYS = 90
 WORLD_BOSS_TOTAL_VOXELS = 3_000
 WORLD_BOSS_BYTE_LEN = (WORLD_BOSS_TOTAL_VOXELS + 7) // 8
 
@@ -163,8 +166,8 @@ class CreateChallengeRequest(BaseModel):
 
 
 class WorldBossHitRequest(BaseModel):
-    destroyed_indices: list[int] = Field(..., min_length=1, max_length=120)
-    math_kills: int = Field(default=1, ge=0, le=120)
+    destroyed_indices: list[int] = Field(..., min_length=1, max_length=40)
+    math_kills: int = Field(default=1, ge=0, le=40)
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
@@ -397,6 +400,8 @@ async def submit_score(
             session = cur.fetchone()
             if not session:
                 raise HTTPException(status_code=404, detail="Sessão de partida (run_id) não encontrada.")
+            if session["player_id"] != player["player_id"]:
+                raise HTTPException(status_code=403, detail="Sessão de partida pertence a outro jogador.")
             if int(session["consumed"]) != 0:
                 raise HTTPException(status_code=409, detail="Esta partida já foi registrada no placar.")
             if session["game_slug"] != game_slug:
@@ -405,7 +410,18 @@ async def submit_score(
             seed = session["seed"]
             mode = session["mode"]
         else:
-            # Offline-sync fallback: generate synthetic unique run_id still bound by plausibility check
+            # SEC-07: Official daily leaderboards require a server-issued run_id
+            if mode == "daily":
+                raise HTTPException(
+                    status_code=400,
+                    detail="Modo diário exige run_id emitido pelo servidor (/runs/start).",
+                )
+            # Offline-sync fallback: generate synthetic unique run_id bound by stricter cap
+            if mode != "pvp" and body.score > 250_000:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Pontuações elevadas exigem sessão verificada pelo servidor (run_id).",
+                )
             run_id = f"sync_{secrets.token_urlsafe(12)}"
             elapsed_ms = max(body.duration_ms, 2500)
 
@@ -625,10 +641,17 @@ async def create_shared_challenge(
     if len(payload_str.encode("utf-8")) > MAX_CHALLENGE_PAYLOAD_BYTES:
         raise HTTPException(status_code=413, detail="Payload do desafio excede 32 KB.")
 
+    from datetime import datetime, timedelta, timezone
     now_iso = now_utc_iso()
+    expires_iso = (datetime.now(timezone.utc) + timedelta(days=CHALLENGE_TTL_DAYS)).isoformat()
     with get_games_connection() as conn:
         player, new_token = _resolve_or_create_player(conn, x_arcade_token, nickname=safe_nick)
         cur = conn.cursor()
+        # Opportunistic cleanup of expired shared challenges
+        cur.execute(
+            "DELETE FROM arcade_shared_challenges WHERE expires_at IS NOT NULL AND expires_at < ?",
+            (now_iso,),
+        )
 
         short_code = ""
         for _ in range(10):
@@ -644,8 +667,8 @@ async def create_shared_challenge(
             """
             INSERT INTO arcade_shared_challenges (
                 short_code, game_slug, author_id, author_nickname, title,
-                payload_json, par_score, par_duration_ms, plays_count, clears_count, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)
+                payload_json, par_score, par_duration_ms, plays_count, clears_count, created_at, expires_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
             """,
             (
                 short_code,
@@ -657,6 +680,7 @@ async def create_shared_challenge(
                 body.par_score,
                 body.par_duration_ms,
                 now_iso,
+                expires_iso,
             ),
         )
         conn.commit()
@@ -756,12 +780,33 @@ async def get_world_boss(slug: str):
 
 
 @router.post("/{slug}/world-boss/hit")
-async def hit_world_boss(slug: str, body: WorldBossHitRequest, request: Request):
+async def hit_world_boss(
+    slug: str,
+    body: WorldBossHitRequest,
+    request: Request,
+    x_arcade_token: Optional[str] = Header(default=None, alias="X-Arcade-Token"),
+):
     _enforce_rate_limit(request)
+    # SEC-07: Stricter per-IP throttle for World Boss hits (prevents single-script wipe)
+    now_t = time.time()
+    ip = _client_ip(request)
+    cutoff = now_t - RATE_WINDOW_SEC
+    if len(_boss_hit_buckets) > 2000:
+        for k in [k for k, v in _boss_hit_buckets.items() if not v or v[-1] <= cutoff]:
+            _boss_hit_buckets.pop(k, None)
+    bhits = [t for t in _boss_hit_buckets.get(ip, []) if t > cutoff]
+    if len(bhits) >= BOSS_HIT_MAX_PER_MIN:
+        _boss_hit_buckets[ip] = bhits
+        raise HTTPException(status_code=429, detail="Muitos ataques ao World Boss em sequência. Aguarde um instante.")
+    bhits.append(now_t)
+    _boss_hit_buckets[ip] = bhits
+
     game_slug = _validate_slug(slug)
     init_games_db()
 
     with get_games_connection() as conn:
+        if x_arcade_token:
+            _resolve_or_create_player(conn, x_arcade_token)
         boss = _ensure_weekly_world_boss(conn, game_slug)
         raw_bytes = bytearray(base64.b64decode(boss["voxel_bitset_b64"]))
         if len(raw_bytes) < WORLD_BOSS_BYTE_LEN:

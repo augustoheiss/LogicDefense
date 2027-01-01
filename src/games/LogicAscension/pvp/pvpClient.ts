@@ -9,9 +9,19 @@ function getPvPHttpBase(): string {
   return `${envBase.replace(/\/+$/, '')}/signal/ascension-pvp`;
 }
 
-function getPvPWsUrl(roomId: string, peerId: string, nick: string, team: string): string {
+function getPvPWsUrl(
+  roomId: string,
+  peerId: string,
+  nick: string,
+  team: string,
+  peerSecret?: string | null,
+  hostToken?: string | null,
+): string {
   const envBase = (import.meta.env?.VITE_ARCADE_API_BASE as string | undefined) ?? '';
-  const qs = `nick=${encodeURIComponent(nick)}&team=${encodeURIComponent(team)}`;
+  const params = new URLSearchParams({ nick, team });
+  if (peerSecret) params.set('secret', peerSecret);
+  if (hostToken) params.set('host_token', hostToken);
+  const qs = params.toString();
   if (envBase) {
     const wsBase = envBase.replace(/^http/i, 'ws').replace(/\/+$/, '');
     return `${wsBase}/signal/ascension-pvp/ws/${encodeURIComponent(roomId)}/${encodeURIComponent(peerId)}?${qs}`;
@@ -102,7 +112,13 @@ export class AscensionPvPClient {
   private ws: WebSocket | null = null;
   private disposed = false;
   private seq = 0;
-  private activeConn: { roomId: string; nickname: string; preferredTeam: 'auto' | 'solar' | 'obsidian' } | null = null;
+  private activeConn: {
+    roomId: string;
+    nickname: string;
+    preferredTeam: 'auto' | 'solar' | 'obsidian';
+    hostToken?: string | null;
+  } | null = null;
+  private peerSecret: string | null = null;
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private visListener: (() => void) | null = null;
@@ -133,12 +149,36 @@ export class AscensionPvPClient {
     }
   }
 
-  public connect(roomId: string, nickname: string, preferredTeam: 'auto' | 'solar' | 'obsidian' = 'auto'): void {
+  private loadPeerSecret(roomId: string): string | null {
+    try {
+      const existing = window.sessionStorage.getItem(`heiss_pvp_secret_${roomId}`);
+      return existing && existing.length >= 8 ? existing : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private savePeerSecret(roomId: string, secret: string): void {
+    this.peerSecret = secret;
+    try {
+      window.sessionStorage.setItem(`heiss_pvp_secret_${roomId}`, secret);
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  public connect(
+    roomId: string,
+    nickname: string,
+    preferredTeam: 'auto' | 'solar' | 'obsidian' = 'auto',
+    hostToken?: string | null,
+  ): void {
     this.disconnect();
     this.disposed = false;
     this.reconnectAttempts = 0;
     this.peerId = this.resolvePersistentPeerId(roomId);
-    this.activeConn = { roomId, nickname: nickname || 'Arqueiro', preferredTeam };
+    this.peerSecret = this.loadPeerSecret(roomId);
+    this.activeConn = { roomId, nickname: nickname || 'Arqueiro', preferredTeam, hostToken: hostToken ?? null };
 
     // On mobile phones (e.g., switching to WhatsApp and back), resume socket immediately on tab return!
     const onVis = () => {
@@ -172,9 +212,9 @@ export class AscensionPvPClient {
       this.ws = null;
     }
 
-    const { roomId, nickname, preferredTeam } = this.activeConn;
+    const { roomId, nickname, preferredTeam, hostToken } = this.activeConn;
     this.onStatus('connecting');
-    const url = getPvPWsUrl(roomId, this.peerId, nickname, preferredTeam);
+    const url = getPvPWsUrl(roomId, this.peerId, nickname, preferredTeam, this.peerSecret, hostToken);
     try {
       const ws = new WebSocket(url);
       this.ws = ws;
@@ -190,6 +230,9 @@ export class AscensionPvPClient {
         try {
           const parsed = JSON.parse(String(ev.data)) as Record<string, unknown>;
           if (parsed && typeof parsed === 'object') {
+            if (parsed.t === 'welcome' && typeof parsed.peerSecret === 'string' && parsed.peerSecret.length >= 8) {
+              this.savePeerSecret(roomId, parsed.peerSecret);
+            }
             this.onMessage(parsed);
           }
         } catch {

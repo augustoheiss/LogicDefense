@@ -48,15 +48,16 @@ def _public_task_view(task: dict[str, Any]) -> dict[str, Any]:
 def build_gateway_agent_card() -> dict[str, Any]:
     return {
         "protocolVersion": "1.0",
-        "name": "Sekundo & Heiss-Lab Sovereign Agent Hub",
+        "name": "Heiss-Lab & Sekundo Sovereign Agent Hub",
         "description": (
-            "Local-First Agent Operating System (Sekundo 10 Universal Law Engines, Coin-Engine Finance Ledger, "
-            "GIS/CAD Territories, Privilege Rotation Schedules, SDOC/PDF Studio) + Heiss-Lab Universal PDF Compiler. "
-            "90/10 deterministic (0 LLM tokens on routine operations), BYOK-only, Zero-PII, and natively interoperable "
-            "with OpenRide A2A v1.0 (did:key + RFC-0002 x.sekundo.*)."
+            "Portal Educacional Heiss-Lab (Busca determinística em Diário de Bordo, 18 Aulas LaTeX/PDF, "
+            "1.452 Questões Oficiais ENEM/SENAI/ETEC e 6 Jogos Matemáticos) + Sekundo Local-First Sovereign "
+            "Workspace (10 Universal Law Engines, Coin-Engine Finance Ledger, GIS/CAD Territories, Privilege "
+            "Schedules, SDOC PDF Studio) + CV Maker 4.0 Universal PDF Compiler. 90/10 deterministic (0 LLM tokens), "
+            "BYOK-only, Zero-PII, and interoperable with OpenRide A2A v1.0 (did:key + RFC-0002 x.sekundo.*)."
         ),
-        "version": "3.0.0",
-        "url": "https://heisslab.com.br/laboratorio/sekundo",
+        "version": "4.2.0",
+        "url": "https://heisslab.com.br",
         "supportedInterfaces": [
             {
                 "url": "https://api.heisslab.com.br/a2a/jsonrpc",
@@ -148,7 +149,37 @@ def build_gateway_agent_card() -> dict[str, Any]:
         },
         "defaultInputModes": ["application/json", "text/plain"],
         "defaultOutputModes": ["application/json", "text/markdown", "application/pdf"],
+        "endpoints": {
+            "a2aJsonRpc": "https://api.heisslab.com.br/a2a/jsonrpc",
+            "openapi": "https://heisslab.com.br/api/v1/openapi.json",
+            "knowledgeCatalog": "https://heisslab.com.br/api/v1/knowledge/catalog",
+            "knowledgeSearch": "https://heisslab.com.br/api/v1/knowledge/search",
+            "knowledgeItem": "https://heisslab.com.br/api/v1/knowledge/item/{type}/{id}",
+            "llmsTxt": "https://heisslab.com.br/llms.txt",
+            "llmsFullTxt": "https://heisslab.com.br/llms-full.txt",
+            "markdownRoot": "https://heisslab.com.br/md/index.md",
+            "questionsMarkdownIndex": "https://heisslab.com.br/md/questoes/index.md",
+            "sitemapIndex": "https://heisslab.com.br/sitemap-index.xml",
+            "sekundoApp": "https://heisslab.com.br/laboratorio/sekundo",
+            "sekundoCoin": "https://heisslab.com.br/laboratorio/sekundo/coin",
+            "sekundoAgentHub": "https://heisslab.com.br/laboratorio/sekundo/agent-hub",
+            "portableSkill": "https://heisslab.com.br/skills/heisslab-pdf-studio/SKILL.md",
+            "yamlToPdf": "https://heisslab.com.br/api/v1/cv/pdf",
+            "universalDocumentPdf": "https://heisslab.com.br/api/v1/documents/pdf",
+        },
         "skills": [
+            {
+                "id": "heisslab.knowledge.search",
+                "name": "Heiss-Lab Full-Text Knowledge & Exam Search (0 Tokens)",
+                "description": "Deterministic <15ms full-text search across Diário de Bordo, 18 LaTeX/PDF math lessons, 1,452 ENEM/SENAI/ETEC official questions, 6 games (including Logic Ascension 3D/PvP), and lab tools.",
+                "tags": ["search", "knowledge", "education", "enem", "senai", "etec", "deterministic"],
+            },
+            {
+                "id": "heisslab.knowledge.read",
+                "name": "Heiss-Lab Full Document & Solved Question Reader (0 Tokens)",
+                "description": "Returns the complete Markdown and structured JSON for any Diário article, math lesson, game, tool, or official ENEM/SENAI/ETEC question (including full pedagogical solution).",
+                "tags": ["read", "markdown", "knowledge", "education", "enem"],
+            },
             {
                 "id": "sekundo.capabilities",
                 "name": "Sekundo Capability & Ecosystem Discovery",
@@ -327,6 +358,68 @@ async def a2a_jsonrpc_endpoint(
     action = _extract_action_from_message(params)
     kind = str(action.get("kind") or "sekundo.capabilities").strip()
     context_id = params.get("contextId")
+
+    if kind == "heisslab.knowledge.search":
+        from routers.knowledge_router import format_search_markdown, search_knowledge_records
+
+        query_str = str(action.get("query") or action.get("q") or "").strip()[:200]
+        item_type = str(action.get("type") or "all").strip()
+        exam_val = str(action.get("exam") or "").strip() or None
+        raw_year = action.get("year")
+        year_val = int(raw_year) if isinstance(raw_year, int) or (isinstance(raw_year, str) and raw_year.isdigit()) else None
+        raw_limit = action.get("limit", 10)
+        limit_val = int(raw_limit) if isinstance(raw_limit, int) or (isinstance(raw_limit, str) and raw_limit.isdigit()) else 10
+
+        search_res = search_knowledge_records(
+            q=query_str,
+            item_type=item_type,
+            exam=exam_val,
+            year=year_val,
+            limit=limit_val,
+        )
+        data = {
+            "kind": "heisslab.knowledge.search.response",
+            **search_res,
+            "markdown": format_search_markdown(search_res),
+        }
+        task = _make_task(
+            "COMPLETED",
+            data,
+            f"Encontrados {search_res['totalMatches']} resultado(s) no acervo Heiss-Lab (retornando {search_res['returned']}).",
+            context_id,
+            owner_scope,
+        )
+        return _jsonrpc_ok(req_id, _public_task_view(task))
+
+    if kind == "heisslab.knowledge.read":
+        from routers.knowledge_router import (
+            _is_no_spoiler_mode,
+            format_item_markdown,
+            get_knowledge_item_record,
+            strip_spoiler_from_item,
+        )
+
+        item_type = str(action.get("type") or "").strip()
+        item_id = str(action.get("id") or action.get("slug") or "").strip()
+        mode = str(action.get("mode") or "completo").strip()
+        item = get_knowledge_item_record(item_type, item_id)
+        if not item:
+            return _jsonrpc_err(req_id, -32001, f"Knowledge item not found: {item_type}/{item_id}")
+        out_item = strip_spoiler_from_item(item) if _is_no_spoiler_mode(mode) else item
+        data = {
+            "kind": "heisslab.knowledge.read.response",
+            "mode": "sem-spoiler" if _is_no_spoiler_mode(mode) else "completo",
+            "item": out_item,
+            "markdown": format_item_markdown(item, mode=mode),
+        }
+        task = _make_task(
+            "COMPLETED",
+            data,
+            f"Conteúdo carregado ({data['mode']}): {item.get('title') or item_id}.",
+            context_id,
+            owner_scope,
+        )
+        return _jsonrpc_ok(req_id, _public_task_view(task))
 
     if kind == "sekundo.capabilities":
         data = {

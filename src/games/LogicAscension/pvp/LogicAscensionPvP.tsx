@@ -416,7 +416,7 @@ export function LogicAscensionPvP({ initialJoinCode, onExitToMenu }: LogicAscens
   }, []);
 
   const connectToRoom = useCallback(
-    (summary: PvPRoomSummary) => {
+    (summary: PvPRoomSummary, hostToken?: string | null) => {
       const finalNick = nickname.trim() || 'Arqueiro';
       persistNicknameIfCustom(finalNick);
       clientRef.current?.disconnect();
@@ -428,7 +428,7 @@ export function LogicAscensionPvP({ initialJoinCode, onExitToMenu }: LogicAscens
       clientRef.current = client;
       setRoom(summary);
       setError(null);
-      client.connect(summary.room_id, finalNick, 'auto');
+      client.connect(summary.room_id, finalNick, 'auto', hostToken);
     },
     [handleServerMessage, nickname, persistNicknameIfCustom],
   );
@@ -449,7 +449,7 @@ export function LogicAscensionPvP({ initialJoinCode, onExitToMenu }: LogicAscens
         isPrivate: opts.isPrivate,
         durationSec: opts.durationSec,
       });
-      connectToRoom(created);
+      connectToRoom(created, created.host_token);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Servidor PvP indisponível.');
     } finally {

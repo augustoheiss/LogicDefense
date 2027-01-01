@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+import hashlib
+import hmac
 import json
 import math
 import random
@@ -162,9 +164,10 @@ class PvPPlayer:
     bot_think_at: float = 0.0
     bot_solve_at: float = 0.0
     bot_will_correct: bool = True
-    # Input rate limiting
+    # Input rate limiting & session ownership (SEC-04)
     msg_window_start: float = 0.0
     msg_window_count: int = 0
+    session_secret: str = ""
 
     def is_channeling(self) -> bool:
         return self.channel_altar_id is not None and self.channel_qid is not None
@@ -271,11 +274,15 @@ class PvPRoomInstance:
         is_quickplay: bool = False,
         duration_sec: float = DEFAULT_MATCH_DURATION_SEC,
         seed: Optional[str] = None,
+        creator_ip: str = "local",
         on_reap: Optional[Callable[[str], None]] = None,
     ):
         self.room_id = room_id
         self.short_code = short_code
         self.host_token = host_token
+        self.host_token_hash = hashlib.sha256(host_token.encode("utf-8")).hexdigest() if host_token else ""
+        self.host_claimed_with_token = False
+        self.creator_ip = creator_ip
         self.host_nickname = host_nickname
         self.preset = preset if preset in PRESET_TEAM_SIZE else "5v5"
         self.team_size = PRESET_TEAM_SIZE[self.preset]
@@ -307,6 +314,7 @@ class PvPRoomInstance:
         self.host_peer_id: Optional[str] = None
 
         self.players: dict[str, PvPPlayer] = {}
+        self.peer_secrets: dict[str, str] = {}
         self.sockets: dict[str, SendFn] = {}
         self.altars: dict[str, PvPAltar] = {}
         self.buffs: dict[str, PvPBuff] = {}
@@ -467,22 +475,40 @@ class PvPRoomInstance:
             return min(1.6, 1.0 + 0.15 * (other - mine))
         return 1.0
 
+    def verify_host_token(self, candidate: Optional[str]) -> bool:
+        if not candidate or not self.host_token_hash:
+            return False
+        cand_hash = hashlib.sha256(candidate.strip().encode("utf-8")).hexdigest()
+        return hmac.compare_digest(cand_hash, self.host_token_hash)
+
     async def add_human(
         self,
         peer_id: str,
         nickname: str,
         send_fn: SendFn,
         preferred_team: str = "auto",
+        peer_secret: Optional[str] = None,
+        host_token: Optional[str] = None,
+        require_secret: bool = False,
     ) -> PvPPlayer:
         now = time.monotonic()
         self.last_human_seen_at = now
-        self.sockets[peer_id] = send_fn
+        is_valid_host_tok = self.verify_host_token(host_token)
 
         existing = self.players.get(peer_id)
+        known_secret = (existing.session_secret if existing and not existing.is_bot else "") or self.peer_secrets.get(peer_id, "")
+        if known_secret and ((existing and existing.connected) or require_secret):
+            if not peer_secret or not hmac.compare_digest(peer_secret.strip(), known_secret):
+                raise PermissionError("Invalid peer session secret (impersonation blocked).")
+
         if existing and not existing.is_bot:
+            self.sockets[peer_id] = send_fn
             existing.connected = True
             existing.disconnected_at = 0.0
             existing.nickname = nickname
+            if is_valid_host_tok:
+                self.host_peer_id = peer_id
+                self.host_claimed_with_token = True
             await self._send_welcome(peer_id)
             if self.state == "lobby":
                 await self.broadcast(self.lobby_payload(now))
@@ -493,6 +519,7 @@ class PvPRoomInstance:
                 await self.send_to(peer_id, self.build_snapshot(now=now))
             return existing
 
+        self.sockets[peer_id] = send_fn
         team = self._pick_balanced_team(preferred_team)
 
         # If match is already loading/playing and a bot occupies a slot on this team, hot-swap it cleanly!
@@ -518,6 +545,10 @@ class PvPRoomInstance:
             start_power = 10
             spawn_shield = SPAWN_SHIELD_SEC
 
+        assigned_secret = known_secret or secrets.token_urlsafe(18)
+        if len(self.peer_secrets) < self.max_players() * 8:
+            self.peer_secrets[peer_id] = assigned_secret
+
         player = PvPPlayer(
             peer_id=peer_id,
             nickname=nickname,
@@ -531,9 +562,13 @@ class PvPRoomInstance:
             power=start_power,
             peak_recent_power=start_power,
             invuln_until=now + spawn_shield,
+            session_secret=assigned_secret,
         )
         self.players[peer_id] = player
-        if self.host_peer_id is None:
+        if is_valid_host_tok:
+            self.host_peer_id = peer_id
+            self.host_claimed_with_token = True
+        elif self.host_peer_id is None and not self.host_claimed_with_token:
             self.host_peer_id = peer_id
 
         if self.state == "lobby":
@@ -603,6 +638,7 @@ class PvPRoomInstance:
         payload: dict[str, Any] = {
             "t": "welcome",
             "peerId": peer_id,
+            "peerSecret": player.session_secret,
             "team": player.team,
             "isHost": peer_id == self.host_peer_id,
             "room": self.summary(),
@@ -627,8 +663,11 @@ class PvPRoomInstance:
             if count_target < self.team_size:
                 player.team = t_idx
 
-        # Host-only room settings
-        if peer_id == self.host_peer_id:
+        # Host-only room settings (verified via host_peer_id OR explicit host_token)
+        is_authorized_host = (peer_id == self.host_peer_id) or self.verify_host_token(
+            str(data.get("hostToken") or "")
+        )
+        if is_authorized_host:
             preset = data.get("preset")
             if isinstance(preset, str) and preset in PRESET_TEAM_SIZE:
                 self.preset = preset
@@ -942,18 +981,25 @@ class PvPRoomInstance:
         if not p.alive:
             return
         try:
-            mr = max(-1.0, min(1.0, float(data.get("mr", 0.0))))
-            mc = max(-1.0, min(1.0, float(data.get("mc", 0.0))))
-            ar = max(0.0, min(float(PVP_GRID_ROWS), float(data.get("ar", p.aim_row))))
-            ac = max(0.0, min(float(PVP_GRID_COLS), float(data.get("ac", p.aim_col))))
-        except (TypeError, ValueError):
+            raw_mr = float(data.get("mr", 0.0))
+            raw_mc = float(data.get("mc", 0.0))
+            raw_ar = float(data.get("ar", p.aim_row))
+            raw_ac = float(data.get("ac", p.aim_col))
+            if not (math.isfinite(raw_mr) and math.isfinite(raw_mc) and math.isfinite(raw_ar) and math.isfinite(raw_ac)):
+                return
+            mr = max(-1.0, min(1.0, raw_mr))
+            mc = max(-1.0, min(1.0, raw_mc))
+            ar = max(0.0, min(float(PVP_GRID_ROWS), raw_ar))
+            ac = max(0.0, min(float(PVP_GRID_COLS), raw_ac))
+            seq_val = int(data.get("seq", p.last_input_seq))
+        except (TypeError, ValueError, OverflowError):
             return
         p.move_r = mr
         p.move_c = mc
         p.aim_row = ar
         p.aim_col = ac
         p.firing = bool(data.get("fire", 0))
-        p.last_input_seq = int(data.get("seq", p.last_input_seq))
+        p.last_input_seq = seq_val
 
         if data.get("dash"):
             self._trigger_dash(p, now)
@@ -2272,7 +2318,7 @@ class PvPRoomInstance:
         if not fn:
             return
         try:
-            await fn(json.dumps(payload, separators=(",", ":")))
+            await asyncio.wait_for(fn(json.dumps(payload, separators=(",", ":"))), timeout=0.35)
         except Exception:
             self.sockets.pop(peer_id, None)
 
@@ -2280,14 +2326,19 @@ class PvPRoomInstance:
         if not self.sockets:
             return
         serialized = json.dumps(payload, separators=(",", ":"))
-        dead: list[str] = []
-        for pid, fn in list(self.sockets.items()):
+        items = list(self.sockets.items())
+
+        async def _safe_send(pid: str, fn: SendFn) -> Optional[str]:
             try:
-                await fn(serialized)
+                await asyncio.wait_for(fn(serialized), timeout=0.35)
+                return None
             except Exception:
-                dead.append(pid)
-        for pid in dead:
-            self.sockets.pop(pid, None)
+                return pid
+
+        results = await asyncio.gather(*(_safe_send(pid, fn) for pid, fn in items), return_exceptions=True)
+        for res in results:
+            if isinstance(res, str):
+                self.sockets.pop(res, None)
 
     def close(self) -> None:
         self._closed = True

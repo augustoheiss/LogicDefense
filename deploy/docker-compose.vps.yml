@@ -1,5 +1,6 @@
-# Hostinger VPS override — attaches LogicDefense containers to the shared global-caddy
-# external network (web_proxy) without opening ports 80/443 on the host.
+# Hostinger VPS override — attaches LogicDefense containers to a dedicated global-caddy
+# proxy network (default: web_proxy; set LOGICDEFENSE_PROXY_NETWORK=net_logicdefense via
+# scripts/vps-isolate-networks.sh for strict L3 cross-project isolation from openride).
 services:
   logicdefense-web:
     networks:
@@ -14,3 +15,4 @@ services:
 networks:
   web_proxy:
     external: true
+    name: ${LOGICDEFENSE_PROXY_NETWORK:-web_proxy}
