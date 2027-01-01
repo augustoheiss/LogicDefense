@@ -98,10 +98,14 @@ export interface PvPInputFrame {
 }
 
 export class AscensionPvPClient {
-  public readonly peerId: string;
+  public peerId: string;
   private ws: WebSocket | null = null;
   private disposed = false;
   private seq = 0;
+  private activeConn: { roomId: string; nickname: string; preferredTeam: 'auto' | 'solar' | 'obsidian' } | null = null;
+  private reconnectAttempts = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private visListener: (() => void) | null = null;
   private onMessage: (msg: Record<string, unknown>) => void;
   private onStatus: (status: 'connecting' | 'connected' | 'closed' | 'error', detail?: string) => void;
 
@@ -114,12 +118,63 @@ export class AscensionPvPClient {
     this.onStatus = onStatus;
   }
 
+  private resolvePersistentPeerId(roomId: string): string {
+    try {
+      const key = `heiss_pvp_peer_${roomId}`;
+      const existing = window.sessionStorage.getItem(key);
+      if (existing && /^[A-Za-z0-9_-]{4,48}$/.test(existing)) {
+        return existing;
+      }
+      const fresh = this.peerId || `u_${Math.random().toString(36).slice(2, 10)}`;
+      window.sessionStorage.setItem(key, fresh);
+      return fresh;
+    } catch {
+      return this.peerId;
+    }
+  }
+
   public connect(roomId: string, nickname: string, preferredTeam: 'auto' | 'solar' | 'obsidian' = 'auto'): void {
     this.disconnect();
     this.disposed = false;
-    this.onStatus('connecting');
+    this.reconnectAttempts = 0;
+    this.peerId = this.resolvePersistentPeerId(roomId);
+    this.activeConn = { roomId, nickname: nickname || 'Arqueiro', preferredTeam };
 
-    const url = getPvPWsUrl(roomId, this.peerId, nickname || 'Arqueiro', preferredTeam);
+    // On mobile phones (e.g., switching to WhatsApp and back), resume socket immediately on tab return!
+    const onVis = () => {
+      if (document.visibilityState === 'visible' && !this.disposed && this.activeConn) {
+        if (!this.ws || this.ws.readyState === WebSocket.CLOSED || this.ws.readyState === WebSocket.CLOSING) {
+          this.reconnectAttempts = 0;
+          this.openSocket();
+        }
+      }
+    };
+    this.visListener = onVis;
+    document.addEventListener('visibilitychange', onVis);
+
+    this.openSocket();
+  }
+
+  private openSocket(): void {
+    if (this.disposed || !this.activeConn) return;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws) {
+      try {
+        this.ws.onclose = null;
+        this.ws.onerror = null;
+        this.ws.close();
+      } catch {
+        // ignore
+      }
+      this.ws = null;
+    }
+
+    const { roomId, nickname, preferredTeam } = this.activeConn;
+    this.onStatus('connecting');
+    const url = getPvPWsUrl(roomId, this.peerId, nickname, preferredTeam);
     try {
       const ws = new WebSocket(url);
       this.ws = ws;
@@ -128,6 +183,7 @@ export class AscensionPvPClient {
           ws.close();
           return;
         }
+        this.reconnectAttempts = 0;
         this.onStatus('connected');
       };
       ws.onmessage = (ev) => {
@@ -141,18 +197,26 @@ export class AscensionPvPClient {
         }
       };
       ws.onerror = () => {
-        if (!this.disposed) this.onStatus('error', 'Falha na conexão WebSocket com a arena.');
+        // Wait for onclose to decide whether to auto-reconnect or surface final error
       };
       ws.onclose = (ev) => {
-        if (!this.disposed) {
-          const reason =
-            ev.code === 4404
-              ? 'Sala encerrada ou não encontrada.'
-              : ev.code === 4403
-                ? 'Sala lotada.'
-                : 'Desconectado da sala PvP.';
-          this.onStatus('closed', reason);
+        if (this.disposed) return;
+        const fatal = ev.code === 4404 || ev.code === 4403 || ev.code === 4400;
+        if (!fatal && this.reconnectAttempts < 4 && this.activeConn) {
+          this.reconnectAttempts += 1;
+          const delayMs = 600 * this.reconnectAttempts;
+          this.reconnectTimer = setTimeout(() => {
+            if (!this.disposed) this.openSocket();
+          }, delayMs);
+          return;
         }
+        const reason =
+          ev.code === 4404
+            ? 'Sala encerrada ou não encontrada.'
+            : ev.code === 4403
+              ? 'Sala lotada.'
+              : 'Desconectado da sala PvP.';
+        this.onStatus('closed', reason);
       };
     } catch {
       this.onStatus('error', 'Não foi possível abrir WebSocket.');
@@ -215,8 +279,19 @@ export class AscensionPvPClient {
 
   public disconnect(): void {
     this.disposed = true;
+    this.activeConn = null;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.visListener) {
+      document.removeEventListener('visibilitychange', this.visListener);
+      this.visListener = null;
+    }
     if (this.ws) {
       try {
+        this.ws.onclose = null;
+        this.ws.onerror = null;
         this.ws.close();
       } catch {
         // ignore

@@ -45,6 +45,7 @@ import {
 import {
   PVP_FLAG_ALIVE,
   PVP_FLAG_AURA,
+  PVP_FLAG_BOT,
   PVP_FLAG_BOUNTY,
   PVP_FLAG_CHANNELING,
   PVP_FLAG_CURSE,
@@ -64,6 +65,7 @@ export interface PvPArenaScene3DProps {
   cameraPosRef: React.MutableRefObject<PlayerPos>;
   aimPointRef: React.MutableRefObject<AimPoint>;
   graphicsPref?: GraphicsPreference;
+  hidePerfBadge?: boolean;
   onPointerFireChange: (firing: boolean) => void;
   onAltarInteract: (altarId: string) => void;
   onWebGLFailed: () => void;
@@ -574,11 +576,14 @@ function DynamicPlayerMesh3D({
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const beamRef = useRef<THREE.Mesh>(null);
+  const initialPlayer = worldRef.current.players.get(playerId);
   const [badgeText, setBadgeText] = useState('');
-  const [badgeColor, setBadgeColor] = useState('#38bdf8');
-  const [team, setTeam] = useState<0 | 1>(0);
+  const [badgeColor, setBadgeColor] = useState(
+    isMe ? '#4ade80' : initialPlayer?.team === 1 ? '#f472b6' : '#38bdf8',
+  );
+  const [team, setTeam] = useState<0 | 1>(initialPlayer?.team ?? 0);
   const [hasAura, setHasAura] = useState(false);
-  const lastUiSyncRef = useRef(0);
+  const lastUiSyncRef = useRef(-1);
 
   useFrame((state, delta) => {
     const p = worldRef.current.players.get(playerId);
@@ -614,15 +619,17 @@ function DynamicPlayerMesh3D({
     }
 
     const t = state.clock.elapsedTime;
-    if (t - lastUiSyncRef.current > 0.16) {
+    if (lastUiSyncRef.current < 0 || t - lastUiSyncRef.current > 0.16) {
       lastUiSyncRef.current = t;
       setTeam(p.team);
       setHasAura(auraNow || hasSac);
+      const isBot = Boolean(p.flags & PVP_FLAG_BOT);
       const crown = p.flags & PVP_FLAG_BOUNTY ? '👑 ' : '';
       const sac = hasSac ? '💀 ' : '';
       const chan = p.flags & PVP_FLAG_CHANNELING ? '🧠 ' : '';
       const curse = p.flags & PVP_FLAG_CURSE ? '⚠️' : '';
-      setBadgeText(`${crown}${sac}${chan}${p.nick.slice(0, 10)} · ${formatPower(p.power)}${curse}`);
+      const rolePrefix = isMe ? '⭐ VOCÊ · ' : isBot ? '' : p.team === 0 ? '☀️ ' : '🔮 ';
+      setBadgeText(`${crown}${sac}${chan}${rolePrefix}${p.nick.slice(0, 10)} · ${formatPower(p.power)}${curse}`);
       setBadgeColor(isMe ? '#4ade80' : p.team === 0 ? '#38bdf8' : '#f472b6');
     }
   });
@@ -865,7 +872,7 @@ function PvPCameraAndAim3D({
   focusWorldRef: React.MutableRefObject<THREE.Vector3>;
   onPointerFireChange: (firing: boolean) => void;
 }) {
-  const { camera } = useThree();
+  const { camera, size } = useThree();
   const [initX, initZ] = gridToWorld(cameraPosRef.current.row, cameraPosRef.current.col, map.rows, map.cols);
   const targetRef = useRef(new THREE.Vector3(initX, 0, initZ));
   const snappedToHeroRef = useRef(false);
@@ -888,7 +895,10 @@ function PvPCameraAndAim3D({
     }
     focusWorldRef.current.copy(targetRef.current);
 
-    const zoom = Math.max(0.75, Math.min(1.85, zoomRef.current));
+    // On narrow portrait smartphones, widen camera distance automatically so teammates & enemies stay clearly visible!
+    const aspect = size.width / Math.max(1, size.height);
+    const portraitBoost = aspect < 0.85 ? 1.44 : aspect < 1.1 ? 1.2 : 1.0;
+    const zoom = Math.max(0.75, Math.min(2.35, zoomRef.current * portraitBoost));
     camera.position.set(targetRef.current.x - 4.4 * zoom, 14.0 * zoom, targetRef.current.z + 11.8 * zoom);
     camera.lookAt(targetRef.current.x + 0.5, 0.2, targetRef.current.z);
 
@@ -900,6 +910,7 @@ function PvPCameraAndAim3D({
   });
 
   const handleMove = (e: ThreeEvent<PointerEvent>) => {
+    if (e.pointerType === 'touch') return;
     const [r, c] = worldToGrid(e.point.x, e.point.z, map.rows, map.cols);
     aimPointRef.current = { row: r, col: c, active: true };
   };
@@ -911,11 +922,18 @@ function PvPCameraAndAim3D({
         position={[0, 0.02, 0]}
         onPointerMove={handleMove}
         onPointerDown={(e) => {
+          if (e.pointerType === 'touch') return;
           handleMove(e);
           if (e.button === 0) onPointerFireChange(true);
         }}
-        onPointerUp={() => onPointerFireChange(false)}
-        onPointerLeave={() => onPointerFireChange(false)}
+        onPointerUp={(e) => {
+          if (e.pointerType === 'touch') return;
+          onPointerFireChange(false);
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType === 'touch') return;
+          onPointerFireChange(false);
+        }}
       >
         <planeGeometry args={[map.cols * TILE_STEP + 18, map.rows * TILE_STEP + 18]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
@@ -1114,25 +1132,28 @@ export function PvPArenaScene3D(props: PvPArenaScene3DProps) {
         </WebGPUCanvasBridge>
       </div>
 
-      {/* Subtle Live Backend/Tier Pill */}
-      <div
-        style={{
-          position: 'absolute',
-          right: 12,
-          bottom: 10,
-          pointerEvents: 'none',
-          background: 'rgba(6, 9, 20, 0.78)',
-          border: `1px solid ${tierPreset.badgeColor}55`,
-          color: tierPreset.badgeColor,
-          borderRadius: 999,
-          padding: '3px 9px',
-          fontSize: 9.5,
-          fontWeight: 900,
-          letterSpacing: '0.06em',
-        }}
-      >
-        UE5 · {resolvedInfo.backend.toUpperCase()} · {tierPreset.shortLabel}
-      </div>
+      {/* Subtle Live Backend/Tier Pill (hidden on mobile where top bar already shows tier & thumb controls occupy bottom) */}
+      {!props.hidePerfBadge && (
+        <div
+          style={{
+            position: 'absolute',
+            right: 12,
+            bottom: 10,
+            pointerEvents: 'none',
+            background: 'rgba(6, 9, 20, 0.78)',
+            border: `1px solid ${tierPreset.badgeColor}55`,
+            color: tierPreset.badgeColor,
+            borderRadius: 999,
+            padding: '3px 9px',
+            fontSize: 9.5,
+            fontWeight: 900,
+            letterSpacing: '0.06em',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          UE5 · {resolvedInfo.backend.toUpperCase()} · {tierPreset.shortLabel}
+        </div>
+      )}
     </div>
   );
 }

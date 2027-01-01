@@ -9,6 +9,7 @@ import type { ActiveMathChannel } from './pvpTypes';
 
 interface LiveMathChannelHUDProps {
   channel: ActiveMathChannel;
+  isMobile?: boolean;
   onAnswer: (qid: string, choiceIdx: number) => void;
   onCancel: () => void;
 }
@@ -40,7 +41,7 @@ function FractionChoiceLabel({ text }: { text: string }) {
   );
 }
 
-export function LiveMathChannelHUD({ channel, onAnswer, onCancel }: LiveMathChannelHUDProps) {
+export function LiveMathChannelHUD({ channel, isMobile = false, onAnswer, onCancel }: LiveMathChannelHUDProps) {
   const [remPct, setRemPct] = useState(100);
   const [remSec, setRemSec] = useState(Math.ceil(channel.timeoutMs / 1000));
   const [locked, setLocked] = useState(false);
@@ -85,10 +86,10 @@ export function LiveMathChannelHUD({ channel, onAnswer, onCancel }: LiveMathChan
       style={{
         position: 'absolute',
         left: '50%',
-        bottom: 14,
+        bottom: isMobile ? 10 : 14,
         transform: 'translateX(-50%)',
-        width: 'min(760px, calc(100% - 24px))',
-        zIndex: 35,
+        width: isMobile ? 'calc(100% - 16px)' : 'min(760px, calc(100% - 24px))',
+        zIndex: 42,
         background: `linear-gradient(180deg, rgba(6, 10, 24, 0.92) 0%, ${theme.bg} 100%)`,
         backdropFilter: 'blur(10px)',
         border: `2px solid ${channel.contested ? '#f97316' : theme.accent}`,
@@ -148,7 +149,13 @@ export function LiveMathChannelHUD({ channel, onAnswer, onCancel }: LiveMathChan
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ fontSize: 10, fontWeight: 800, color: channel.anchored ? '#fda4af' : '#6ee7b7' }}>
-            {channel.anchored ? '🛡️ Canalizando Fixo (MUNDO AO VIVO!)' : '🏃 Walk & Solve (WASD livre!)'}
+            {channel.anchored
+              ? isMobile
+                ? '🛡️ Canalizando (ao vivo!)'
+                : '🛡️ Canalizando Fixo (MUNDO AO VIVO!)'
+              : isMobile
+                ? '⚡ Responda rápido!'
+                : '🏃 Walk & Solve (WASD livre!)'}
           </span>
           <span style={{ fontSize: 12, fontWeight: 900, color: remSec <= 4 ? '#f87171' : '#fde047' }}>
             ⏱ {remSec}s
@@ -161,13 +168,13 @@ export function LiveMathChannelHUD({ channel, onAnswer, onCancel }: LiveMathChan
               border: '1px solid rgba(248, 113, 113, 0.5)',
               color: '#fecaca',
               borderRadius: 7,
-              padding: '2px 8px',
-              fontSize: 10,
+              padding: isMobile ? '4px 10px' : '2px 8px',
+              fontSize: 10.5,
               fontWeight: 800,
               cursor: 'pointer',
             }}
           >
-            [ESC/Shift] Fugir
+            {isMobile ? '✕ Fugir' : '[ESC/Shift] Fugir'}
           </button>
         </div>
       </div>
@@ -184,19 +191,19 @@ export function LiveMathChannelHUD({ channel, onAnswer, onCancel }: LiveMathChan
         />
       </div>
 
-      {/* Expression + 4 Fast-Response Choice Buttons */}
+      {/* Expression + 4 Fast-Response Choice Buttons (2x2 touch-friendly grid on mobile!) */}
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'minmax(180px, 1.15fr) minmax(280px, 1.85fr)',
-          gap: 12,
+          gridTemplateColumns: isMobile ? '1fr' : 'minmax(180px, 1.15fr) minmax(280px, 1.85fr)',
+          gap: isMobile ? 8 : 12,
           alignItems: 'center',
         }}
       >
-        <div>
+        <div style={{ textAlign: isMobile ? 'center' : 'left' }}>
           <div
             style={{
-              fontSize: 'clamp(20px, 2.8vw, 28px)',
+              fontSize: isMobile ? 22 : 'clamp(20px, 2.8vw, 28px)',
               fontWeight: 900,
               color: '#ffffff',
               letterSpacing: '0.02em',
@@ -212,7 +219,7 @@ export function LiveMathChannelHUD({ channel, onAnswer, onCancel }: LiveMathChan
           )}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
           {channel.choices.map((lbl, idx) => (
             <button
               key={`${channel.qid}-${idx}`}

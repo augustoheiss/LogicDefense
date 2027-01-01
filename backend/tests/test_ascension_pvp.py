@@ -458,3 +458,60 @@ def test_quickplay_matchmaking_privacy_grouping_and_bot_hotswap():
             assert qp4.status_code == 200
             assert qp4.json()["action"] == "created_new"
             assert qp4.json()["room_id"] != r1["room_id"]
+
+
+def test_disconnected_human_no_ghost_and_reconnect_same_peer():
+    """
+    Regression test for mobile tab-switch bug (fill_bots=False):
+    - Disconnecting hides the player immediately from snapshots, combat, and team balancing (zero frozen ghosts!).
+    - Reconnecting with the same peer_id within grace window restores the exact hero, team, and power.
+    - Staying disconnected beyond DISCONNECTED_GRACE_SEC reaps the disconnected slot cleanly.
+    """
+    async def _run():
+        room = PvPRoomInstance(
+            room_id="pvp_test_noghost",
+            short_code="HEISS-GHST",
+            host_token="tok",
+            host_nickname="Augusto",
+            preset="5v5",
+            fill_bots=False,
+            duration_sec=240.0,
+            seed="ghost-seed",
+        )
+
+        async def noop(_msg: str):
+            pass
+
+        p_host = await room.add_human("peer_augusto", "Augusto", noop, preferred_team="auto")
+        p_friend = await room.add_human("peer_evelin", "Evelin", noop, preferred_team="auto")
+        assert p_host.team == 0
+        assert p_friend.team == 1
+
+        await room.start_match(requester_peer_id="peer_augusto", wait_for_load=False)
+        p_friend.power = 34
+
+        # Friend switches to WhatsApp on phone -> WS drops!
+        await room.remove_human("peer_evelin")
+        snap = room.build_snapshot()
+        snap_ids = {row[0] for row in snap["pl"]}
+        assert "peer_augusto" in snap_ids
+        assert "peer_evelin" not in snap_ids, "Disconnected human must NOT linger as a frozen ghost in snapshots!"
+
+        # Team balancer must ignore disconnected ghost so a brand-new player fills Obsidian (team 1), not Solar!
+        assert room._pick_balanced_team("auto") == 1
+
+        # Friend returns from WhatsApp with same persistent peerId -> resumes exact team & power!
+        resumed = await room.add_human("peer_evelin", "Evelin", noop, preferred_team="auto")
+        assert resumed.team == 1
+        assert resumed.power == 34
+        snap_after = room.build_snapshot()
+        assert "peer_evelin" in {row[0] for row in snap_after["pl"]}
+
+        # Disconnect again and advance past grace period -> slot is reaped cleanly!
+        await room.remove_human("peer_evelin")
+        room.players["peer_evelin"].disconnected_at -= 20.0
+        room.step_simulation(0.066)
+        assert "peer_evelin" not in room.players
+        room.close()
+
+    asyncio.run(_run())
