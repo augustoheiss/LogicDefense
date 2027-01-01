@@ -4,13 +4,15 @@
  *                 + Public Open Room Browser
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { listOpenPvPRooms } from './pvpClient';
 import type { PvPPreset, PvPRoomSummary, PvPRosterMember, PvPTeam } from './pvpTypes';
 
 interface PvPLobbyModalProps {
   nickname: string;
   onChangeNickname: (nick: string) => void;
+  pendingInviteCode?: string | null;
+  onAcceptInvite?: (code: string) => void;
   room: PvPRoomSummary | null;
   roster: PvPRosterMember[];
   myPeerId: string | null;
@@ -38,6 +40,8 @@ interface PvPLobbyModalProps {
 export function PvPLobbyModal({
   nickname,
   onChangeNickname,
+  pendingInviteCode,
+  onAcceptInvite,
   room,
   roster,
   myPeerId,
@@ -59,6 +63,15 @@ export function PvPLobbyModal({
   const [joinCode, setJoinCode] = useState('');
   const [openRooms, setOpenRooms] = useState<PvPRoomSummary[]>([]);
   const [copied, setCopied] = useState(false);
+  const inviteCardRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!room && pendingInviteCode) {
+      requestAnimationFrame(() => {
+        inviteCardRef.current?.scrollIntoView({ behavior: 'auto', block: 'center' });
+      });
+    }
+  }, [room, pendingInviteCode]);
 
   useEffect(() => {
     if (room) return;
@@ -100,7 +113,7 @@ export function PvPLobbyModal({
         background:
           'radial-gradient(ellipse at 20% 20%, rgba(56,189,248,0.16) 0%, transparent 50%), radial-gradient(ellipse at 80% 75%, rgba(192,132,252,0.16) 0%, transparent 55%), #050714',
         color: '#f8fafc',
-        padding: '24px 16px 36px',
+        padding: '16px 12px 32px',
         boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',
@@ -115,7 +128,7 @@ export function PvPLobbyModal({
             <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: '0.2em', color: '#38bdf8' }}>
               ⚔️ ARENA COMPARTILHADA · MUNDO VIVO 24/7
             </div>
-            <h2 style={{ margin: '4px 0 0', fontSize: 28, fontWeight: 900, fontFamily: "'Cinzel', Georgia, serif" }}>
+            <h2 style={{ margin: '4px 0 0', fontSize: 'clamp(19px, 5.2vw, 28px)', fontWeight: 900, fontFamily: "'Cinzel', Georgia, serif" }}>
               GUERRA DA ASCENSÃO (PvP EM TIMES)
             </h2>
           </div>
@@ -136,6 +149,98 @@ export function PvPLobbyModal({
             ← Voltar ao Menu
           </button>
         </div>
+
+        {/* 1-Step Invite Welcome Card FIRST (zero scrolling on smartphones when opening ?pvp=HEISS-XXXX!) */}
+        {!room && pendingInviteCode && (
+          <div
+            ref={inviteCardRef}
+            style={{
+              scrollMarginTop: 74,
+              background:
+                'linear-gradient(135deg, rgba(16, 46, 36, 0.96) 0%, rgba(14, 24, 56, 0.96) 100%)',
+              border: '2px solid #4ade80',
+              borderRadius: 16,
+              padding: 16,
+              marginBottom: 16,
+              boxShadow: '0 14px 40px rgba(34, 197, 94, 0.25)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: '0.14em', color: '#4ade80' }}>
+                ⚔️ VOCÊ FOI CONVIDADO PARA A SALA {pendingInviteCode}
+              </div>
+              <div style={{ fontSize: 19, fontWeight: 900, color: '#f8fafc', marginTop: 2 }}>
+                Digite seu nome para entrar na arena!
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10, alignItems: 'end' }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, fontWeight: 800, color: '#cbd5e1' }}>
+                SEU NOME (PARA SEUS AMIGOS TE VEREM)
+                <input
+                  type="text"
+                  value={nickname === 'Arqueiro' ? '' : nickname}
+                  maxLength={20}
+                  onChange={(e) => onChangeNickname(e.target.value || 'Arqueiro')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !busy) onAcceptInvite?.(pendingInviteCode);
+                  }}
+                  placeholder="Ex.: Evelin"
+                  style={{
+                    background: '#050814',
+                    border: '1.5px solid #4ade80',
+                    borderRadius: 9,
+                    padding: '11px 12px',
+                    color: '#f8fafc',
+                    fontSize: 15,
+                    fontWeight: 800,
+                  }}
+                />
+              </label>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onAcceptInvite?.(pendingInviteCode)}
+                style={{
+                  background: 'linear-gradient(135deg, #22c55e, #0ea5e9)',
+                  color: '#020617',
+                  border: 'none',
+                  borderRadius: 10,
+                  padding: '13px 18px',
+                  fontSize: 15,
+                  fontWeight: 950,
+                  cursor: busy ? 'wait' : 'pointer',
+                  boxShadow: '0 8px 24px rgba(34, 197, 94, 0.35)',
+                }}
+              >
+                {busy ? 'Entrando na sala...' : `▶ ENTRAR NA SALA ${pendingInviteCode}!`}
+              </button>
+            </div>
+
+            <div
+              style={{
+                background: 'rgba(2, 6, 23, 0.55)',
+                border: '1px solid rgba(74, 222, 128, 0.25)',
+                borderRadius: 10,
+                padding: '9px 11px',
+                fontSize: 12,
+                color: '#cbd5e1',
+                lineHeight: 1.45,
+              }}
+            >
+              <div>
+                <strong style={{ color: '#4ade80' }}>🟢 Dica importante:</strong> Na sua tela, <strong style={{ color: '#4ade80' }}>⭐ VOCÊ</strong> sempre aparece de <strong>VERDE</strong> (seus aliados de <strong>AZUL</strong> e o time rival de <strong>ROXO</strong>).
+              </div>
+              <div style={{ marginTop: 4 }}>
+                <strong style={{ color: '#7dd3fc' }}>📱 No celular:</strong> use o <strong>Joystick 🕹️</strong> (esquerda) para andar, segure <strong>🏹 ATIRAR</strong> (direita, mira automática!) e pise nas <strong>Runas ✨</strong> para multiplicar seu Poder!
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Mechanics highlight banner */}
         <div
@@ -184,7 +289,7 @@ export function PvPLobbyModal({
           </div>
         )}
 
-        {/* VIEW 1: Quick Play Hero + Private/Public Room Cards */}
+        {/* VIEW 1: Quick Play Hero + Private/Public Cards */}
         {!room ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {/* HERO CARD: RANDOM ONLINE MATCHMAKING ("Partida Rápida") */}

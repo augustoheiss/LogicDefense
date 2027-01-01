@@ -4,7 +4,7 @@
  * Tier 1-4 Altars, Contested Buff Relics, Neutral Monsters, and both Citadel Cores!
  */
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   PVP_FLAG_ALIVE,
   PVP_FLAG_BOUNTY,
@@ -22,6 +22,7 @@ interface PvPMinimapProps {
   map: PvPStaticMap | null;
   worldRef: React.MutableRefObject<PvPWorldRefState>;
   myPeerId: string | null;
+  compact?: boolean;
 }
 
 const CELL = 5;
@@ -33,8 +34,9 @@ const TIER_COLORS: Record<number, string> = {
   4: '#fde047',
 };
 
-export function PvPMinimap({ map, worldRef, myPeerId }: PvPMinimapProps) {
+export function PvPMinimap({ map, worldRef, myPeerId, compact = false }: PvPMinimapProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     if (!map) return;
@@ -87,17 +89,24 @@ export function PvPMinimap({ map, worldRef, myPeerId }: PvPMinimapProps) {
         }
       }
 
-      // Math Altars (Tier 1..4 + Sacrifice)
+      // Math Altars (Tier 1..4 + Sacrifice) rendered as small diamonds so they never look like player dots!
       for (const a of world.altars) {
         if (a.cdSec > 0) {
-          ctx.fillStyle = 'rgba(148,163,184,0.28)';
+          ctx.fillStyle = 'rgba(148,163,184,0.22)';
         } else if (a.kind === 'sacrifice') {
           ctx.fillStyle = '#fb7185';
         } else {
           ctx.fillStyle = TIER_COLORS[a.tier] ?? '#34d399';
         }
+        const ax = a.col * CELL + CELL / 2;
+        const ay = a.row * CELL + CELL / 2;
+        const r = a.kind === 'oracle' ? 3.8 : 2.2;
         ctx.beginPath();
-        ctx.arc(a.col * CELL + CELL / 2, a.row * CELL + CELL / 2, a.kind === 'oracle' ? 3.5 : 2.3, 0, Math.PI * 2);
+        ctx.moveTo(ax, ay - r);
+        ctx.lineTo(ax + r, ay);
+        ctx.lineTo(ax, ay + r);
+        ctx.lineTo(ax - r, ay);
+        ctx.closePath();
         ctx.fill();
       }
 
@@ -136,8 +145,11 @@ export function PvPMinimap({ map, worldRef, myPeerId }: PvPMinimapProps) {
 
         ctx.fillStyle = isMe ? '#4ade80' : p.team === 0 ? '#38bdf8' : '#f472b6';
         ctx.beginPath();
-        ctx.arc(px, py, isMe ? 3.5 : 2.7, 0, Math.PI * 2);
+        ctx.arc(px, py, isMe ? 4.5 : 3.3, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = isMe ? '#ffffff' : '#020617';
+        ctx.lineWidth = isMe ? 1.6 : 1.0;
+        ctx.stroke();
       }
     }, 90);
     return () => clearInterval(id);
@@ -145,33 +157,52 @@ export function PvPMinimap({ map, worldRef, myPeerId }: PvPMinimapProps) {
 
   if (!map) return null;
 
+  const fullW = map.cols * CELL;
+  const fullH = map.rows * CELL;
+  const scale = compact ? (expanded ? 0.82 : 0.52) : 1;
+  const displayW = Math.round(fullW * scale);
+  const displayH = Math.round(fullH * scale);
+
   return (
     <div
+      onClick={compact ? () => setExpanded((v) => !v) : undefined}
+      title={compact ? 'Toque para ampliar/reduzir o minimapa' : undefined}
       style={{
         position: 'absolute',
-        right: 12,
-        top: 12,
+        right: compact ? 8 : 12,
+        top: compact ? 8 : 12,
         zIndex: 25,
-        background: 'rgba(4, 7, 18, 0.88)',
-        border: '1px solid rgba(56, 189, 248, 0.4)',
-        borderRadius: 10,
-        padding: 6,
+        background: 'rgba(4, 7, 18, 0.86)',
+        border: '1px solid rgba(56, 189, 248, 0.42)',
+        borderRadius: compact ? 8 : 10,
+        padding: compact ? 4 : 6,
         backdropFilter: 'blur(6px)',
-        pointerEvents: 'none',
+        pointerEvents: compact ? 'auto' : 'none',
+        cursor: compact ? 'pointer' : 'default',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, fontWeight: 800, color: '#94a3b8', marginBottom: 4 }}>
-        <span style={{ color: '#38bdf8' }}>☀️ SOLAR</span>
-        <span style={{ color: '#fde047' }}>🟡 ORÁCULO</span>
-        <span style={{ color: '#c084fc' }}>OBSIDIANA 🔮</span>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          fontSize: compact && !expanded ? 7.5 : 9,
+          fontWeight: 800,
+          color: '#94a3b8',
+          marginBottom: compact ? 2 : 4,
+          gap: 4,
+        }}
+      >
+        <span style={{ color: '#38bdf8' }}>☀️{compact && !expanded ? '' : ' SOLAR'}</span>
+        <span style={{ color: '#fde047' }}>{compact ? (expanded ? '🔽' : '🗺️') : '🟡 ORÁCULO'}</span>
+        <span style={{ color: '#c084fc' }}>{compact && !expanded ? '' : 'OBSIDIANA '}🔮</span>
       </div>
       <canvas
         ref={canvasRef}
         style={{
           display: 'block',
-          width: map.cols * CELL,
-          height: map.rows * CELL,
-          borderRadius: 6,
+          width: displayW,
+          height: displayH,
+          borderRadius: 5,
         }}
       />
     </div>

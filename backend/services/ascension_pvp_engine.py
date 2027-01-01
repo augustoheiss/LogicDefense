@@ -81,6 +81,7 @@ QUICKPLAY_AUTOSTART_SEC = 8.0
 QUICKPLAY_MIN_REM_SEC = 45.0
 QUICKPLAY_MIN_CORE_HP = 200
 DROPIN_SPAWN_SHIELD_SEC = 2.5
+DISCONNECTED_GRACE_SEC = 15.0
 
 PRESET_TEAM_SIZE: dict[str, int] = {
     "3v3": 3,
@@ -109,6 +110,7 @@ class PvPPlayer:
     team: int  # 0 = Solar, 1 = Obsidian
     is_bot: bool = False
     connected: bool = True
+    disconnected_at: float = 0.0
     row: float = 12.0
     col: float = 2.0
     aim_row: float = 12.0
@@ -430,8 +432,8 @@ class PvPRoomInstance:
         }
 
     def _pick_balanced_team(self, preferred: str) -> int:
-        solar_h = sum(1 for p in self.players.values() if not p.is_bot and p.team == 0)
-        obs_h = sum(1 for p in self.players.values() if not p.is_bot and p.team == 1)
+        solar_h = sum(1 for p in self.players.values() if not p.is_bot and p.connected and p.team == 0)
+        obs_h = sum(1 for p in self.players.values() if not p.is_bot and p.connected and p.team == 1)
         if preferred == "solar" and solar_h < self.team_size:
             return 0
         if preferred == "obsidian" and obs_h < self.team_size:
@@ -479,10 +481,16 @@ class PvPRoomInstance:
         existing = self.players.get(peer_id)
         if existing and not existing.is_bot:
             existing.connected = True
+            existing.disconnected_at = 0.0
             existing.nickname = nickname
             await self._send_welcome(peer_id)
             if self.state == "lobby":
-                await self.broadcast(self.lobby_payload())
+                await self.broadcast(self.lobby_payload(now))
+            elif self.state == "loading":
+                await self.send_to(peer_id, self.build_snapshot(now=now))
+                await self.broadcast(self.loading_payload(now))
+            elif self.state == "playing":
+                await self.send_to(peer_id, self.build_snapshot(now=now))
             return existing
 
         team = self._pick_balanced_team(preferred_team)
@@ -570,6 +578,7 @@ class PvPRoomInstance:
             await self.broadcast(self.lobby_payload())
         else:
             player.connected = False
+            player.disconnected_at = time.monotonic()
             player.move_r = 0.0
             player.move_c = 0.0
             player.firing = False
@@ -578,6 +587,7 @@ class PvPRoomInstance:
                 player.is_bot = True
                 player.nickname = f"Bot {player.nickname[:10]}"
                 player.connected = True
+                player.disconnected_at = 0.0
             if self.state == "loading":
                 now = time.monotonic()
                 self._check_loading_barrier(now)
@@ -1701,6 +1711,13 @@ class PvPRoomInstance:
 
         # 1. Step Players (Bots AI + Respawns + Movement + Shooting + Safe-Base Heal + Altar Drift)
         for p in list(self.players.values()):
+            # Hide & reap disconnected humans (no-bots mode) so no frozen zombie ghost lingers on the arena!
+            if not p.is_bot and not p.connected:
+                if p.disconnected_at > 0.0 and (now - p.disconnected_at) >= DISCONNECTED_GRACE_SEC:
+                    self._remove_player_from_altars(p.peer_id)
+                    self.players.pop(p.peer_id, None)
+                continue
+
             if not p.alive:
                 if now >= p.respawn_at:
                     p.alive = True
@@ -1913,7 +1930,7 @@ class PvPRoomInstance:
 
                 # Hit enemy Players?
                 for target in self.players.values():
-                    if not target.alive or target.team == proj.team or target.peer_id in proj.hit_ids:
+                    if not target.alive or (not target.is_bot and not target.connected) or target.team == proj.team or target.peer_id in proj.hit_ids:
                         continue
                     if math.hypot(proj.row - target.row, proj.col - target.col) <= 0.58:
                         proj.hit_ids.add(target.peer_id)
@@ -1961,7 +1978,7 @@ class PvPRoomInstance:
                 continue
             hit_any = False
             for p in self.players.values():
-                if not p.alive or p.team == orb.team:
+                if not p.alive or (not p.is_bot and not p.connected) or p.team == orb.team:
                     continue
                 if math.hypot(orb.row - p.row, orb.col - p.col) <= 0.52:
                     self._damage_player(p, None, orb.damage, is_golden=False, now=now)
@@ -1982,7 +1999,7 @@ class PvPRoomInstance:
         best: Optional[PvPPlayer] = None
         best_d = max_dist
         for p in self.players.values():
-            if not p.alive or p.team == exclude_team:
+            if not p.alive or (not p.is_bot and not p.connected) or p.team == exclude_team:
                 continue
             d = math.hypot(p.row - row, p.col - col)
             if d < best_d:
@@ -2016,8 +2033,8 @@ class PvPRoomInstance:
         self._proj_seq += 1
 
     def team_scores(self) -> tuple[int, int]:
-        p0 = sum(p.power for p in self.players.values() if p.team == 0) + int(round(self.cores_hp[0] * 0.25))
-        p1 = sum(p.power for p in self.players.values() if p.team == 1) + int(round(self.cores_hp[1] * 0.25))
+        p0 = sum(p.power for p in self.players.values() if p.team == 0 and (p.is_bot or p.connected)) + int(round(self.cores_hp[0] * 0.25))
+        p1 = sum(p.power for p in self.players.values() if p.team == 1 and (p.is_bot or p.connected)) + int(round(self.cores_hp[1] * 0.25))
         return (p0, p1)
 
     def _finish_match(self, winner_team: int, reason: str, now: float) -> None:
@@ -2081,6 +2098,8 @@ class PvPRoomInstance:
         # flags bitmask: 1=alive, 2=aura, 4=speed, 8=curse, 16=sacrificeMark, 32=bounty, 64=channeling, 128=isBot
         pl_out: list[list[Any]] = []
         for p in self.players.values():
+            if not p.is_bot and not p.connected:
+                continue
             flags = 0
             if p.alive:
                 flags |= 1

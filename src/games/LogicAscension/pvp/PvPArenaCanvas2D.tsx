@@ -246,7 +246,7 @@ export function PvPArenaCanvas2D({
         ctx.lineWidth = isMe ? 2.5 : 1.4;
         ctx.stroke();
 
-        const prefix = `${isBounty ? '👑' : ''}${hasSac ? '💀' : ''}${isChan ? '🧠' : ''}`;
+        const prefix = `${isMe ? '⭐ VOCÊ · ' : ''}${isBounty ? '👑' : ''}${hasSac ? '💀' : ''}${isChan ? '🧠' : ''}`;
         ctx.fillStyle = isMe ? '#86efac' : p.team === 0 ? '#7dd3fc' : '#f5d0fe';
         ctx.font = 'bold 11px Inter, sans-serif';
         ctx.fillText(`${prefix}${p.nick.slice(0, 10)} (${formatPower(p.power)})${isCursed ? '⚠️' : ''}`, px, py - 22);
@@ -307,6 +307,7 @@ export function PvPArenaCanvas2D({
   }, [map, worldRef, myPeerId, cameraPosRef, aimPointRef]);
 
   const updateAim = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch') return;
     const rect = e.currentTarget.getBoundingClientRect();
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
@@ -325,11 +326,18 @@ export function PvPArenaCanvas2D({
       onContextMenu={(e) => e.preventDefault()}
       onPointerMove={updateAim}
       onPointerDown={(e) => {
+        if (e.pointerType === 'touch') return;
         updateAim(e);
         if (e.button === 0) onPointerFireChange(true);
       }}
-      onPointerUp={() => onPointerFireChange(false)}
-      onPointerLeave={() => onPointerFireChange(false)}
+      onPointerUp={(e) => {
+        if (e.pointerType === 'touch') return;
+        onPointerFireChange(false);
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType === 'touch') return;
+        onPointerFireChange(false);
+      }}
       style={{ width: '100%', height: '100%', display: 'block', cursor: 'crosshair', touchAction: 'none' }}
     />
   );
